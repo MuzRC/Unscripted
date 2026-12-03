@@ -38,6 +38,27 @@ data class HudStats(
     val activeEventY: Float = -1f
 )
 
+data class OfflineCatchUpReport(
+    val elapsedRealSec: Long,
+    val simulatedSec: Long,
+    val wasCapped: Boolean,
+    val startYear: Int,
+    val startDay: Int,
+    val endYear: Int,
+    val endDay: Int,
+    val startPop: Int,
+    val endPop: Int,
+    val births: Int,
+    val deaths: Int,
+    val startStage: CivStage,
+    val endStage: CivStage,
+    val startVillages: Int,
+    val endVillages: Int,
+    val newBuildingsByType: Map<String, Int>,
+    val newDiscoveriesCount: Int,
+    val highlights: List<ChronicleEntry>
+)
+
 class WorldEngine(
     var config: WorldConfig = WorldConfig(),
     private val soundEngine: SoundEngine? = null
@@ -82,6 +103,9 @@ class WorldEngine(
     var autoSaveIntervalYears: Int = 3
     var lastAutoSaveYear: Int = 1
     var needsAutoSave: Boolean = false
+    var lastSavedAtMs: Long = 0L
+    @Volatile
+    private var isOfflineHeadless: Boolean = false
 
     private var nextEntityId: Int = 1
     private var brainCursor: Int = 0
@@ -104,12 +128,22 @@ class WorldEngine(
 
     fun allocateId(): Int = nextEntityId++
 
+    private fun playDiscoverySound() {
+        if (!isOfflineHeadless) soundEngine?.playDiscoveryChime()
+    }
+
+    private fun playGatherSound() {
+        if (!isOfflineHeadless) soundEngine?.playGatherTap()
+    }
+
     fun spawnFloatingIcon(icon: String, x: Float, y: Float) {
+        if (isOfflineHeadless) return
         if (floatingIcons.size >= 40) floatingIcons.removeAt(0)
         floatingIcons.add(FloatingIcon(icon = icon, x = x, y = y))
     }
 
     fun spawnParticles(type: ParticleType, x: Float, y: Float, count: Int) {
+        if (isOfflineHeadless) return
         repeat(count) {
             if (particles.size >= 90) particles.removeAt(0)
             val vx = when (type) {
@@ -170,6 +204,7 @@ class WorldEngine(
         recentDeathsThisDecade = 0
         socialPulseAccum = 0f
         lastAutoSaveYear = 1
+        lastSavedAtMs = 0L
         needsAutoSave = false
 
         val mapRng = Random(config.seedToLong())
@@ -449,6 +484,110 @@ class WorldEngine(
                 hasCampfire = structures.any { it.type == StructureType.UNGGUN_API && it.fuel > 5f } || wildfires.isNotEmpty()
             )
         }
+    }
+
+    @Synchronized
+    fun runOfflineCatchUp(
+        elapsedRealSec: Long,
+        maxHours: Int = 6,
+        onProgress: (Float) -> Unit = {}
+    ): OfflineCatchUpReport {
+        val maxSec = maxHours.coerceIn(1, 24) * 3600L
+        val targetSimSec = min(elapsedRealSec.coerceAtLeast(0L), maxSec)
+        var wasCapped = elapsedRealSec > maxSec
+
+        val startYear = currentYear
+        val startDay = currentDay
+        val startPop = settlers.size
+        val startBirths = chronicle.totalBirths
+        val startDeaths = chronicle.totalDeaths
+        val startStage = civStage
+        val startVillages = villages.size
+        val startStructIds = structures.map { it.id }.toHashSet()
+        val startDiscoveries = chronicle.firstDiscoveries.size
+        val previousHead = chronicle.permanentBook.firstOrNull()
+
+        val dt = 0.5f
+        val totalTicks = (targetSimSec / dt).toInt().coerceAtLeast(1)
+        val wallStartMs = System.currentTimeMillis()
+        val wallBudgetMs = 4500L
+        var doneTicks = 0
+
+        isOfflineHeadless = true
+        try {
+            while (doneTicks < totalTicks && settlers.isNotEmpty()) {
+                updateClockAndWeather(dt)
+                updateActiveWorldEvent(dt)
+                updateWildfires(dt)
+                updateStructures(dt)
+                updateSettlers(dt)
+                socialGenetics.updateAll(this, dt)
+                updateWildlife(dt)
+                updateResources(dt)
+
+                for (v in villages) {
+                    if (v.festivalTimer > 0f) {
+                        v.festivalTimer = (v.festivalTimer - dt).coerceAtLeast(0f)
+                    }
+                }
+
+                socialPulseAccum += dt
+                if (socialPulseAccum >= 8f) {
+                    socialPulseAccum = 0f
+                    socialGenetics.runPeriodicSocialPulse(this)
+                }
+
+                doneTicks++
+                if (doneTicks % 240 == 0) {
+                    onProgress((doneTicks.toFloat() / totalTicks.toFloat()).coerceIn(0f, 1f))
+                    if (System.currentTimeMillis() - wallStartMs >= wallBudgetMs) {
+                        wasCapped = true
+                        break
+                    }
+                }
+            }
+            // Jangan cetus auto-save berganda di tengah gelung; MainActivity akan simpan sekali selepas ini
+            needsAutoSave = false
+            lastAutoSaveYear = currentYear
+            floatingIcons.clear()
+            particles.clear()
+        } finally {
+            isOfflineHeadless = false
+            onProgress(1f)
+        }
+
+        val newBuildings = linkedMapOf<String, Int>()
+        for (st in structures) {
+            if (st.id !in startStructIds && st.type != StructureType.BATU_NISAN) {
+                newBuildings[st.type.label] = (newBuildings[st.type.label] ?: 0) + 1
+            }
+        }
+
+        val newEntries = chronicle.permanentBook.takeWhile { it !== previousHead }
+        val highlights = newEntries
+            .sortedWith(compareByDescending<ChronicleEntry> { it.importance }.thenByDescending { it.year * 100 + it.day })
+            .take(8)
+
+        return OfflineCatchUpReport(
+            elapsedRealSec = elapsedRealSec,
+            simulatedSec = (doneTicks * dt).toLong(),
+            wasCapped = wasCapped,
+            startYear = startYear,
+            startDay = startDay,
+            endYear = currentYear,
+            endDay = currentDay,
+            startPop = startPop,
+            endPop = settlers.size,
+            births = (chronicle.totalBirths - startBirths).coerceAtLeast(0),
+            deaths = (chronicle.totalDeaths - startDeaths).coerceAtLeast(0),
+            startStage = startStage,
+            endStage = civStage,
+            startVillages = startVillages,
+            endVillages = villages.size,
+            newBuildingsByType = newBuildings,
+            newDiscoveriesCount = (chronicle.firstDiscoveries.size - startDiscoveries).coerceAtLeast(0),
+            highlights = highlights
+        )
     }
 
     private fun updateClockAndWeather(dt: Float) {
@@ -784,7 +923,7 @@ class WorldEngine(
                 for (s in settlers) {
                     if (s.isAlive) s.morale = (s.morale + 12f).coerceAtMost(100f)
                 }
-                soundEngine?.playDiscoveryChime()
+                playDiscoverySound()
                 spawnFloatingIcon("🌸", ex, ey)
             }
             WorldEventType.HUJAN_METEOR -> {
@@ -803,7 +942,7 @@ class WorldEngine(
                         resources.add(ResourceNode(nextEntityId++, rType, mx, my, 6, 6))
                     }
                 }
-                soundEngine?.playDiscoveryChime()
+                playDiscoverySound()
                 spawnFloatingIcon("🌠", ex, ey)
             }
             WorldEventType.PENGEMBARA_BIJAK -> {
@@ -846,7 +985,7 @@ class WorldEngine(
                 traveler.addDiary("T$currentYear: Tiba sebagai pengembara bijaksana di $vName.")
                 settlers.add(traveler)
                 headline = "Pengembara Bijaksana bernama ${traveler.displayName} (IQ $iq) tiba di $vName membawa ilmu pertukangan baharu!"
-                soundEngine?.playDiscoveryChime()
+                playDiscoverySound()
                 spawnFloatingIcon("🧭", sx, sy)
                 spawnFloatingIcon("💡", sx, sy - 0.5f)
                 activeEvent = ActiveWorldEvent(type, durationSec, durationSec, sx, sy, headline)
@@ -866,7 +1005,7 @@ class WorldEngine(
                         s.ailmentSeverity = 0f
                     }
                 }
-                soundEngine?.playDiscoveryChime()
+                playDiscoverySound()
                 spawnFloatingIcon("🌈", ex, ey)
             }
         }
@@ -1380,7 +1519,7 @@ class WorldEngine(
                         }
 
                         spawnFloatingIcon("🛡️", pred.x, pred.y)
-                        soundEngine?.playGatherTap()
+                        playGatherSound()
 
                         if (pred.health <= 0f) {
                             wildlife.remove(pred)
@@ -1395,7 +1534,7 @@ class WorldEngine(
                                 "Keberanian! ${s.displayName} menumpaskan ${pred.kind.label} yang mengancam penduduk!",
                                 s.x, s.y, 7
                             )
-                            soundEngine?.playDiscoveryChime()
+                            playDiscoverySound()
                         } else {
                             broadcastRespect(s.id, s.villageId, 5f)
                             chronicle.recordLive(
@@ -1452,7 +1591,7 @@ class WorldEngine(
                         s.addItem(ItemType.BUAH, yieldQty)
                         s.addItem(ItemType.BENIH, 1)
                         broadcastRespect(s.id, s.villageId, 3f)
-                        soundEngine?.playGatherTap()
+                        playGatherSound()
                         chronicle.recordLive(currentYear, currentDay, "${s.displayName} menuai $yieldQty hasil tanaman di kebun.", farm.x, farm.y, 4)
                     } else {
                         farm.cropProgress = (farm.cropProgress + 18f).coerceAtMost(100f)
@@ -1527,7 +1666,7 @@ class WorldEngine(
                         val gained = when (node.type) {
                             ResourceType.POKOK_BALAK -> {
                                 s.addItem(ItemType.DEDAUN, 1)
-                                soundEngine?.playGatherTap()
+                                playGatherSound()
                                 spawnParticles(ParticleType.WOODCHIP, node.x, node.y, 4)
                                 ItemType.KAYU
                             }
@@ -1575,7 +1714,7 @@ class WorldEngine(
                                 s.title = "Pemburu Ulung"
                             }
                             chronicle.recordLive(currentYear, currentDay, "${s.displayName} berjaya memburu ${prey.kind.label}.", s.x, s.y, 5)
-                            soundEngine?.playDiscoveryChime()
+                            playDiscoverySound()
                         } else {
                             s.health = (s.health - 10f).coerceAtLeast(5f)
                             if (prey.kind == WildlifeKind.BABI_HUTAN && cryptoRng.nextInt(100) < 40) {
@@ -1729,7 +1868,7 @@ class WorldEngine(
     }
 
     fun onCraftDiscovered(settler: Settler, law: CraftLaw) {
-        soundEngine?.playDiscoveryChime()
+        playDiscoverySound()
         spawnFloatingIcon("💡", settler.x, settler.y)
         broadcastRespect(settler.id, settler.villageId, 7f)
         val key = "CRAFT_${law.output.name}"
@@ -1752,7 +1891,7 @@ class WorldEngine(
 
     fun spawnStructure(type: StructureType, x: Float, y: Float, builder: Settler) {
         structures.add(Structure(nextEntityId++, type, x, y, ownerId = builder.id, villageId = builder.villageId))
-        soundEngine?.playDiscoveryChime()
+        playDiscoverySound()
         spawnFloatingIcon("💡", x, y)
         broadcastRespect(builder.id, builder.villageId, 5f)
         val key = "STRUCT_${type.name}"
@@ -1974,6 +2113,7 @@ class WorldEngine(
         val loadedCfg = WorldConfig.fromJson(root.getJSONObject("config"))
         generateNewWorld(loadedCfg)
 
+        lastSavedAtMs = root.optLong("savedAtMs", 0L)
         totalSimSeconds = root.optDouble("totalSimSeconds", 15.0)
         currentYear = root.optInt("currentYear", 1)
         currentDay = root.optInt("currentDay", 1)

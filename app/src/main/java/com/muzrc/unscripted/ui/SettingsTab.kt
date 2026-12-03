@@ -100,6 +100,34 @@ fun SettingsTabContent(
             )
         }
 
+        // 2B. Simulasi Masa Tiada (Offline Catch-Up — Jimat Bateri)
+        SettingsCard(title = "Simulasi Masa Tiada (Offline Catch-Up)") {
+            SwitchSettingRow(
+                label = "Aktifkan Offline Catch-Up",
+                subtitle = "Kira perkembangan dunia bila buka balik app selepas tutup skrin (0% makan bateri)",
+                checked = settings.offlineCatchUp,
+                onCheckedChange = { onUpdateSettings(settings.copy(offlineCatchUp = it)) }
+            )
+            if (settings.offlineCatchUp) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Had maksimum masa tiada dikira setiap kali kembali:",
+                    color = Color(0xFFB5C7BC),
+                    fontSize = 11.sp
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(2, 6, 12).forEach { hrs ->
+                        FilterChip(
+                            selected = settings.maxOfflineHours == hrs,
+                            onClick = { onUpdateSettings(settings.copy(maxOfflineHours = hrs)) },
+                            label = { Text("$hrs Jam", fontSize = 12.sp) }
+                        )
+                    }
+                }
+            }
+        }
+
         // 3. Simpanan Automatik
         SettingsCard(title = "Kekerapan Auto-Save (GZIP)") {
             Text(

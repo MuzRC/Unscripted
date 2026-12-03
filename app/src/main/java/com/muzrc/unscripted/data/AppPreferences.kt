@@ -8,7 +8,9 @@ data class UserSettings(
     val keepScreenOn: Boolean = true,
     val showMinimap: Boolean = true,
     val showVillageLabels: Boolean = true,
-    val autoSaveIntervalYears: Int = 3
+    val autoSaveIntervalYears: Int = 3,
+    val offlineCatchUp: Boolean = true,
+    val maxOfflineHours: Int = 6
 )
 
 class AppPreferences(context: Context) {
@@ -22,6 +24,10 @@ class AppPreferences(context: Context) {
         showVillageLabels = prefs.getBoolean("showVillageLabels", true),
         autoSaveIntervalYears = prefs.getInt("autoSaveIntervalYears", 3).let {
             if (it in listOf(1, 3, 5)) it else 3
+        },
+        offlineCatchUp = prefs.getBoolean("offlineCatchUp", true),
+        maxOfflineHours = prefs.getInt("maxOfflineHours", 6).let {
+            if (it in listOf(2, 6, 12)) it else 6
         }
     )
 
@@ -33,6 +39,8 @@ class AppPreferences(context: Context) {
             .putBoolean("showMinimap", settings.showMinimap)
             .putBoolean("showVillageLabels", settings.showVillageLabels)
             .putInt("autoSaveIntervalYears", settings.autoSaveIntervalYears)
+            .putBoolean("offlineCatchUp", settings.offlineCatchUp)
+            .putInt("maxOfflineHours", settings.maxOfflineHours)
             .apply()
     }
 }
