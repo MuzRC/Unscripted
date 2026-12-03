@@ -128,7 +128,6 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Semak kemas kini GitHub + senarai slot simpanan masa mula buka app
         LaunchedEffect(Unit) {
             saveSlots = saveManager.listSlots()
             updateInfo = UpdateChecker.checkForUpdate()
@@ -139,7 +138,6 @@ class MainActivity : ComponentActivity() {
             inSimulation = isSimulating
         }
 
-        // Gelung Simulasi Utama (~30 FPS kiraan stabil di latar belakang)
         LaunchedEffect(isSimulating) {
             if (!isSimulating) return@LaunchedEffect
             var lastTime = System.nanoTime()
@@ -237,6 +235,7 @@ class MainActivity : ComponentActivity() {
 
                 ObserverHud(
                     engine = worldEngine,
+                    camera = camera,
                     stats = hudStats,
                     selectedSettler = selectedSettler,
                     isMuted = isMuted,
@@ -296,7 +295,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Modal Foreground Auto-Updater (kekal depan skrin sampai selesai muat turun)
+        // Modal Foreground Auto-Updater
         if (downloadingUpdate) {
             Box(
                 modifier = Modifier

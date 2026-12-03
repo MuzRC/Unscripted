@@ -75,6 +75,13 @@ object CraftRules {
             discoveryNote = "mengikat batu berat pada kayu untuk mencipta Tukul Batu"
         ),
         CraftLaw(
+            output = ItemType.CANGKUL,
+            requiredTags = setOf(MaterialTag.TAJAM, MaterialTag.PANJANG, MaterialTag.MENGIKAT),
+            ingredients = mapOf(ItemType.BATU_TAJAM to 1, ItemType.KAYU to 1, ItemType.ROTAN to 1),
+            minIq = 48,
+            discoveryNote = "memasang batu pipih secara melintang pada kayu untuk mencipta Cangkul Primitif"
+        ),
+        CraftLaw(
             output = ItemType.OBOR_API,
             requiredTags = setOf(MaterialTag.PANJANG, MaterialTag.MUDAH_TERBAKAR),
             ingredients = mapOf(ItemType.KAYU to 1, ItemType.RUMPUT_KERING to 1),
@@ -130,6 +137,18 @@ object CraftRules {
             discoveryNote = "membina Rak Salai & Stor untuk mengawet makanan menghadapi kemarau"
         ),
         StructureLaw(
+            output = StructureType.PETAK_TANAMAN,
+            ingredients = mapOf(ItemType.KAYU to 1, ItemType.BENIH to 1),
+            minIq = 44,
+            discoveryNote = "menggembur tanah dan menyemai benih liar hingga lahir Petak Tanaman pertama"
+        ),
+        StructureLaw(
+            output = StructureType.PAGAR_KAYU,
+            ingredients = mapOf(ItemType.KAYU to 3, ItemType.ROTAN to 1),
+            minIq = 38,
+            discoveryNote = "memacakkan Pagar Pancang kayu untuk melindungi kampung daripada pemangsa malam"
+        ),
+        StructureLaw(
             output = StructureType.PERIGI,
             ingredients = mapOf(ItemType.BATU_BULAT to 3, ItemType.TANAH_LIAT to 2),
             minIq = 68,
@@ -157,5 +176,29 @@ object CraftRules {
     fun consumeForStructure(settler: Settler, law: StructureLaw) {
         law.ingredients.forEach { (item, qty) -> settler.removeItem(item, qty) }
         settler.knownStructures.add(law.output)
+    }
+
+    /**
+     * Kiraan Nilai Subjektif untuk Sistem Barter (Need-Surplus Utility Swap).
+     * Barang tiada harga tetap; bergantung pada lapar, sakit, senjata, & sifat Tamak.
+     */
+    fun subjectiveItemValue(settler: Settler, item: ItemType, isOwnedBySettler: Boolean): Float {
+        val base = when (item) {
+            ItemType.DAGING_SALAI -> 30f + settler.hunger * 0.85f
+            ItemType.BUAH, ItemType.DAGING_MENTAH -> 18f + settler.hunger * 0.65f
+            ItemType.HERBA -> if (settler.ailment != AilmentType.NONE || settler.health < 70f) 90f else 22f
+            ItemType.LEMBING -> if (settler.countItem(ItemType.LEMBING) == 0) 78f else 20f
+            ItemType.KAPAK_BATU -> if (settler.countItem(ItemType.KAPAK_BATU) == 0) 75f else 18f
+            ItemType.CANGKUL -> if (settler.countItem(ItemType.CANGKUL) == 0) 65f else 18f
+            ItemType.PAKAIAN_KULIT -> if (settler.countItem(ItemType.PAKAIAN_KULIT) == 0 && settler.bodyTemp < 38f) 85f else 25f
+            ItemType.KENDI_AIR -> if (settler.countItem(ItemType.KENDI_AIR) == 0) 60f else 15f
+            else -> 15f
+        }
+        // Lebihan stok menurunkan nilai jika sudah banyak dalam beg
+        val qty = settler.countItem(item)
+        val surplusDiscount = if (isOwnedBySettler && qty >= 2) 0.48f else 1.0f
+        // Sifat Tamak menilai barang sendiri 2x lebih mahal kecuali sudah kebuluran teruk
+        val hoarderBias = if (isOwnedBySettler && settler.traits.contains(Trait.TAMAK) && settler.hunger < 85f) 2.0f else 1.0f
+        return base * surplusDiscount * hoarderBias
     }
 }

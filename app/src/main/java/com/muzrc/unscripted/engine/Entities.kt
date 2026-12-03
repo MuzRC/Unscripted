@@ -20,6 +20,13 @@ enum class Trait(val label: String) {
     INGIN_TAHU("Peneroka")
 }
 
+enum class AilmentType(val label: String, val icon: String) {
+    NONE("Sihat", ""),
+    LUKA_BERDARAH("Luka Berdarah", "🩸"),
+    JANGKITAN("Jangkitan Demam", "🦠"),
+    BISA_ULAR("Bisa Ular", "🐍")
+}
+
 enum class Season(val label: String) {
     SUBUR("Musim Subur"),
     KEMARAU("Musim Kemarau"),
@@ -105,6 +112,11 @@ enum class ActionType(val label: String, val icon: String) {
     TIDUR("Berehat / Tidur", "💤"),
     PANAS_BADAN("Memanaskan badan", "🔥"),
     RAWAT_DIRI("Merawat luka/sakit", "🌿"),
+    RAWAT_RAKAN("Merawat penduduk", "🩺"),
+    TANAM_TUAI("Menjaga kebun", "🌱"),
+    BARTER("Bertukar barang", "🤝"),
+    HIJRAH("Membuka kampung baharu", "🏕️"),
+    SERBU("Rampasan sumber!", "⚔️"),
     BERSOSIAL("Berbual di unggun", "💬"),
     MERANTAU("Meneroka kawasan", "🧭"),
     LARI("Melarikan diri!", "⚠️")
@@ -115,6 +127,64 @@ enum class WildlifeKind(val label: String, val isPredator: Boolean) {
     RUSA("Rusa", false),
     BABI_HUTAN("Babi Hutan", false),
     PEMANGSA_MALAM("Harimau Dahan", true)
+}
+
+data class VillageInfo(
+    val id: Int,
+    val name: String,
+    var centerX: Float,
+    var centerY: Float,
+    val founderName: String,
+    val foundedYear: Int,
+    var chiefId: Int? = null
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("name", name)
+        put("centerX", centerX.toDouble())
+        put("centerY", centerY.toDouble())
+        put("founderName", founderName)
+        put("foundedYear", foundedYear)
+        if (chiefId != null) put("chiefId", chiefId)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): VillageInfo = VillageInfo(
+            id = obj.getInt("id"),
+            name = obj.optString("name", "Tebing Sungai"),
+            centerX = obj.optDouble("centerX", 125.0).toFloat(),
+            centerY = obj.optDouble("centerY", 125.0).toFloat(),
+            founderName = obj.optString("founderName", "Perintis"),
+            foundedYear = obj.optInt("foundedYear", 1),
+            chiefId = if (obj.has("chiefId")) obj.getInt("chiefId") else null
+        )
+    }
+}
+
+data class FireSpot(
+    val id: Int,
+    val x: Float,
+    val y: Float,
+    var intensity: Float = 100f,
+    var lifeSec: Float = 28f
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("x", x.toDouble())
+        put("y", y.toDouble())
+        put("intensity", intensity.toDouble())
+        put("lifeSec", lifeSec.toDouble())
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): FireSpot = FireSpot(
+            id = obj.getInt("id"),
+            x = obj.getDouble("x").toFloat(),
+            y = obj.getDouble("y").toFloat(),
+            intensity = obj.optDouble("intensity", 100.0).toFloat(),
+            lifeSec = obj.optDouble("lifeSec", 20.0).toFloat()
+        )
+    }
 }
 
 data class ResourceNode(
@@ -157,6 +227,7 @@ data class Structure(
     var durability: Float = 100f,
     var fuel: Float = 100f,
     var storedFood: Int = 0,
+    var cropProgress: Float = 0f,
     val ownerId: Int? = null,
     val villageId: Int = 1,
     val inscription: String = ""
@@ -169,6 +240,7 @@ data class Structure(
         put("durability", durability.toDouble())
         put("fuel", fuel.toDouble())
         put("storedFood", storedFood)
+        put("cropProgress", cropProgress.toDouble())
         if (ownerId != null) put("ownerId", ownerId)
         put("villageId", villageId)
         put("inscription", inscription)
@@ -183,6 +255,7 @@ data class Structure(
             durability = obj.optDouble("durability", 100.0).toFloat(),
             fuel = obj.optDouble("fuel", 100.0).toFloat(),
             storedFood = obj.optInt("storedFood", 0),
+            cropProgress = obj.optDouble("cropProgress", 0.0).toFloat(),
             ownerId = if (obj.has("ownerId")) obj.getInt("ownerId") else null,
             villageId = obj.optInt("villageId", 1),
             inscription = obj.optString("inscription", "")
@@ -257,6 +330,16 @@ data class Settler(
     var morale: Float = 75f,      // 0..100
     var curiosity: Float = 50f,   // 0..100
 
+    // Phase 2: Medical, Genetics & Leadership
+    var ailment: AilmentType = AilmentType.NONE,
+    var ailmentSeverity: Float = 0f,
+    var pregnancyTimer: Float = -1f, // >= 0 sedang mengandung (saat simulasi)
+    var traitsLocked: Boolean = true,
+    var childhoodUpbringingScore: Float = 0f,
+    var isChief: Boolean = false,
+    var migrationTargetX: Float = -1f,
+    var migrationTargetY: Float = -1f,
+
     // State & Brain Guards
     var currentAction: ActionType = ActionType.IDLE,
     var thoughtText: String = "Meninjau kawasan baru...",
@@ -265,6 +348,7 @@ data class Settler(
     var targetNodeId: Int? = null,
     var targetStructureId: Int? = null,
     var targetWildlifeId: Int? = null,
+    var targetSettlerId: Int? = null,
     var villageId: Int = 1,
     var isAlive: Boolean = true,
     var causeOfDeath: String = "",
@@ -281,14 +365,16 @@ data class Settler(
     val parentIds: MutableList<Int> = mutableListOf(),
     val childrenIds: MutableList<Int> = mutableListOf(),
     val respectMap: MutableMap<Int, Float> = mutableMapOf(),
+    val affinityMap: MutableMap<Int, Float> = mutableMapOf(),
     var huntsCompleted: Int = 0,
     var craftsCreated: Int = 0,
+    var healsGiven: Int = 0,
     val personalDiary: MutableList<String> = mutableListOf()
 ) {
     fun addItem(item: ItemType, qty: Int = 1) {
         inventory[item] = (inventory[item] ?: 0) + qty
         if (equippedTool == null && item in listOf(
-                ItemType.KAPAK_BATU, ItemType.LEMBING, ItemType.PISAU_BATU, ItemType.OBOR_API, ItemType.TUKUL_BATU
+                ItemType.KAPAK_BATU, ItemType.LEMBING, ItemType.PISAU_BATU, ItemType.OBOR_API, ItemType.TUKUL_BATU, ItemType.CANGKUL
             )
         ) {
             equippedTool = item
@@ -312,6 +398,16 @@ data class Settler(
 
     fun totalFoodInBag(): Int =
         countItem(ItemType.BUAH) + countItem(ItemType.DAGING_MENTAH) + countItem(ItemType.DAGING_SALAI)
+
+    fun adjustRespect(otherId: Int, delta: Float) {
+        val cur = respectMap[otherId] ?: 20f
+        respectMap[otherId] = (cur + delta).coerceIn(0f, 100f)
+    }
+
+    fun adjustAffinity(otherId: Int, delta: Float) {
+        val cur = affinityMap[otherId] ?: 10f
+        affinityMap[otherId] = (cur + delta).coerceIn(-100f, 100f)
+    }
 
     fun addDiary(entry: String) {
         personalDiary.add(0, entry)
@@ -347,6 +443,12 @@ data class Settler(
         put("health", health.toDouble())
         put("morale", morale.toDouble())
         put("curiosity", curiosity.toDouble())
+        put("ailment", ailment.name)
+        put("ailmentSeverity", ailmentSeverity.toDouble())
+        put("pregnancyTimer", pregnancyTimer.toDouble())
+        put("traitsLocked", traitsLocked)
+        put("childhoodUpbringingScore", childhoodUpbringingScore.toDouble())
+        put("isChief", isChief)
         put("currentAction", currentAction.name)
         put("thoughtText", thoughtText)
         put("villageId", villageId)
@@ -360,8 +462,15 @@ data class Settler(
         if (spouseId != null) put("spouseId", spouseId)
         put("parentIds", JSONArray(parentIds))
         put("childrenIds", JSONArray(childrenIds))
+        val respObj = JSONObject()
+        respectMap.forEach { (k, v) -> respObj.put(k.toString(), v.toDouble()) }
+        put("respectMap", respObj)
+        val affObj = JSONObject()
+        affinityMap.forEach { (k, v) -> affObj.put(k.toString(), v.toDouble()) }
+        put("affinityMap", affObj)
         put("huntsCompleted", huntsCompleted)
         put("craftsCreated", craftsCreated)
+        put("healsGiven", healsGiven)
         put("personalDiary", JSONArray(personalDiary))
     }
 
@@ -399,6 +508,14 @@ data class Settler(
             obj.optJSONArray("childrenIds")?.let { arr ->
                 for (i in 0 until arr.length()) cIds.add(arr.getInt(i))
             }
+            val rMap = mutableMapOf<Int, Float>()
+            obj.optJSONObject("respectMap")?.let { rm ->
+                rm.keys().forEach { k -> k.toIntOrNull()?.let { rMap[it] = rm.optDouble(k, 20.0).toFloat() } }
+            }
+            val aMap = mutableMapOf<Int, Float>()
+            obj.optJSONObject("affinityMap")?.let { am ->
+                am.keys().forEach { k -> k.toIntOrNull()?.let { aMap[it] = am.optDouble(k, 10.0).toFloat() } }
+            }
             val diary = mutableListOf<String>()
             obj.optJSONArray("personalDiary")?.let { arr ->
                 for (i in 0 until arr.length()) diary.add(arr.getString(i))
@@ -428,6 +545,12 @@ data class Settler(
                 health = obj.optDouble("health", 100.0).toFloat(),
                 morale = obj.optDouble("morale", 75.0).toFloat(),
                 curiosity = obj.optDouble("curiosity", 50.0).toFloat(),
+                ailment = runCatching { AilmentType.valueOf(obj.optString("ailment", "NONE")) }.getOrDefault(AilmentType.NONE),
+                ailmentSeverity = obj.optDouble("ailmentSeverity", 0.0).toFloat(),
+                pregnancyTimer = obj.optDouble("pregnancyTimer", -1.0).toFloat(),
+                traitsLocked = obj.optBoolean("traitsLocked", true),
+                childhoodUpbringingScore = obj.optDouble("childhoodUpbringingScore", 0.0).toFloat(),
+                isChief = obj.optBoolean("isChief", false),
                 currentAction = runCatching { ActionType.valueOf(obj.optString("currentAction")) }.getOrDefault(ActionType.IDLE),
                 thoughtText = obj.optString("thoughtText", "Meninjau kawasan..."),
                 villageId = obj.optInt("villageId", 1),
@@ -439,8 +562,11 @@ data class Settler(
                 spouseId = if (obj.has("spouseId")) obj.getInt("spouseId") else null,
                 parentIds = pIds,
                 childrenIds = cIds,
+                respectMap = rMap,
+                affinityMap = aMap,
                 huntsCompleted = obj.optInt("huntsCompleted", 0),
                 craftsCreated = obj.optInt("craftsCreated", 0),
+                healsGiven = obj.optInt("healsGiven", 0),
                 personalDiary = diary
             )
         }

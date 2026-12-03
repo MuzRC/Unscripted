@@ -36,6 +36,7 @@ fun SetupScreen(
 ) {
     var config by remember { mutableStateOf(initialConfig) }
     var showLoadModal by remember { mutableStateOf(false) }
+    var showCustomNames by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -83,7 +84,6 @@ fun SetupScreen(
                 }
             }
 
-            // Notis Update Foreground jika ada versi baharu di GitHub
             if (updateInfo != null) {
                 GlassCard(borderColor = Color(0xFF66BB6A)) {
                     Row(
@@ -99,7 +99,7 @@ fun SetupScreen(
                                 fontSize = 14.sp
                             )
                             Text(
-                                updateInfo.releaseNotes.take(120),
+                                updateInfo.releaseNotes.take(140),
                                 color = Color(0xFFD0DDD4),
                                 fontSize = 11.sp
                             )
@@ -161,7 +161,7 @@ fun SetupScreen(
                 )
             }
 
-            // 2. Kumpulan Perintis & Genetik
+            // 2. Kumpulan Perintis, Genetik & Nama Custom
             GlassCard {
                 SectionTitle("2. Kumpulan Perintis (${config.pioneerCount} Orang)")
                 Slider(
@@ -194,9 +194,41 @@ fun SetupScreen(
                     labelOf = { it.label },
                     onSelect = { config = config.copy(namingTheme = it) }
                 )
+                Spacer(Modifier.height(6.dp))
+                TextButton(
+                    onClick = { showCustomNames = !showCustomNames },
+                    contentPadding = PaddingValues(0.dp)
+                ) {
+                    Text(
+                        if (showCustomNames) "▲ Tutup Sunting Nama Perintis" else "✎ Sunting Nama Perintis (Pilihan)",
+                        color = Color(0xFFFFD166),
+                        fontSize = 12.sp
+                    )
+                }
+                if (showCustomNames) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (idx in 0 until config.pioneerCount) {
+                            val curVal = config.customPioneerNames.getOrNull(idx) ?: ""
+                            OutlinedTextField(
+                                value = curVal,
+                                onValueChange = { typed ->
+                                    val mutable = MutableList(config.pioneerCount) { i ->
+                                        config.customPioneerNames.getOrNull(i) ?: ""
+                                    }
+                                    mutable[idx] = typed
+                                    config = config.copy(customPioneerNames = mutable)
+                                },
+                                label = { Text("Perintis #${idx + 1} (kosong = auto)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = glassFieldColors()
+                            )
+                        }
+                    }
+                }
             }
 
-            // 3. Bekalan Awal (Boleh 0 Barang)
+            // 3. Bekalan Awal
             GlassCard {
                 SectionTitle("3. Bekalan Tools Awal (${if (config.startingTools.isEmpty()) "0 Barang - Tangan Kosong" else "${config.startingTools.size} dipilih"})")
                 Row(
