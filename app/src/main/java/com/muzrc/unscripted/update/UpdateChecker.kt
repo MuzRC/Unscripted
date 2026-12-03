@@ -22,18 +22,37 @@ data class UpdateInfo(
     val updatedAt: String
 )
 
+sealed class UpdateCheckResult {
+    data class Available(val info: UpdateInfo) : UpdateCheckResult()
+    data class UpToDate(val currentVersion: String) : UpdateCheckResult()
+    data class Error(val message: String) : UpdateCheckResult()
+}
+
 object UpdateChecker {
     private const val VERSION_JSON_URL =
         "https://raw.githubusercontent.com/MuzRC/Unscripted/main/version.json"
 
-    suspend fun checkForUpdate(): UpdateInfo? = withContext(Dispatchers.IO) {
-        runCatching {
-            val conn = (URL(VERSION_JSON_URL).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 5000
-                readTimeout = 5000
+    suspend fun checkForUpdate(): UpdateInfo? {
+        return when (val res = checkForUpdateDetailed()) {
+            is UpdateCheckResult.Available -> res.info
+            else -> null
+        }
+    }
+
+    suspend fun checkForUpdateDetailed(): UpdateCheckResult = withContext(Dispatchers.IO) {
+        try {
+            val urlWithNoCache = "$VERSION_JSON_URL?t=${System.currentTimeMillis()}"
+            val conn = (URL(urlWithNoCache).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6000
+                readTimeout = 6000
+                useCaches = false
                 requestMethod = "GET"
             }
-            if (conn.responseCode != 200) return@runCatching null
+            val code = conn.responseCode
+            if (code != 200) {
+                conn.disconnect()
+                return@withContext UpdateCheckResult.Error("Pelayan GitHub memulangkan kod $code.")
+            }
             val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             conn.disconnect()
 
@@ -42,18 +61,22 @@ object UpdateChecker {
             val remoteName = obj.optString("versionName", "")
             val apkUrl = obj.optString("apkUrl", obj.optString("downloadUrl", ""))
             if (remoteCode > BuildConfig.VERSION_CODE && apkUrl.isNotBlank()) {
-                UpdateInfo(
-                    versionCode = remoteCode,
-                    versionName = remoteName,
-                    apkUrl = apkUrl,
-                    sizeBytes = obj.optLong("size", -1L),
-                    releaseNotes = obj.optString("releaseNotes", "Kemaskini baharu Unscripted tersedia."),
-                    updatedAt = obj.optString("updatedAt", "")
+                UpdateCheckResult.Available(
+                    UpdateInfo(
+                        versionCode = remoteCode,
+                        versionName = remoteName,
+                        apkUrl = apkUrl,
+                        sizeBytes = obj.optLong("size", -1L),
+                        releaseNotes = obj.optString("releaseNotes", "Kemaskini baharu Unscripted tersedia."),
+                        updatedAt = obj.optString("updatedAt", "")
+                    )
                 )
             } else {
-                null
+                UpdateCheckResult.UpToDate(BuildConfig.VERSION_NAME)
             }
-        }.getOrNull()
+        } catch (e: Exception) {
+            UpdateCheckResult.Error("Tiada sambungan internet atau GitHub tidak dapat dicapai.")
+        }
     }
 
     suspend fun downloadAndInstallForeground(

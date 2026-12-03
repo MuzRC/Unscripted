@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,7 +23,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.muzrc.unscripted.data.UserSettings
 import com.muzrc.unscripted.engine.*
+import com.muzrc.unscripted.update.UpdateInfo
+
+enum class SimTab(val label: String) {
+    PETA("🗺️ Peta"),
+    SEJARAH("📜 Sejarah"),
+    PENDUDUK("👥 Penduduk"),
+    TETAPAN("⚙️ Tetapan")
+}
 
 @Composable
 fun ObserverHud(
@@ -32,37 +40,39 @@ fun ObserverHud(
     camera: CameraState,
     stats: HudStats,
     selectedSettler: Settler?,
-    isMuted: Boolean,
-    keepScreenOn: Boolean,
+    followSelected: Boolean,
+    settings: UserSettings,
+    isCheckingUpdate: Boolean,
+    updateStatusMessage: String?,
+    updateInfo: UpdateInfo?,
     onSpeedChange: (Int) -> Unit,
-    onToggleMute: () -> Unit,
-    onToggleKeepScreenOn: () -> Unit,
+    onToggleFollow: () -> Unit,
+    onUpdateSettings: (UserSettings) -> Unit,
+    onManualCheckUpdate: () -> Unit,
+    onStartUpdate: (UpdateInfo) -> Unit,
     onJumpTo: (Float, Float) -> Unit,
     onSelectSettler: (Settler?) -> Unit,
     onOpenSaveMenu: () -> Unit,
     onExitToSetup: () -> Unit
 ) {
-    var showBookDialog by remember { mutableStateOf(false) }
-    var showRosterDialog by remember { mutableStateOf(false) }
-    var showMinimap by remember { mutableStateOf(true) }
+    var activeTab by remember { mutableStateOf(SimTab.PETA) }
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(8.dp)
     ) {
-        // BAR ATAS (Dark Glass HUD)
+        // BAR ATAS ULTRA-KEMAS (Tiada lagi butang terpotong di skrin Portrait)
         Column(
             modifier = Modifier
-                .align(Alignment.TopCenter)
                 .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xC80D1612))
+                .background(Color(0xD60D1612))
                 .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(14.dp))
                 .padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -72,12 +82,13 @@ fun ObserverHud(
                 Text(
                     text = "T${stats.year} • H${stats.day} (${stats.season.label}) • ${stats.weather.label} ${stats.temperatureC}°C",
                     color = Color(0xFFE8F5E9),
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                Spacer(Modifier.width(6.dp))
                 Text(
                     text = "👥${stats.population} 🍖${stats.totalFood} 🏕️${stats.villageCount} G${stats.maxGeneration}",
                     color = Color(0xFFFFD166),
@@ -86,124 +97,263 @@ fun ObserverHud(
                 )
             }
 
-            // Kawalan kelajuan & suis utiliti
+            // Hanya kawalan kelajuan + butang Simpan pantas + penunjuk status
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf(0 to "⏸", 1 to "1x", 3 to "3x", 10 to "10x", 20 to "20x").forEach { (spd, lbl) ->
-                    val active = engine.speedMultiplier == spd
-                    HudPill(text = lbl, active = active, onClick = { onSpeedChange(spd) })
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    listOf(0 to "⏸", 1 to "1x", 3 to "3x", 10 to "10x", 20 to "20x").forEach { (spd, lbl) ->
+                        HudPill(text = lbl, active = engine.speedMultiplier == spd) {
+                            onSpeedChange(spd)
+                        }
+                    }
                 }
-                Spacer(Modifier.width(4.dp))
-                HudPill(text = if (isMuted) "🔇" else "🔊", active = !isMuted, onClick = onToggleMute)
-                HudPill(text = if (keepScreenOn) "☀️ Kekal" else "🌙 Auto", active = keepScreenOn, onClick = onToggleKeepScreenOn)
-                HudPill(text = "🗺️ Peta", active = showMinimap, onClick = { showMinimap = !showMinimap })
-                HudPill(text = "💾 Simpan", active = false, onClick = onOpenSaveMenu)
-                HudPill(text = "🏠 Menu", active = false, onClick = onExitToSetup)
-                if (stats.activeFires > 0) {
-                    Text("🔥Api:${stats.activeFires}", color = Color(0xFFFF5722), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                }
-                if (stats.autoThrottled) {
-                    Text("⚡Throttle", color = Color(0xFFFF8A65), fontSize = 10.sp)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (followSelected && selectedSettler != null) {
+                        HudPill(text = "🎯 Ikut", active = true, onClick = onToggleFollow)
+                    }
+                    if (stats.activeFires > 0) {
+                        Text("🔥${stats.activeFires}", color = Color(0xFFFF5722), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (stats.autoThrottled) {
+                        Text("⚡", color = Color(0xFFFF8A65), fontSize = 11.sp)
+                    }
+                    HudPill(text = "💾", active = false, onClick = onOpenSaveMenu)
                 }
             }
         }
 
-        // PETA MINI INTERAKTIF (Kanan Atas di bawah Bar Utama)
-        if (showMinimap) {
-            MinimapOverlay(
-                engine = engine,
-                camera = camera,
-                onJumpTo = onJumpTo,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 74.dp)
-            )
+        // RUANGAN TENGAH (Peta bebas atau Overlay Tab Penuh)
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when (activeTab) {
+                SimTab.PETA -> {
+                    // PETA MINI INTERAKTIF (Kanan Atas)
+                    if (settings.showMinimap) {
+                        MinimapOverlay(
+                            engine = engine,
+                            camera = camera,
+                            onJumpTo = onJumpTo,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(end = 8.dp, top = 4.dp)
+                        )
+                    }
+
+                    // KOTAK BERITA LANGSUNG (Kiri Bawah)
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 8.dp, bottom = 8.dp, end = 8.dp)
+                            .widthIn(max = 310.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xC20D1612))
+                            .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(12.dp))
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        val chiefTag = if (stats.chiefName.isNotBlank()) " • 👑 ${stats.chiefName}" else ""
+                        Text(
+                            text = "${stats.civStage.label}$chiefTag",
+                            color = Color(0xFFFFD166),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        engine.chronicle.liveTicker.take(3).forEach { ev ->
+                            Text(
+                                text = "T${ev.year} H${ev.day}: ${ev.text}",
+                                color = Color(0xFFD5E2D9),
+                                fontSize = 11.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.clickable { onJumpTo(ev.x, ev.y) }
+                            )
+                        }
+                    }
+
+                    // KAD INSPEKTOR SETTLER (Bila diklik atas peta)
+                    if (selectedSettler != null && selectedSettler.isAlive) {
+                        SettlerInspectorCard(
+                            engine = engine,
+                            settler = selectedSettler,
+                            isFollowing = followSelected,
+                            onToggleFollow = onToggleFollow,
+                            onSelectRelative = { rel ->
+                                onSelectSettler(rel)
+                                onJumpTo(rel.x, rel.y)
+                            },
+                            onClose = { onSelectSettler(null) },
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(start = 8.dp, top = 4.dp, bottom = 108.dp)
+                                .widthIn(max = 255.dp)
+                        )
+                    }
+                }
+
+                SimTab.SEJARAH -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0xEE0D1511))
+                    ) {
+                        HistoryTabContent(
+                            engine = engine,
+                            onJumpToMap = { x, y ->
+                                onJumpTo(x, y)
+                                activeTab = SimTab.PETA
+                            }
+                        )
+                    }
+                }
+
+                SimTab.PENDUDUK -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0xEE0D1511))
+                    ) {
+                        RosterTabContent(
+                            engine = engine,
+                            settlers = engine.settlers.toList(),
+                            onPick = { s ->
+                                onSelectSettler(s)
+                                onJumpTo(s.x, s.y)
+                                activeTab = SimTab.PETA
+                            }
+                        )
+                    }
+                }
+
+                SimTab.TETAPAN -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0xEE0D1511))
+                    ) {
+                        SettingsTabContent(
+                            settings = settings,
+                            inSimulation = true,
+                            isCheckingUpdate = isCheckingUpdate,
+                            updateStatusMessage = updateStatusMessage,
+                            updateInfo = updateInfo,
+                            onUpdateSettings = onUpdateSettings,
+                            onManualCheckUpdate = onManualCheckUpdate,
+                            onStartUpdate = onStartUpdate,
+                            onOpenSaveMenu = onOpenSaveMenu,
+                            onExitToSetup = onExitToSetup
+                        )
+                    }
+                }
+            }
         }
 
-        // KOTAK BERITA LANGSUNG (Kiri Bawah)
+        // BAR TAB BAWAH BERSEPADU (Peta • Sejarah • Penduduk • Tetapan)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xF00B120F))
+                .border(1.dp, Color(0x22FFFFFF))
+                .padding(horizontal = 8.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            SimTab.entries.forEach { tab ->
+                val isSel = tab == activeTab
+                val label = if (tab == SimTab.TETAPAN && updateInfo != null) "${tab.label} •" else tab.label
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isSel) Color(0xFFE07A2F) else Color(0xFF17241D))
+                        .border(1.dp, if (isSel) Color(0xFFFFD166) else Color(0x22FFFFFF), RoundedCornerShape(10.dp))
+                        .clickable { activeTab = tab }
+                        .padding(vertical = 9.dp, horizontal = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RosterTabContent(
+    engine: WorldEngine,
+    settlers: List<Settler>,
+    onPick: (Settler) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = "Senarai Penduduk Hidup (${settlers.size})",
+            color = Color(0xFFFFD166),
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold
+        )
         Column(
             modifier = Modifier
-                .align(Alignment.BottomStart)
-                .widthIn(max = 260.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xBD0D1612))
-                .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(12.dp))
-                .padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            val chiefTag = if (stats.chiefName.isNotBlank()) " • 👑 ${stats.chiefName}" else ""
-            Text(
-                text = "${stats.civStage.label}$chiefTag",
-                color = Color(0xFFFFD166),
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            engine.chronicle.liveTicker.take(3).forEach { ev ->
-                Text(
-                    text = "T${ev.year} H${ev.day}: ${ev.text}",
-                    color = Color(0xFFD5E2D9),
-                    fontSize = 11.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable { onJumpTo(ev.x, ev.y) }
-                )
+            settlers.forEach { s ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xCC17241D))
+                        .border(
+                            1.dp,
+                            if (s.isChief) Color(0x88FFD700) else Color(0x22FFFFFF),
+                            RoundedCornerShape(10.dp)
+                        )
+                        .clickable { onPick(s) }
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = (if (s.isChief) "👑 " else "") + s.fullNameWithTitle(),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "${s.currentAction.icon} ${s.currentAction.label} • ${engine.getVillageName(s.villageId)}",
+                            fontSize = 11.sp,
+                            color = Color(0xFF9BB2A3)
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("IQ ${s.iq} • ${s.ageYears.toInt()}t", fontSize = 11.sp, color = Color(0xFFFFD166), fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (s.ailment != AilmentType.NONE) s.ailment.icon else if (s.pregnancyTimer >= 0f) "🤰" else "❤️${s.health.toInt()}%",
+                            fontSize = 10.sp,
+                            color = Color(0xFFB5C7BC)
+                        )
+                    }
+                }
             }
         }
-
-        // LACI PANTAS (Kanan Bawah)
-        Column(
-            modifier = Modifier.align(Alignment.BottomEnd),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            horizontalAlignment = Alignment.End
-        ) {
-            HudPill(text = "📜 Sejarah", active = false, onClick = { showBookDialog = true })
-            HudPill(text = "👥 Penduduk", active = false, onClick = { showRosterDialog = true })
-        }
-
-        // KAD INSPEKTOR SETTLER (Dengan Salasilah Keluarga, Status Tetua, & Perubatan)
-        if (selectedSettler != null && selectedSettler.isAlive) {
-            SettlerInspectorCard(
-                engine = engine,
-                settler = selectedSettler,
-                onSelectRelative = { rel ->
-                    onSelectSettler(rel)
-                    onJumpTo(rel.x, rel.y)
-                },
-                onFollow = { onJumpTo(selectedSettler.x, selectedSettler.y) },
-                onClose = { onSelectSettler(null) },
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(top = 74.dp, bottom = 92.dp)
-                    .widthIn(max = 265.dp)
-            )
-        }
-    }
-
-    if (showBookDialog) {
-        ChronicleBookDialog(
-            chronicle = engine.chronicle,
-            onDismiss = { showBookDialog = false }
-        )
-    }
-
-    if (showRosterDialog) {
-        RosterDialog(
-            engine = engine,
-            settlers = engine.settlers.toList(),
-            onPick = { s ->
-                showRosterDialog = false
-                onSelectSettler(s)
-                onJumpTo(s.x, s.y)
-            },
-            onDismiss = { showRosterDialog = false }
-        )
     }
 }
 
@@ -214,7 +364,7 @@ private fun MinimapOverlay(
     onJumpTo: (Float, Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val mapDp = 104.dp
+    val mapDp = 100.dp
     Box(
         modifier = modifier
             .size(mapDp)
@@ -240,7 +390,6 @@ private fun MinimapOverlay(
 
             drawRect(Color(0xFF283D2D), size = size)
 
-            // Lukis sungai secara sampel ringan (setiap 4 petak)
             val step = (n / 48).coerceAtLeast(2)
             for (gy in 0 until n step step) {
                 for (gx in 0 until n step step) {
@@ -254,7 +403,6 @@ private fun MinimapOverlay(
                 }
             }
 
-            // Lukis pusat kampung
             for (v in engine.villages) {
                 drawCircle(
                     color = if (v.id == 1) Color(0xFFFFD166) else Color(0xFF4FC3F7),
@@ -264,12 +412,10 @@ private fun MinimapOverlay(
                 )
             }
 
-            // Lukis kebakaran padang
             for (f in engine.wildfires) {
                 drawCircle(Color(0xFFFF3D00), radius = 2.6f, center = Offset(f.x * sx, f.y * sy))
             }
 
-            // Lukis penduduk
             for (s in engine.settlers) {
                 drawCircle(
                     color = if (s.isChief) Color(0xFFFFD700) else Color(0xFFE8F5E9),
@@ -278,7 +424,6 @@ private fun MinimapOverlay(
                 )
             }
 
-            // Petak fokus kamera semasa
             val cx = camera.worldX * sx
             val cy = camera.worldY * sy
             drawRect(
@@ -309,8 +454,9 @@ private fun HudPill(text: String, active: Boolean, onClick: () -> Unit) {
 private fun SettlerInspectorCard(
     engine: WorldEngine,
     settler: Settler,
+    isFollowing: Boolean,
+    onToggleFollow: () -> Unit,
     onSelectRelative: (Settler) -> Unit,
-    onFollow: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -320,7 +466,7 @@ private fun SettlerInspectorCard(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xDD0F1914))
+            .background(Color(0xE00F1914))
             .border(1.dp, if (settler.isChief) Color(0xFFFFD700) else Color(0x55FFD166), RoundedCornerShape(14.dp))
             .padding(10.dp)
             .verticalScroll(rememberScrollState()),
@@ -376,7 +522,6 @@ private fun SettlerInspectorCard(
         MeterRow("Tenaga", settler.energy, Color(0xFFAED581))
         MeterRow("Morale", settler.morale, Color(0xFFBA68C8))
 
-        // Salasilah Ringkas
         if (spouse != null || livingChildren.isNotEmpty() || settler.fatherName != null) {
             HorizontalDivider(color = Color(0x22FFFFFF), modifier = Modifier.padding(vertical = 2.dp))
             Text("Salasilah & Klan (${settler.clanName})", color = Color(0xFFFFD166), fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -408,9 +553,12 @@ private fun SettlerInspectorCard(
             Text("Diari: ${settler.personalDiary.first()}", color = Color(0xFF9BB2A3), fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
 
-        TextButton(onClick = onFollow, contentPadding = PaddingValues(0.dp)) {
-            Text("📍 Fokus Kamera", color = Color(0xFFFFD166), fontSize = 11.sp)
-        }
+        Spacer(Modifier.height(2.dp))
+        HudPill(
+            text = if (isFollowing) "🎯 Sedang Ikut Watak (Henti)" else "🎯 Ikut Watak (Camera Follow)",
+            active = isFollowing,
+            onClick = onToggleFollow
+        )
     }
 }
 
@@ -428,116 +576,4 @@ private fun MeterRow(label: String, value: Float, color: Color) {
             trackColor = Color(0x33FFFFFF)
         )
     }
-}
-
-@Composable
-private fun ChronicleBookDialog(chronicle: ChronicleEngine, onDismiss: () -> Unit) {
-    var tab by remember { mutableIntStateOf(0) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF131D18),
-        titleContentColor = Color(0xFFFFD166),
-        textContentColor = Color(0xFFE0EAE4),
-        title = { Text("Buku Tawarikh Tamadun") },
-        text = {
-            Column(modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HudPill("Sejarah (${chronicle.permanentBook.size})", tab == 0) { tab = 0 }
-                    HudPill("Pusara (${chronicle.tombstones.size})", tab == 1) { tab = 1 }
-                }
-                Spacer(Modifier.height(8.dp))
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (tab == 0) {
-                        if (chronicle.permanentBook.isEmpty()) {
-                            Text("Belum ada catatan sejarah besar.", fontSize = 12.sp)
-                        }
-                        chronicle.permanentBook.forEach { entry ->
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFF1D2A23))
-                                    .padding(8.dp)
-                            ) {
-                                Text("T${entry.year} H${entry.day} • ${entry.eraTitle}", color = Color(0xFFFFD166), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                Text(entry.narrative, fontSize = 12.sp, color = Color.White)
-                            }
-                        }
-                    } else {
-                        if (chronicle.tombstones.isEmpty()) {
-                            Text("Tiada penduduk meninggal dunia setakat ini.", fontSize = 12.sp)
-                        }
-                        chronicle.tombstones.forEach { t ->
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFF1D2A23))
-                                    .padding(8.dp)
-                            ) {
-                                Text("${t.name} (T${t.birthYear} – T${t.deathYear})", color = Color(0xFFCFD8DC), fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                Text(t.legacySummary, color = Color(0xFF9BB2A3), fontSize = 11.sp)
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Tutup") }
-        }
-    )
-}
-
-@Composable
-private fun RosterDialog(engine: WorldEngine, settlers: List<Settler>, onPick: (Settler) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF131D18),
-        titleContentColor = Color(0xFFFFD166),
-        textContentColor = Color(0xFFE0EAE4),
-        title = { Text("Penduduk Hidup (${settlers.size})") },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 380.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                settlers.forEach { s ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF1D2A23))
-                            .clickable { onPick(s) }
-                            .padding(8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                (if (s.isChief) "👑 " else "") + s.fullNameWithTitle(),
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                color = Color.White
-                            )
-                            Text(
-                                "${s.currentAction.icon} ${s.currentAction.label} • ${engine.getVillageName(s.villageId)}",
-                                fontSize = 11.sp,
-                                color = Color(0xFF9BB2A3)
-                            )
-                        }
-                        Text("IQ ${s.iq} • ${s.ageYears.toInt()}t", fontSize = 11.sp, color = Color(0xFFFFD166))
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Tutup") }
-        }
-    )
 }

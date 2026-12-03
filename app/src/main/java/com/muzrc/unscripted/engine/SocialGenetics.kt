@@ -110,6 +110,7 @@ class SocialGenetics(private val rng: SecureRandom) {
                     val father = s.spouseId?.let { fid -> world.settlers.firstOrNull { it.id == fid } }
                     val baby = createBaby(s, father, world)
                     newborns.add(baby)
+                    world.chronicle.totalBirths++
                     s.childrenIds.add(baby.id)
                     father?.childrenIds?.add(baby.id)
 

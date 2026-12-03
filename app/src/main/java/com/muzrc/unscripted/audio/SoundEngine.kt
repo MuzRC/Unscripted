@@ -24,31 +24,36 @@ class SoundEngine {
     var isMuted: Boolean = false
 
     @Volatile
+    var volumeScale: Float = 0.85f
+
+    @Volatile
     private var isPaused: Boolean = false
 
     fun setAppPaused(paused: Boolean) {
         isPaused = paused
     }
 
+    private fun canPlay(): Boolean = !isMuted && !isPaused && volumeScale > 0.01f
+
     fun playDiscoveryChime() {
-        if (isMuted || isPaused) return
+        if (!canPlay()) return
         scope.launch {
-            playTone(freq1 = 523.25, freq2 = 659.25, durationMs = 260, volume = 0.18f)
+            playTone(freq1 = 523.25, freq2 = 659.25, durationMs = 260, volume = 0.18f * volumeScale)
         }
     }
 
     fun playGatherTap() {
-        if (isMuted || isPaused) return
+        if (!canPlay()) return
         scope.launch {
-            playWoodTap(durationMs = 55, volume = 0.14f)
+            playWoodTap(durationMs = 55, volume = 0.14f * volumeScale)
         }
     }
 
     fun updateAmbience(isRaining: Boolean, hasCampfire: Boolean) {
-        if (isMuted || isPaused) return
+        if (!canPlay()) return
         if (!isRaining && !hasCampfire) return
         scope.launch {
-            playSoftAmbienceBurst(isRaining, hasCampfire)
+            playSoftAmbienceBurst(isRaining, hasCampfire, volumeScale)
         }
     }
 
@@ -81,7 +86,7 @@ class SoundEngine {
         }
     }
 
-    private fun playSoftAmbienceBurst(isRaining: Boolean, hasCampfire: Boolean) {
+    private fun playSoftAmbienceBurst(isRaining: Boolean, hasCampfire: Boolean, vol: Float) {
         runCatching {
             val count = (sampleRate * 450) / 1000
             val samples = ShortArray(count)
@@ -93,7 +98,7 @@ class SoundEngine {
                 var signal = 0.0
                 if (isRaining) signal += lp * 0.09
                 if (hasCampfire && Random.nextInt(320) == 0) signal += white * 0.16
-                val v = signal * fade
+                val v = signal * fade * vol
                 samples[i] = (v * Short.MAX_VALUE).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
             }
             writePcm(samples)

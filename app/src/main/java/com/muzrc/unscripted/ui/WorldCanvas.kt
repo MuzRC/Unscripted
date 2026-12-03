@@ -4,7 +4,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.fillMaxSize
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -14,6 +18,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import com.muzrc.unscripted.engine.*
 import kotlin.math.hypot
@@ -33,16 +39,43 @@ fun WorldCanvas(
     camera: CameraState,
     frameTick: Long,
     selectedSettlerId: Int?,
+    showVillageLabels: Boolean,
     onCameraChanged: () -> Unit,
+    onUserPan: () -> Unit,
     onSelectSettler: (Settler?) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val labelTextPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#FFF4E2")
+            textSize = 30f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+    }
+    val labelBgPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#B80D1612")
+            style = Paint.Style.FILL
+        }
+    }
+    val labelBorderPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#88FFD166")
+            style = Paint.Style.STROKE
+            strokeWidth = 2.2f
+        }
+    }
+
     Canvas(
         modifier = modifier
             .fillMaxSize()
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoomChange, _ ->
                     camera.zoom = (camera.zoom * zoomChange).coerceIn(6f, 48f)
+                    if (hypot(pan.x, pan.y) > 2.5f) {
+                        onUserPan()
+                    }
                     camera.worldX = (camera.worldX - pan.x / camera.zoom).coerceIn(0f, engine.gridSize.toFloat())
                     camera.worldY = (camera.worldY - pan.y / camera.zoom).coerceIn(0f, engine.gridSize.toFloat())
                     onCameraChanged()
@@ -335,6 +368,28 @@ fun WorldCanvas(
 
         // 6. Pencahayaan Siang/Malam & Hujan
         drawAtmosphereOverlay(engine, tickRead)
+
+        // 7. Label Nama Kampung di atas peta (Dark Glass capsule)
+        if (showVillageLabels) {
+            drawIntoCanvas { canvas ->
+                val native = canvas.nativeCanvas
+                for (v in engine.villages) {
+                    val p = toScreen(v.centerX, v.centerY)
+                    if (p.x < -180f || p.x > size.width + 180f || p.y < -100f || p.y > size.height + 100f) continue
+                    val popCount = engine.settlers.count { it.isAlive && it.villageId == v.id }
+                    val label = "🏕️ ${v.name} ($popCount)"
+                    val textW = labelTextPaint.measureText(label)
+                    val padX = 18f
+                    val boxH = 44f
+                    val topY = p.y - max(32f, z * 2.1f) - boxH
+                    val rect = RectF(p.x - textW / 2f - padX, topY, p.x + textW / 2f + padX, topY + boxH)
+                    labelBorderPaint.color = if (v.id == 1) android.graphics.Color.parseColor("#88FFD166") else android.graphics.Color.parseColor("#884FC3F7")
+                    native.drawRoundRect(rect, 18f, 18f, labelBgPaint)
+                    native.drawRoundRect(rect, 18f, 18f, labelBorderPaint)
+                    native.drawText(label, p.x, topY + 30f, labelTextPaint)
+                }
+            }
+        }
     }
 }
 

@@ -22,10 +22,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.muzrc.unscripted.audio.SoundEngine
+import com.muzrc.unscripted.data.AppPreferences
 import com.muzrc.unscripted.data.SaveManager
 import com.muzrc.unscripted.data.SaveSlotMeta
+import com.muzrc.unscripted.data.UserSettings
 import com.muzrc.unscripted.engine.*
 import com.muzrc.unscripted.ui.*
+import com.muzrc.unscripted.update.UpdateCheckResult
 import com.muzrc.unscripted.update.UpdateChecker
 import com.muzrc.unscripted.update.UpdateInfo
 import kotlinx.coroutines.CoroutineScope
@@ -36,6 +39,7 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val soundEngine = SoundEngine()
+    private lateinit var appPrefs: AppPreferences
     private lateinit var saveManager: SaveManager
     private lateinit var worldEngine: WorldEngine
     private val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -45,12 +49,19 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
+        appPrefs = AppPreferences(applicationContext)
+        val savedSettings = appPrefs.load()
+        soundEngine.isMuted = savedSettings.isMuted
+        soundEngine.volumeScale = savedSettings.volumeScale
+
         saveManager = SaveManager(applicationContext)
-        worldEngine = WorldEngine(WorldConfig(), soundEngine)
+        worldEngine = WorldEngine(WorldConfig(), soundEngine).apply {
+            autoSaveIntervalYears = savedSettings.autoSaveIntervalYears
+        }
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                UnscriptedApp()
+                UnscriptedApp(initialSettings = savedSettings)
             }
         }
     }
@@ -77,10 +88,14 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun UnscriptedApp() {
+    private fun UnscriptedApp(initialSettings: UserSettings) {
         val scope = rememberCoroutineScope()
         var isSimulating by remember { mutableStateOf(false) }
         var saveSlots by remember { mutableStateOf<List<SaveSlotMeta>>(emptyList()) }
+        var settings by remember { mutableStateOf(initialSettings) }
+
+        var isCheckingUpdate by remember { mutableStateOf(false) }
+        var updateStatusMessage by remember { mutableStateOf<String?>(null) }
         var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
         var downloadingUpdate by remember { mutableStateOf(false) }
         var downloadProgress by remember { mutableFloatStateOf(0f) }
@@ -89,11 +104,60 @@ class MainActivity : ComponentActivity() {
         var frameTick by remember { mutableLongStateOf(0L) }
         var hudStats by remember { mutableStateOf(worldEngine.getHudStats()) }
         var selectedSettlerId by remember { mutableStateOf<Int?>(null) }
-        var isMuted by remember { mutableStateOf(false) }
-        var keepScreenOn by remember { mutableStateOf(true) }
+        var followSelected by remember { mutableStateOf(false) }
         var showSaveDialog by remember { mutableStateOf(false) }
 
         val camera = remember { CameraState(125f, 125f, 18f) }
+
+        fun applySettings(next: UserSettings) {
+            settings = next
+            appPrefs.save(next)
+            soundEngine.isMuted = next.isMuted
+            soundEngine.volumeScale = next.volumeScale
+            worldEngine.autoSaveIntervalYears = next.autoSaveIntervalYears
+        }
+
+        fun runManualUpdateCheck() {
+            if (isCheckingUpdate) return
+            isCheckingUpdate = true
+            updateStatusMessage = "Menyemak versi terkini di GitHub..."
+            scope.launch {
+                when (val res = UpdateChecker.checkForUpdateDetailed()) {
+                    is UpdateCheckResult.Available -> {
+                        updateInfo = res.info
+                        updateStatusMessage = "Versi baharu v${res.info.versionName} dijumpai!"
+                    }
+                    is UpdateCheckResult.UpToDate -> {
+                        updateInfo = null
+                        updateStatusMessage = "Aplikasi sudah versi terkini (v${res.currentVersion})."
+                    }
+                    is UpdateCheckResult.Error -> {
+                        updateStatusMessage = res.message
+                    }
+                }
+                isCheckingUpdate = false
+            }
+        }
+
+        fun startForegroundUpdate(info: UpdateInfo) {
+            downloadingUpdate = true
+            downloadProgress = 0f
+            downloadText = "Menghubungi GitHub Releases..."
+            scope.launch {
+                val ok = UpdateChecker.downloadAndInstallForeground(
+                    context = this@MainActivity,
+                    info = info,
+                    onProgress = { p, txt ->
+                        downloadProgress = p
+                        downloadText = txt
+                    }
+                )
+                downloadingUpdate = false
+                if (!ok) {
+                    Toast.makeText(this@MainActivity, "Muat turun kemaskini gagal.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
 
         val exportLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.CreateDocument("application/octet-stream")
@@ -118,6 +182,7 @@ class MainActivity : ComponentActivity() {
                     val ok = saveManager.importFromUri(worldEngine, uri)
                     if (ok) {
                         centerCameraOnCamp(camera)
+                        followSelected = false
                         isSimulating = true
                         inSimulation = true
                         Toast.makeText(this@MainActivity, "Dunia berjaya diimport!", Toast.LENGTH_SHORT).show()
@@ -128,16 +193,22 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // Semakan senyap masa mula buka aplikasi
         LaunchedEffect(Unit) {
             saveSlots = saveManager.listSlots()
-            updateInfo = UpdateChecker.checkForUpdate()
+            val found = UpdateChecker.checkForUpdate()
+            if (found != null) {
+                updateInfo = found
+                updateStatusMessage = "Versi baharu v${found.versionName} tersedia."
+            }
         }
 
-        LaunchedEffect(isSimulating, keepScreenOn) {
-            updateKeepScreenOn(isSimulating && keepScreenOn)
+        LaunchedEffect(isSimulating, settings.keepScreenOn) {
+            updateKeepScreenOn(isSimulating && settings.keepScreenOn)
             inSimulation = isSimulating
         }
 
+        // Gelung Simulasi Utama + Camera Follow
         LaunchedEffect(isSimulating) {
             if (!isSimulating) return@LaunchedEffect
             var lastTime = System.nanoTime()
@@ -148,6 +219,18 @@ class MainActivity : ComponentActivity() {
                 lastTime = now
 
                 worldEngine.step(dt)
+
+                // Mod Ikut Watak (Camera Follow lancar)
+                if (followSelected && selectedSettlerId != null) {
+                    val target = worldEngine.settlers.firstOrNull { it.id == selectedSettlerId && it.isAlive }
+                    if (target != null) {
+                        camera.worldX += (target.x - camera.worldX) * 0.22f
+                        camera.worldY += (target.y - camera.worldY) * 0.22f
+                    } else {
+                        followSelected = false
+                    }
+                }
+
                 frameTick++
 
                 hudAccum += dt
@@ -170,12 +253,17 @@ class MainActivity : ComponentActivity() {
             SetupScreen(
                 initialConfig = worldEngine.config,
                 saveSlots = saveSlots,
+                settings = settings,
+                isCheckingUpdate = isCheckingUpdate,
+                updateStatusMessage = updateStatusMessage,
                 updateInfo = updateInfo,
                 onStartNewWorld = { cfg ->
                     worldEngine.generateNewWorld(cfg)
+                    worldEngine.autoSaveIntervalYears = settings.autoSaveIntervalYears
                     worldEngine.speedMultiplier = 1
                     centerCameraOnCamp(camera)
                     selectedSettlerId = null
+                    followSelected = false
                     hudStats = worldEngine.getHudStats()
                     isSimulating = true
                 },
@@ -183,8 +271,11 @@ class MainActivity : ComponentActivity() {
                     scope.launch {
                         val ok = saveManager.loadFromSlot(worldEngine, slotId)
                         if (ok) {
+                            worldEngine.autoSaveIntervalYears = settings.autoSaveIntervalYears
                             worldEngine.speedMultiplier = 1
                             centerCameraOnCamp(camera)
+                            selectedSettlerId = null
+                            followSelected = false
                             hudStats = worldEngine.getHudStats()
                             isSimulating = true
                         } else {
@@ -199,25 +290,9 @@ class MainActivity : ComponentActivity() {
                         saveSlots = saveManager.listSlots()
                     }
                 },
-                onStartUpdate = { info ->
-                    downloadingUpdate = true
-                    downloadProgress = 0f
-                    downloadText = "Menghubungi GitHub Releases..."
-                    scope.launch {
-                        val ok = UpdateChecker.downloadAndInstallForeground(
-                            context = this@MainActivity,
-                            info = info,
-                            onProgress = { p, txt ->
-                                downloadProgress = p
-                                downloadText = txt
-                            }
-                        )
-                        downloadingUpdate = false
-                        if (!ok) {
-                            Toast.makeText(this@MainActivity, "Muat turun kemaskini gagal.", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
+                onUpdateSettings = ::applySettings,
+                onManualCheckUpdate = ::runManualUpdateCheck,
+                onStartUpdate = ::startForegroundUpdate
             )
         } else {
             val selectedSettler = remember(frameTick, selectedSettlerId) {
@@ -229,8 +304,13 @@ class MainActivity : ComponentActivity() {
                     camera = camera,
                     frameTick = frameTick,
                     selectedSettlerId = selectedSettlerId,
+                    showVillageLabels = settings.showVillageLabels,
                     onCameraChanged = { frameTick++ },
-                    onSelectSettler = { selectedSettlerId = it?.id }
+                    onUserPan = { if (followSelected) followSelected = false },
+                    onSelectSettler = { hit ->
+                        selectedSettlerId = hit?.id
+                        if (hit == null) followSelected = false
+                    }
                 )
 
                 ObserverHud(
@@ -238,23 +318,38 @@ class MainActivity : ComponentActivity() {
                     camera = camera,
                     stats = hudStats,
                     selectedSettler = selectedSettler,
-                    isMuted = isMuted,
-                    keepScreenOn = keepScreenOn,
+                    followSelected = followSelected,
+                    settings = settings,
+                    isCheckingUpdate = isCheckingUpdate,
+                    updateStatusMessage = updateStatusMessage,
+                    updateInfo = updateInfo,
                     onSpeedChange = { spd ->
                         worldEngine.speedMultiplier = spd
                         hudStats = worldEngine.getHudStats()
                     },
-                    onToggleMute = {
-                        isMuted = !isMuted
-                        soundEngine.isMuted = isMuted
+                    onToggleFollow = {
+                        if (selectedSettler != null) {
+                            followSelected = !followSelected
+                            if (followSelected) {
+                                camera.worldX = selectedSettler.x
+                                camera.worldY = selectedSettler.y
+                                frameTick++
+                            }
+                        }
                     },
-                    onToggleKeepScreenOn = { keepScreenOn = !keepScreenOn },
+                    onUpdateSettings = ::applySettings,
+                    onManualCheckUpdate = ::runManualUpdateCheck,
+                    onStartUpdate = ::startForegroundUpdate,
                     onJumpTo = { x, y ->
+                        followSelected = false
                         camera.worldX = x
                         camera.worldY = y
                         frameTick++
                     },
-                    onSelectSettler = { selectedSettlerId = it?.id },
+                    onSelectSettler = { s ->
+                        selectedSettlerId = s?.id
+                        if (s == null) followSelected = false
+                    },
                     onOpenSaveMenu = {
                         scope.launch {
                             saveSlots = saveManager.listSlots()
@@ -265,6 +360,7 @@ class MainActivity : ComponentActivity() {
                         scope.launch {
                             saveManager.autoSave(worldEngine)
                             saveSlots = saveManager.listSlots()
+                            followSelected = false
                             isSimulating = false
                         }
                     }

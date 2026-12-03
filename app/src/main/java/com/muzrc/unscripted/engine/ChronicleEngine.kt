@@ -25,8 +25,8 @@ data class LiveEvent(
             year = obj.getInt("year"),
             day = obj.getInt("day"),
             text = obj.getString("text"),
-            x = obj.optDouble("x", 0.0).toFloat(),
-            y = obj.optDouble("y", 0.0).toFloat(),
+            x = obj.optDouble("x", -1.0).toFloat(),
+            y = obj.optDouble("y", -1.0).toFloat(),
             importance = obj.optInt("importance", 3)
         )
     }
@@ -37,7 +37,9 @@ data class ChronicleEntry(
     val day: Int,
     val eraTitle: String,
     val narrative: String,
-    val importance: Int
+    val importance: Int,
+    val x: Float = -1f,
+    val y: Float = -1f
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("year", year)
@@ -45,6 +47,8 @@ data class ChronicleEntry(
         put("eraTitle", eraTitle)
         put("narrative", narrative)
         put("importance", importance)
+        put("x", x.toDouble())
+        put("y", y.toDouble())
     }
 
     companion object {
@@ -53,7 +57,9 @@ data class ChronicleEntry(
             day = obj.getInt("day"),
             eraTitle = obj.getString("eraTitle"),
             narrative = obj.getString("narrative"),
-            importance = obj.optInt("importance", 6)
+            importance = obj.optInt("importance", 6),
+            x = obj.optDouble("x", -1.0).toFloat(),
+            y = obj.optDouble("y", -1.0).toFloat()
         )
     }
 }
@@ -90,10 +96,22 @@ class ChronicleEngine {
     val tombstones = mutableListOf<TombstoneRecord>()
     val firstDiscoveries = mutableSetOf<String>()
     var currentEraTitle: String = "Bab I: Zaman Perintis"
+    var totalBirths: Int = 0
+    var totalDeaths: Int = 0
+
+    fun reset() {
+        liveTicker.clear()
+        permanentBook.clear()
+        tombstones.clear()
+        firstDiscoveries.clear()
+        currentEraTitle = "Bab I: Zaman Perintis"
+        totalBirths = 0
+        totalDeaths = 0
+    }
 
     fun recordLive(year: Int, day: Int, text: String, x: Float, y: Float, importance: Int = 3) {
         liveTicker.add(0, LiveEvent(year, day, text, x, y, importance))
-        if (liveTicker.size > 30) {
+        if (liveTicker.size > 40) {
             liveTicker.removeAt(liveTicker.lastIndex)
         }
     }
@@ -101,7 +119,7 @@ class ChronicleEngine {
     fun recordHistoric(year: Int, day: Int, narrative: String, x: Float, y: Float, importance: Int = 7) {
         recordLive(year, day, narrative, x, y, importance)
         if (importance >= 6) {
-            permanentBook.add(0, ChronicleEntry(year, day, currentEraTitle, narrative, importance))
+            permanentBook.add(0, ChronicleEntry(year, day, currentEraTitle, narrative, importance, x, y))
             if (permanentBook.size > 500) {
                 permanentBook.removeAt(permanentBook.lastIndex)
             }
@@ -140,6 +158,7 @@ class ChronicleEngine {
     }
 
     fun recordDeath(settler: Settler, year: Int, day: Int, weather: WeatherType) {
+        totalDeaths++
         val birthYear = (year - settler.ageYears.toInt()).coerceAtLeast(1)
         val contextText = when {
             settler.causeOfDeath.contains("kebuluran", true) && weather == WeatherType.KEMARAU_TERIK ->
@@ -176,6 +195,8 @@ class ChronicleEngine {
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("currentEraTitle", currentEraTitle)
+        put("totalBirths", totalBirths)
+        put("totalDeaths", totalDeaths)
         put("firstDiscoveries", JSONArray(firstDiscoveries.toList()))
         put("liveTicker", JSONArray(liveTicker.map { it.toJson() }))
         put("permanentBook", JSONArray(permanentBook.map { it.toJson() }))
@@ -183,11 +204,10 @@ class ChronicleEngine {
     }
 
     fun loadFromJson(obj: JSONObject) {
-        liveTicker.clear()
-        permanentBook.clear()
-        tombstones.clear()
-        firstDiscoveries.clear()
+        reset()
         currentEraTitle = obj.optString("currentEraTitle", "Bab I: Zaman Perintis")
+        totalBirths = obj.optInt("totalBirths", 0)
+        totalDeaths = obj.optInt("totalDeaths", 0)
         obj.optJSONArray("firstDiscoveries")?.let { arr ->
             for (i in 0 until arr.length()) firstDiscoveries.add(arr.getString(i))
         }
@@ -199,6 +219,9 @@ class ChronicleEngine {
         }
         obj.optJSONArray("tombstones")?.let { arr ->
             for (i in 0 until arr.length()) tombstones.add(TombstoneRecord.fromJson(arr.getJSONObject(i)))
+        }
+        if (totalDeaths == 0 && tombstones.isNotEmpty()) {
+            totalDeaths = tombstones.size
         }
     }
 }

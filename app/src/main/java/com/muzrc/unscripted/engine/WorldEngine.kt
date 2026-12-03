@@ -68,6 +68,7 @@ class WorldEngine(
     var speedMultiplier: Int = 1 // 0=pause, 1, 3, 10, 20
     var autoThrottled: Boolean = false
     var currentFps: Int = 60
+    var autoSaveIntervalYears: Int = 3
     var lastAutoSaveYear: Int = 1
     var needsAutoSave: Boolean = false
 
@@ -116,11 +117,7 @@ class WorldEngine(
         wildlife.clear()
         villages.clear()
         wildfires.clear()
-        chronicle.liveTicker.clear()
-        chronicle.permanentBook.clear()
-        chronicle.tombstones.clear()
-        chronicle.firstDiscoveries.clear()
-        chronicle.currentEraTitle = "Bab I: Zaman Perintis"
+        chronicle.reset()
 
         totalSimSeconds = 15.0
         currentYear = 1
@@ -451,7 +448,7 @@ class WorldEngine(
             )
             recentDeathsThisDecade = 0
         }
-        if (currentYear - lastAutoSaveYear >= 3) {
+        if (currentYear - lastAutoSaveYear >= autoSaveIntervalYears.coerceAtLeast(1)) {
             lastAutoSaveYear = currentYear
             needsAutoSave = true
         }
