@@ -233,6 +233,50 @@ data class VillageInfo(
     }
 }
 
+enum class WorldEventType(val label: String, val icon: String, val isDisaster: Boolean) {
+    // 4 Bencana Organik
+    BANJIR_KILAT("Banjir Kilat", "🌊", true),
+    RIBUT_TAUFAN("Ribut Taufan", "🌪️", true),
+    GEMPA_BUMI("Gempa Bumi", "🌋", true),
+    SERANGAN_BELALANG("Serangan Belalang", "🦗", true),
+    // 4 Rahmat Organik
+    MUSIM_BUAH("Musim Buah Melimpah", "🌸", false),
+    HUJAN_METEOR("Hujan Meteor Bertuah", "🌠", false),
+    PENGEMBARA_BIJAK("Pengembara Bijaksana", "🧭", false),
+    HUJAN_PENAWAR("Embun Penawar", "🌈", false)
+}
+
+data class ActiveWorldEvent(
+    val type: WorldEventType,
+    var remainingSec: Float,
+    val maxDurationSec: Float,
+    val epicentreX: Float,
+    val epicentreY: Float,
+    val summary: String
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("type", type.name)
+        put("remainingSec", remainingSec.toDouble())
+        put("maxDurationSec", maxDurationSec.toDouble())
+        put("epicentreX", epicentreX.toDouble())
+        put("epicentreY", epicentreY.toDouble())
+        put("summary", summary)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): ActiveWorldEvent? = runCatching {
+            ActiveWorldEvent(
+                type = WorldEventType.valueOf(obj.getString("type")),
+                remainingSec = obj.optDouble("remainingSec", 30.0).toFloat(),
+                maxDurationSec = obj.optDouble("maxDurationSec", 30.0).toFloat(),
+                epicentreX = obj.optDouble("epicentreX", 125.0).toFloat(),
+                epicentreY = obj.optDouble("epicentreY", 125.0).toFloat(),
+                summary = obj.optString("summary", "")
+            )
+        }.getOrNull()
+    }
+}
+
 data class FireSpot(
     val id: Int,
     val x: Float,

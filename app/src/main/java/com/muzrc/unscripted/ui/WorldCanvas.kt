@@ -132,8 +132,15 @@ fun WorldCanvas(
         val halfH = size.height / 2f
         val nightNow = engine.isNight()
 
+        val quakeJitterX = if (engine.activeEvent?.type == WorldEventType.GEMPA_BUMI) {
+            sin(tickRead * 1.9).toFloat() * 5.5f
+        } else 0f
+        val quakeJitterY = if (engine.activeEvent?.type == WorldEventType.GEMPA_BUMI) {
+            cos(tickRead * 2.3).toFloat() * 4.5f
+        } else 0f
+
         fun toScreen(wx: Float, wy: Float): Offset =
-            Offset(halfW + (wx - camera.worldX) * z, halfH + (wy - camera.worldY) * z)
+            Offset(halfW + (wx - camera.worldX) * z + quakeJitterX, halfH + (wy - camera.worldY) * z + quakeJitterY)
 
         // Latar rumput bermusim dengan tona semula jadi lebih kaya
         val grassBase = when (engine.currentSeason) {
@@ -204,8 +211,12 @@ fun WorldCanvas(
                         }
                     }
                     2 -> {
-                        drawRect(bankColor, topLeft = pos, size = Size(tileDrawSize, tileDrawSize))
-                        if (z >= 14f && (hash % 7 == 0)) {
+                        val isFlood = engine.activeEvent?.type == WorldEventType.BANJIR_KILAT
+                        drawRect(if (isFlood) Color(0xFF2D7B9B) else bankColor, topLeft = pos, size = Size(tileDrawSize, tileDrawSize))
+                        if (isFlood && z >= 11f && (hash % 4 == 0)) {
+                            val surge = sin(tickRead * 0.14 + gx).toFloat() * z * 0.1f
+                            drawLine(Color(0x66B3E5FC), Offset(pos.x + z * 0.12f, pos.y + z * 0.45f + surge), Offset(pos.x + z * 0.82f, pos.y + z * 0.45f + surge), strokeWidth = max(1.2f, z * 0.06f), cap = StrokeCap.Round)
+                        } else if (z >= 14f && (hash % 7 == 0)) {
                             drawCircle(Color(0x337A6542), radius = z * 0.11f, center = Offset(pos.x + z * 0.35f, pos.y + z * 0.6f))
                         }
                     }
@@ -261,7 +272,11 @@ fun WorldCanvas(
         }
 
         // 2. Sumber Alam Berlapis & Bergoyang Lembut
-        val windBoost = if (engine.currentWeather == WeatherType.BERANGIN) 2.2f else 1.0f
+        val windBoost = when {
+            engine.activeEvent?.type == WorldEventType.RIBUT_TAUFAN -> 3.8f
+            engine.currentWeather == WeatherType.BERANGIN -> 2.2f
+            else -> 1.0f
+        }
         for (node in engine.resources) {
             if (node.amount <= 0) continue
             if (node.x < minGx - 2 || node.x > maxGx + 2 || node.y < minGy - 2 || node.y > maxGy + 2) continue
@@ -1208,7 +1223,7 @@ fun WorldCanvas(
         }
 
         // 6. Pencahayaan Emas Senja/Subuh, Kunang-Kunang Malam, Hujan & Angin
-        drawAtmosphereOverlay(engine, tickRead)
+        drawAtmosphereOverlay(engine, tickRead, z, ::toScreen)
 
         // 6B. Lapisan Peta Haba (Heatmaps: Subur / Denai / Hubungan)
         if (overlayMode != MapOverlayMode.NORMAL) {
@@ -1244,7 +1259,7 @@ fun WorldCanvas(
     }
 }
 
-private fun DrawScope.drawAtmosphereOverlay(engine: WorldEngine, tick: Long) {
+private fun DrawScope.drawAtmosphereOverlay(engine: WorldEngine, tick: Long, z: Float, toScreen: (Float, Float) -> Offset) {
     val t = engine.timeOfDay
 
     // Cahaya emas lembut waktu Subuh (0.17..0.28) & Senja (0.64..0.75)
@@ -1333,6 +1348,98 @@ private fun DrawScope.drawAtmosphereOverlay(engine: WorldEngine, tick: Long) {
             }
         }
         else -> {}
+    }
+
+    // Kesan Visual Fenomena Alam Organik (Bencana & Rahmat Rawak)
+    val ev = engine.activeEvent ?: return
+    val wInt = size.width.toInt().coerceAtLeast(100)
+    val hInt = size.height.toInt().coerceAtLeast(100)
+    when (ev.type) {
+        WorldEventType.BANJIR_KILAT -> {
+            drawRect(color = Color(0x1F1E6B8A), size = size)
+        }
+        WorldEventType.RIBUT_TAUFAN -> {
+            drawRect(color = Color(0x24121E26), size = size)
+            for (i in 0 until 24) {
+                val wx = (((tick * 18 + i * 131) % (wInt + 180)) - 90).toFloat()
+                val wy = ((i * 89 + tick * 4) % hInt).toFloat()
+                drawLine(
+                    color = Color(0x55DCE7EE),
+                    start = Offset(wx, wy),
+                    end = Offset(wx + 82f, wy + 18f),
+                    strokeWidth = 2.2f,
+                    cap = StrokeCap.Round
+                )
+            }
+            if ((tick % 71L) in 0L..1L) {
+                drawRect(color = Color(0x38FFFFFF), size = size)
+            }
+        }
+        WorldEventType.GEMPA_BUMI -> {
+            val ep = toScreen(ev.epicentreX, ev.epicentreY)
+            val wave = ((tick * 0.06f) % 1f)
+            val rad = (z * 2f) + wave * (z * 18f)
+            drawCircle(
+                color = Color(0xFFFFAB40).copy(alpha = (1f - wave) * 0.7f),
+                radius = rad,
+                center = ep,
+                style = Stroke(width = 4f)
+            )
+        }
+        WorldEventType.SERANGAN_BELALANG -> {
+            drawRect(color = Color(0x145D4037), size = size)
+            for (i in 0 until 38) {
+                val lx = (((tick * 7 + i * 173) % (wInt + 60)) - 30).toFloat()
+                val ly = (((i * 97 + sin(tick * 0.25 + i).toFloat() * 24f) % hInt) + hInt) % hInt
+                drawOval(
+                    color = Color(0xBB4E342E),
+                    topLeft = Offset(lx, ly),
+                    size = Size(8f, 4f)
+                )
+            }
+        }
+        WorldEventType.MUSIM_BUAH -> {
+            drawRect(color = Color(0x12FFE082), size = size)
+            for (i in 0 until 18) {
+                val px = (((i * 149 + tick * 2) % wInt)).toFloat()
+                val py = (((i * 83 + tick * 3) % hInt)).toFloat()
+                val pCol = if (i % 2 == 0) Color(0x99FFAB91) else Color(0x99FFE082)
+                drawCircle(pCol, radius = 3.5f, center = Offset(px, py))
+            }
+        }
+        WorldEventType.HUJAN_METEOR -> {
+            for (i in 0 until 6) {
+                val prog = ((tick * 0.035f + i * 0.19f) % 1f)
+                val sx = ((i * 211 + 80) % wInt).toFloat() + prog * 240f
+                val sy = ((i * 113) % (hInt / 2).coerceAtLeast(50)).toFloat() + prog * 170f
+                drawLine(
+                    color = Color(0xCCFFF59D),
+                    start = Offset(sx, sy),
+                    end = Offset(sx - 58f, sy - 40f),
+                    strokeWidth = 2.8f,
+                    cap = StrokeCap.Round
+                )
+                drawCircle(Color(0xFFFFFFFF), radius = 3.2f, center = Offset(sx, sy))
+            }
+        }
+        WorldEventType.PENGEMBARA_BIJAK -> {
+            val ep = toScreen(ev.epicentreX, ev.epicentreY)
+            val pulse = 0.5f + 0.5f * sin(tick * 0.18).toFloat()
+            drawCircle(
+                color = Color(0xFFFFD166).copy(alpha = 0.22f + pulse * 0.25f),
+                radius = z * (1.8f + pulse * 0.7f),
+                center = ep,
+                style = Stroke(width = 3f)
+            )
+        }
+        WorldEventType.HUJAN_PENAWAR -> {
+            drawRect(color = Color(0x1A69F0AE), size = size)
+            for (i in 0 until 20) {
+                val sx = ((i * 137 + tick * 1) % wInt).toFloat()
+                val sy = (((hInt - (tick * 2 + i * 97) % hInt)) % hInt).toFloat()
+                drawCircle(Color(0x88A7FFEB), radius = 3f, center = Offset(sx, sy))
+            }
+        }
     }
 }
 

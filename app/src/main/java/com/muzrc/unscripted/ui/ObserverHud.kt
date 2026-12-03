@@ -154,6 +154,47 @@ fun ObserverHud(
             }
         }
 
+        // BANNER FENOMENA ALAM AKTIF (Bencana / Rahmat — ketik untuk fokus lokasi)
+        if (stats.activeEventLabel.isNotBlank() && activeTab == SimTab.PETA) {
+            val bgCol = if (stats.activeEventIsDisaster) Color(0xDD4A1818) else Color(0xDD153D2C)
+            val bdCol = if (stats.activeEventIsDisaster) Color(0xAAFF7043) else Color(0xAA69F0AE)
+            val txtCol = if (stats.activeEventIsDisaster) Color(0xFFFFCCBC) else Color(0xFFB9F6CA)
+            val tagPrefix = if (stats.activeEventIsDisaster) "BENCANA" else "RAHMAT"
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(bgCol)
+                    .border(1.dp, bdCol, RoundedCornerShape(10.dp))
+                    .clickable {
+                        if (stats.activeEventX >= 0f && stats.activeEventY >= 0f) {
+                            onJumpTo(stats.activeEventX, stats.activeEventY)
+                        }
+                    }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${stats.activeEventIcon} $tagPrefix: ${stats.activeEventLabel}",
+                    color = txtCol,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "📍 Fokus",
+                    color = Color(0xFFFFE082),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 8.dp)
+                )
+            }
+        }
+
         // RUANGAN TENGAH (Peta bebas atau Overlay Tab Penuh)
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (activeTab) {
