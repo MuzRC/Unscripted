@@ -585,8 +585,7 @@ private fun StatDetailDialog(
                                 val hasLoc = matchingEntry != null && matchingEntry.x >= 0f && matchingEntry.y >= 0f
                                 ClickableDetailItem(
                                     title = "🪦 ${t.name} (T${t.birthYear}–T${t.deathYear}, ~$lifespan thn)",
-                                    subtitle = "Klan ${t.clanName} • ${t.legacySummary}" + (if (matchingEntry != null) "
-${matchingEntry.narrative}" else ""),
+                                    subtitle = "Klan ${t.clanName} • ${t.legacySummary}" + (if (matchingEntry != null) "\n${matchingEntry.narrative}" else ""),
                                     badge = if (hasLoc) "📍 Lokasi" else "",
                                     enabled = hasLoc,
                                     onClick = {
