@@ -44,6 +44,9 @@ fun ObserverHud(
     followSelected: Boolean,
     overlayMode: MapOverlayMode,
     onCycleOverlayMode: () -> Unit,
+    onZoomIn: () -> Unit,
+    onZoomOut: () -> Unit,
+    onRecenter: () -> Unit,
     settings: UserSettings,
     isCheckingUpdate: Boolean,
     updateStatusMessage: String?,
@@ -219,6 +222,31 @@ fun ObserverHud(
                                 modifier = Modifier.clickable { onJumpTo(ev.x, ev.y) }
                             )
                         }
+                    }
+
+                    // KAWALAN ZOOM & FOKUS SEMULA (Kanan Bawah — mesra satu tangan)
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 8.dp, bottom = 8.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xD20D1612))
+                            .border(1.dp, Color(0x38FFD166), RoundedCornerShape(12.dp))
+                            .padding(4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        ZoomDockButton("+", onClick = onZoomIn)
+                        HorizontalDivider(
+                            modifier = Modifier.width(24.dp),
+                            color = Color(0x22FFFFFF)
+                        )
+                        ZoomDockButton("−", onClick = onZoomOut)
+                        HorizontalDivider(
+                            modifier = Modifier.width(24.dp),
+                            color = Color(0x22FFFFFF)
+                        )
+                        ZoomDockButton("⌖", fontSizeSp = 15, onClick = onRecenter)
                     }
 
                     // KAD INSPEKTOR SETTLER (Bila diklik atas peta)
@@ -621,6 +649,29 @@ private fun MeterRow(label: String, value: Float, color: Color) {
                 .clip(RoundedCornerShape(3.dp)),
             color = color,
             trackColor = Color(0x33FFFFFF)
+        )
+    }
+}
+
+@Composable
+private fun ZoomDockButton(
+    symbol: String,
+    fontSizeSp: Int = 18,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFF1A2A22))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = symbol,
+            color = Color(0xFFFFE082),
+            fontSize = fontSizeSp.sp,
+            fontWeight = FontWeight.Bold
         )
     }
 }

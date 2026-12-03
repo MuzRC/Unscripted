@@ -226,14 +226,9 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Semakan senyap masa mula buka aplikasi
+        // Muat senarai slot simpanan (tiada panggilan internet automatik semasa mula buka)
         LaunchedEffect(Unit) {
             saveSlots = saveManager.listSlots()
-            val found = UpdateChecker.checkForUpdate()
-            if (found != null) {
-                updateInfo = found
-                updateStatusMessage = "Versi baharu v${found.versionName} tersedia."
-            }
         }
 
         LaunchedEffect(isSimulating, settings.keepScreenOn) {
@@ -357,6 +352,19 @@ class MainActivity : ComponentActivity() {
                     onCycleOverlayMode = {
                         val modes = MapOverlayMode.entries
                         overlayMode = modes[(overlayMode.ordinal + 1) % modes.size]
+                        frameTick++
+                    },
+                    onZoomIn = {
+                        camera.zoom = (camera.zoom * 1.28f).coerceIn(6f, 48f)
+                        frameTick++
+                    },
+                    onZoomOut = {
+                        camera.zoom = (camera.zoom / 1.28f).coerceIn(6f, 48f)
+                        frameTick++
+                    },
+                    onRecenter = {
+                        followSelected = false
+                        centerCameraOnCamp(camera)
                         frameTick++
                     },
                     settings = settings,
