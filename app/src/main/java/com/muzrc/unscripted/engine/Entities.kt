@@ -3,6 +3,13 @@ package com.muzrc.unscripted.engine
 import org.json.JSONArray
 import org.json.JSONObject
 
+enum class MapOverlayMode(val label: String, val shortLabel: String) {
+    NORMAL("Peta Biasa", "Biasa"),
+    KESUBURAN("Peta Kesuburan", "Subur"),
+    DENAI("Peta Denai & Laluan", "Denai"),
+    HUBUNGAN("Peta Hubungan Kampung", "Hubungan")
+}
+
 enum class Gender(val symbol: String) {
     LELAKI("L"),
     PEREMPUAN("P")
@@ -97,6 +104,8 @@ enum class StructureType(val label: String) {
     PERIGI("Takungan Perigi"),
     PETAK_TANAMAN("Petak Tanaman"),
     PAGAR_KAYU("Pagar Pancang"),
+    JAMBATAN_KAYU("Jambatan Kayu"),
+    BENGKEL_TUKANG("Bengkel Tukang"),
     BATU_NISAN("Pusara")
 }
 
@@ -116,6 +125,8 @@ enum class ActionType(val label: String, val icon: String) {
     TANAM_TUAI("Menjaga kebun", "🌱"),
     BARTER("Bertukar barang", "🤝"),
     KARAVAN("Karavan dagang", "🎒"),
+    BERPESTA("Berpesta di unggun", "🎉"),
+    ZIARAH("Menziarahi pusara", "🕯️"),
     HIJRAH("Membuka kampung baharu", "🏕️"),
     SERBU("Rampasan sumber!", "⚔️"),
     BERSOSIAL("Berbual di unggun", "💬"),
@@ -183,7 +194,9 @@ data class VillageInfo(
     var centerY: Float,
     val founderName: String,
     val foundedYear: Int,
-    var chiefId: Int? = null
+    var chiefId: Int? = null,
+    var festivalTimer: Float = 0f,
+    var festivalReason: String = ""
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -193,6 +206,8 @@ data class VillageInfo(
         put("founderName", founderName)
         put("foundedYear", foundedYear)
         if (chiefId != null) put("chiefId", chiefId)
+        put("festivalTimer", festivalTimer.toDouble())
+        put("festivalReason", festivalReason)
     }
 
     companion object {
@@ -203,7 +218,9 @@ data class VillageInfo(
             centerY = obj.optDouble("centerY", 125.0).toFloat(),
             founderName = obj.optString("founderName", "Perintis"),
             foundedYear = obj.optInt("foundedYear", 1),
-            chiefId = if (obj.has("chiefId")) obj.getInt("chiefId") else null
+            chiefId = if (obj.has("chiefId")) obj.getInt("chiefId") else null,
+            festivalTimer = obj.optDouble("festivalTimer", 0.0).toFloat(),
+            festivalReason = obj.optString("festivalReason", "")
         )
     }
 }
@@ -277,7 +294,8 @@ data class Structure(
     var cropProgress: Float = 0f,
     val ownerId: Int? = null,
     val villageId: Int = 1,
-    val inscription: String = ""
+    val inscription: String = "",
+    val clanName: String = ""
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -291,6 +309,7 @@ data class Structure(
         if (ownerId != null) put("ownerId", ownerId)
         put("villageId", villageId)
         put("inscription", inscription)
+        put("clanName", clanName)
     }
 
     companion object {
@@ -305,7 +324,8 @@ data class Structure(
             cropProgress = obj.optDouble("cropProgress", 0.0).toFloat(),
             ownerId = if (obj.has("ownerId")) obj.getInt("ownerId") else null,
             villageId = obj.optInt("villageId", 1),
-            inscription = obj.optString("inscription", "")
+            inscription = obj.optString("inscription", ""),
+            clanName = obj.optString("clanName", "")
         )
     }
 }

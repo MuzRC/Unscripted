@@ -149,6 +149,18 @@ object CraftRules {
             discoveryNote = "memacakkan Pagar Pancang kayu untuk melindungi kampung daripada pemangsa malam"
         ),
         StructureLaw(
+            output = StructureType.JAMBATAN_KAYU,
+            ingredients = mapOf(ItemType.KAYU to 3, ItemType.ROTAN to 2),
+            minIq = 52,
+            discoveryNote = "menyusun batang balak merentas sungai hingga terbina Jambatan Kayu pertama"
+        ),
+        StructureLaw(
+            output = StructureType.BENGKEL_TUKANG,
+            ingredients = mapOf(ItemType.KAYU to 3, ItemType.BATU_BULAT to 2, ItemType.TANAH_LIAT to 2),
+            minIq = 58,
+            discoveryNote = "membina Bengkel Tukang khusus untuk mempercepat penghasilan senjata dan alatan"
+        ),
+        StructureLaw(
             output = StructureType.PERIGI,
             ingredients = mapOf(ItemType.BATU_BULAT to 3, ItemType.TANAH_LIAT to 2),
             minIq = 68,
@@ -156,8 +168,9 @@ object CraftRules {
         )
     )
 
-    fun canCraft(settler: Settler, law: CraftLaw): Boolean {
-        if (settler.iq < law.minIq && !settler.knownCrafts.contains(law.output)) return false
+    fun canCraft(settler: Settler, law: CraftLaw, nearWorkshop: Boolean = false): Boolean {
+        val effectiveMinIq = if (nearWorkshop) (law.minIq - 12).coerceAtLeast(20) else law.minIq
+        if (settler.iq < effectiveMinIq && !settler.knownCrafts.contains(law.output)) return false
         return law.ingredients.all { (item, qty) -> settler.countItem(item) >= qty }
     }
 

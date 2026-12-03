@@ -105,6 +105,7 @@ class MainActivity : ComponentActivity() {
         var hudStats by remember { mutableStateOf(worldEngine.getHudStats()) }
         var selectedSettlerId by remember { mutableStateOf<Int?>(null) }
         var followSelected by remember { mutableStateOf(false) }
+        var overlayMode by remember { mutableStateOf(MapOverlayMode.NORMAL) }
         var showSaveDialog by remember { mutableStateOf(false) }
 
         val camera = remember { CameraState(125f, 125f, 18f) }
@@ -305,6 +306,7 @@ class MainActivity : ComponentActivity() {
                     frameTick = frameTick,
                     selectedSettlerId = selectedSettlerId,
                     showVillageLabels = settings.showVillageLabels,
+                    overlayMode = overlayMode,
                     onCameraChanged = { frameTick++ },
                     onUserPan = { if (followSelected) followSelected = false },
                     onSelectSettler = { hit ->
@@ -319,6 +321,12 @@ class MainActivity : ComponentActivity() {
                     stats = hudStats,
                     selectedSettler = selectedSettler,
                     followSelected = followSelected,
+                    overlayMode = overlayMode,
+                    onCycleOverlayMode = {
+                        val modes = MapOverlayMode.entries
+                        overlayMode = modes[(overlayMode.ordinal + 1) % modes.size]
+                        frameTick++
+                    },
                     settings = settings,
                     isCheckingUpdate = isCheckingUpdate,
                     updateStatusMessage = updateStatusMessage,

@@ -293,6 +293,7 @@ class SocialGenetics(private val rng: SecureRandom) {
                             bestCandidate.x, bestCandidate.y, 5
                         )
                     }
+                    startVillageFestival(village, "Pelantikan Tetua ${bestCandidate.displayName}", 42f, world)
                 }
             } else {
                 village.chiefId = null
@@ -355,26 +356,37 @@ class SocialGenetics(private val rng: SecureRandom) {
      * 6. Pembukaan Kampung Satelit Kedua
      */
     private fun evaluateSatelliteMigration(world: WorldEngine) {
-        if (world.villages.size >= 2) return
-        val v1 = world.villages.firstOrNull() ?: return
-        val v1Members = world.settlers.filter { it.isAlive && it.villageId == 1 }
-        val crowdingThreshold = if (world.config.mapSize == MapSizePreset.SEDERHANA) 18 else 28
-        if (v1Members.size < crowdingThreshold) return
+        val maxVillages = if (world.config.mapSize == MapSizePreset.RAKSASA || world.settlers.size >= 55) 3 else 2
+        if (world.villages.size >= maxVillages) return
 
-        val leader = v1Members.firstOrNull { s ->
+        val crowdingThreshold = when {
+            world.villages.size >= 2 -> 24
+            world.config.mapSize == MapSizePreset.SEDERHANA -> 18
+            else -> 28
+        }
+        val sourceVillage = world.villages.firstOrNull { v ->
+            world.settlers.count { it.isAlive && it.villageId == v.id } >= crowdingThreshold
+        } ?: return
+
+        val members = world.settlers.filter { it.isAlive && it.villageId == sourceVillage.id }
+        val leader = members.firstOrNull { s ->
             s.spouseId != null &&
                 !s.isChief &&
                 s.ageYears in world.config.adultAge.toFloat()..35f &&
                 s.health > 75f &&
                 (s.curiosity >= 55f || s.traits.contains(Trait.INGIN_TAHU))
         } ?: return
-        val spouse = v1Members.firstOrNull { it.id == leader.spouseId && it.isAlive } ?: return
+        val spouse = members.firstOrNull { it.id == leader.spouseId && it.isAlive } ?: return
 
-        val minShift = world.gridSize * 0.36f
-        val newSpot = world.findFertileMigrationSpot(v1.centerX, v1.centerY, minShift) ?: return
+        val minShift = world.gridSize * (if (world.villages.size == 1) 0.36f else 0.28f)
+        val newSpot = world.findFertileMigrationSpotAwayFromAll(minShift) ?: return
 
-        val newVillageId = 2
-        val newVillageName = "Bukit Timur"
+        val newVillageId = (world.villages.maxOfOrNull { it.id } ?: 1) + 1
+        val newVillageName = when (newVillageId) {
+            2 -> "Bukit Timur"
+            3 -> "Lembah Utara"
+            else -> "Tanjung Baru"
+        }
         world.villages.add(
             VillageInfo(
                 id = newVillageId,
@@ -387,9 +399,9 @@ class SocialGenetics(private val rng: SecureRandom) {
         )
 
         val pioneers = mutableListOf(leader, spouse)
-        pioneers.addAll(v1Members.filter { it.id in leader.childrenIds || it.id in spouse.childrenIds })
+        pioneers.addAll(members.filter { it.id in leader.childrenIds || it.id in spouse.childrenIds })
         pioneers.addAll(
-            v1Members.filter { it !in pioneers && it.spouseId == null && it.ageYears >= world.config.adultAge && !it.isChief }
+            members.filter { it !in pioneers && it.spouseId == null && it.ageYears >= world.config.adultAge && !it.isChief }
                 .take(2)
         )
 
@@ -403,13 +415,44 @@ class SocialGenetics(private val rng: SecureRandom) {
             p.thoughtText = "Kampung asal makin sesak — berhijrah membuka $newVillageName!"
             p.decisionCooldown = 6f
         }
-        if (leader.title.isBlank()) leader.title = "Peneroka Timur"
+        if (leader.title.isBlank()) {
+            leader.title = if (newVillageId == 2) "Peneroka Timur" else "Perintis Utara"
+        }
 
         world.chronicle.recordHistoric(
             world.currentYear, world.currentDay,
-            "Kesesakan mendorong ${leader.displayName} bersama ${pioneers.size} perintis berhijrah membuka kampung satelit baharu: $newVillageName!",
+            "Kesesakan di ${sourceVillage.name} mendorong ${leader.displayName} bersama ${pioneers.size} perintis berhijrah membuka penempatan baharu: $newVillageName!",
             newSpot.first, newSpot.second, 9
         )
+    }
+
+    fun startVillageFestival(village: VillageInfo, reason: String, durationSec: Float, world: WorldEngine) {
+        if (village.festivalTimer > 5f) return
+        val hasFire = world.findNearestStructure(village.centerX, village.centerY, listOf(StructureType.UNGGUN_API), 35f) != null
+        if (!hasFire) return
+        village.festivalTimer = durationSec
+        village.festivalReason = reason
+        world.spawnFloatingIcon("🎉", village.centerX, village.centerY)
+        world.chronicle.recordHistoric(
+            world.currentYear, world.currentDay,
+            "Pesta Unggun Api di ${village.name}! Penduduk berkumpul meraikan $reason.",
+            village.centerX, village.centerY, 6
+        )
+    }
+
+    fun computeInterVillageRelation(v1Id: Int, v2Id: Int, world: WorldEngine): Float {
+        val m1 = world.settlers.filter { it.isAlive && it.villageId == v1Id }.take(8)
+        val m2 = world.settlers.filter { it.isAlive && it.villageId == v2Id }.take(8)
+        if (m1.isEmpty() || m2.isEmpty()) return 10f
+        var sum = 0f
+        var count = 0
+        for (a in m1) {
+            for (b in m2) {
+                sum += (a.affinityMap[b.id] ?: 10f)
+                count++
+            }
+        }
+        return if (count == 0) 10f else (sum / count).coerceIn(-100f, 100f)
     }
 
     /**
@@ -420,17 +463,15 @@ class SocialGenetics(private val rng: SecureRandom) {
         if (world.settlers.count { it.currentAction == ActionType.KARAVAN } >= 2) return
         if (rng.nextInt(100) >= 24) return
 
-        val fromIdx = rng.nextInt(world.villages.size)
-        val fromV = world.villages[fromIdx]
-        val toV = world.villages.firstOrNull { it.id != fromV.id } ?: return
+        val fromV = world.villages[rng.nextInt(world.villages.size)]
+        val others = world.villages.filter { it.id != fromV.id }
+        if (others.isEmpty()) return
+        val toV = others[rng.nextInt(others.size)]
 
         val fromMembers = world.settlers.filter { it.isAlive && it.villageId == fromV.id }
-        val toMembers = world.settlers.filter { it.isAlive && it.villageId == toV.id }
-        if (fromMembers.isEmpty() || toMembers.isEmpty()) return
+        if (fromMembers.isEmpty()) return
 
-        // Semak sama ada dua kampung tidak bermusuhan teruk
-        val avgAff = fromMembers.take(5).flatMap { m -> toMembers.take(5).map { o -> m.affinityMap[o.id] ?: 10f } }
-            .ifEmpty { listOf(10f) }.average().toFloat()
+        val avgAff = computeInterVillageRelation(fromV.id, toV.id, world)
         if (avgAff < -15f) return
 
         val trader = fromMembers.firstOrNull { s ->
@@ -564,11 +605,13 @@ class SocialGenetics(private val rng: SecureRandom) {
      */
     private fun evaluateInterVillageConflict(world: WorldEngine) {
         if (world.villages.size < 2) return
-        val v1 = world.villages[0]
-        val v2 = world.villages[1]
-
-        checkVillageDesperationRaid(v1, v2, world)
-        checkVillageDesperationRaid(v2, v1, world)
+        for (attacker in world.villages) {
+            for (target in world.villages) {
+                if (attacker.id != target.id) {
+                    checkVillageDesperationRaid(attacker, target, world)
+                }
+            }
+        }
     }
 
     private fun checkVillageDesperationRaid(attackerVillage: VillageInfo, targetVillage: VillageInfo, world: WorldEngine) {

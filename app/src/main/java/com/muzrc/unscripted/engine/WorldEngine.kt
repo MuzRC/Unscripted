@@ -26,6 +26,7 @@ data class HudStats(
     val structureCount: Int = 0,
     val villageCount: Int = 1,
     val activeFires: Int = 0,
+    val activeFestivals: Int = 0,
     val chiefName: String = "",
     val civStage: CivStage = CivStage.NOMAD,
     val fps: Int = 60,
@@ -449,12 +450,21 @@ class WorldEngine(
                 currentYear = newYear
                 onNewYear()
             }
+            val prevSeason = currentSeason
             val seasonLen = max(1, config.daysPerYear / 4)
             currentSeason = when ((currentDay - 1) / seasonLen) {
                 0 -> Season.SUBUR
                 1 -> Season.KEMARAU
                 2 -> Season.MONSUN
                 else -> Season.DINGIN
+            }
+            // Tradisi Organik: Pesta kecil apabila kemarau panjang berakhir!
+            if (prevSeason == Season.KEMARAU && currentSeason != Season.KEMARAU) {
+                for (v in villages) {
+                    if (settlers.count { it.isAlive && it.villageId == v.id } >= 5) {
+                        socialGenetics.startVillageFestival(v, "tamatnya Musim Kemarau", 38f, this)
+                    }
+                }
             }
             rollDailyWeather()
         }
@@ -491,6 +501,17 @@ class WorldEngine(
     }
 
     private fun updateVisualEffects(realDt: Float) {
+        // Kemaskini tempoh pesta kampung
+        for (v in villages) {
+            if (v.festivalTimer > 0f) {
+                v.festivalTimer = (v.festivalTimer - realDt).coerceAtLeast(0f)
+                if (cryptoRng.nextFloat() < 0.25f * realDt) {
+                    val icon = if (cryptoRng.nextBoolean()) "🎉" else "🎵"
+                    spawnFloatingIcon(icon, v.centerX + (cryptoRng.nextFloat() - 0.5f) * 5f, v.centerY + (cryptoRng.nextFloat() - 0.5f) * 5f)
+                }
+            }
+        }
+
         // Kemaskini buih aksi terapung
         val iconIt = floatingIcons.iterator()
         while (iconIt.hasNext()) {
@@ -750,7 +771,13 @@ class WorldEngine(
             val dx = s.targetX - s.x
             val dy = s.targetY - s.y
             val dist = hypot(dx, dy)
+            val gxCur = s.x.toInt().coerceIn(0, gridSize - 1)
+            val gyCur = s.y.toInt().coerceIn(0, gridSize - 1)
+            val onWater = terrain[gyCur * gridSize + gxCur] == 1.toByte()
+            val onBridge = onWater && findNearestStructure(s.x, s.y, listOf(StructureType.JAMBATAN_KAYU), 2.8f) != null
             val moveSpeed = when {
+                onBridge -> 4.6f
+                onWater -> 1.6f
                 s.currentAction == ActionType.LARI -> 6.8f
                 s.ailment != AilmentType.NONE -> 2.4f
                 s.pregnancyTimer >= 0f -> 2.9f
@@ -802,7 +829,8 @@ class WorldEngine(
                     x = dead.x,
                     y = dead.y,
                     villageId = dead.villageId,
-                    inscription = "${dead.fullNameWithTitle()} (T${(currentYear - dead.ageYears.toInt()).coerceAtLeast(1)}-T$currentYear)"
+                    inscription = "${dead.fullNameWithTitle()} (T${(currentYear - dead.ageYears.toInt()).coerceAtLeast(1)}-T$currentYear)",
+                    clanName = dead.clanName
                 )
             )
         }
@@ -820,6 +848,31 @@ class WorldEngine(
                 s.thoughtText = "Tiba di ${getVillageName(s.villageId)}! Menyalakan unggun penempatan baharu."
                 s.currentAction = ActionType.IDLE
                 s.decisionCooldown = 0f
+            }
+            ActionType.BERPESTA -> {
+                s.morale = (s.morale + 3.2f * dt).coerceAtMost(100f)
+                s.animPhase += dt * 9f
+                for (other in settlers) {
+                    if (other.id != s.id && other.villageId == s.villageId && hypot(other.x - s.x, other.y - s.y) < 6f) {
+                        s.adjustAffinity(other.id, 1.2f * dt)
+                        break
+                    }
+                }
+                val v = villages.firstOrNull { it.id == s.villageId }
+                if (v == null || v.festivalTimer <= 0f) {
+                    s.currentAction = ActionType.IDLE
+                    s.decisionCooldown = 0f
+                }
+            }
+            ActionType.ZIARAH -> {
+                s.morale = (s.morale + 14f).coerceAtMost(100f)
+                spawnFloatingIcon("🕯️", s.x, s.y)
+                val grave = s.targetStructureId?.let { id -> structures.firstOrNull { it.id == id } }
+                if (grave != null && grave.inscription.isNotBlank()) {
+                    s.addDiary("T$currentYear: Menziarahi pusara ${grave.inscription}.")
+                }
+                s.currentAction = ActionType.IDLE
+                s.decisionCooldown = 2.0f
             }
             ActionType.KARAVAN -> {
                 socialGenetics.handleCaravanArrival(s, this)
@@ -1179,6 +1232,23 @@ class WorldEngine(
         CivStage.PERSEKUTUAN -> "${s.baseName} dari ${getVillageName(s.villageId)}"
     }
 
+    fun computeVillageRelation(v1Id: Int, v2Id: Int): Float =
+        socialGenetics.computeInterVillageRelation(v1Id, v2Id, this)
+
+    fun findFertileMigrationSpotAwayFromAll(minDistance: Float): Pair<Float, Float>? {
+        val n = gridSize
+        for (attempt in 0..100) {
+            val rx = 14 + cryptoRng.nextInt(max(1, n - 28))
+            val ry = 14 + cryptoRng.nextInt(max(1, n - 28))
+            if (terrain[ry * n + rx] != 2.toByte()) continue
+            val farEnough = villages.all { v -> hypot(rx - v.centerX, ry - v.centerY) >= minDistance }
+            if (farEnough) {
+                return rx.toFloat() to (ry.toFloat() + 3f).coerceIn(10f, n - 10f)
+            }
+        }
+        return null
+    }
+
     fun findFertileMigrationSpot(avoidX: Float, avoidY: Float, minDistance: Float): Pair<Float, Float>? {
         val n = gridSize
         for (attempt in 0..80) {
@@ -1272,6 +1342,7 @@ class WorldEngine(
             structureCount = structures.size,
             villageCount = villages.size,
             activeFires = wildfires.size,
+            activeFestivals = villages.count { it.festivalTimer > 0f },
             chiefName = mainChief,
             civStage = civStage,
             fps = currentFps,

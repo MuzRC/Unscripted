@@ -41,6 +41,8 @@ fun ObserverHud(
     stats: HudStats,
     selectedSettler: Settler?,
     followSelected: Boolean,
+    overlayMode: MapOverlayMode,
+    onCycleOverlayMode: () -> Unit,
     settings: UserSettings,
     isCheckingUpdate: Boolean,
     updateStatusMessage: String?,
@@ -117,6 +119,9 @@ fun ObserverHud(
                     if (followSelected && selectedSettler != null) {
                         HudPill(text = "🎯 Ikut", active = true, onClick = onToggleFollow)
                     }
+                    if (stats.activeFestivals > 0) {
+                        Text("🎉", fontSize = 12.sp)
+                    }
                     if (stats.activeFires > 0) {
                         Text("🔥${stats.activeFires}", color = Color(0xFFFF5722), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
@@ -132,16 +137,43 @@ fun ObserverHud(
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (activeTab) {
                 SimTab.PETA -> {
-                    // PETA MINI INTERAKTIF (Kanan Atas)
-                    if (settings.showMinimap) {
-                        MinimapOverlay(
-                            engine = engine,
-                            camera = camera,
-                            onJumpTo = onJumpTo,
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(end = 8.dp, top = 4.dp)
+                    // PETA MINI & KAWALAN LAPISAN HEATMAP (Kanan Atas)
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(end = 8.dp, top = 4.dp),
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        if (settings.showMinimap) {
+                            MinimapOverlay(
+                                engine = engine,
+                                camera = camera,
+                                onJumpTo = onJumpTo
+                            )
+                        }
+                        HudPill(
+                            text = "🎨 ${overlayMode.shortLabel}",
+                            active = overlayMode != MapOverlayMode.NORMAL,
+                            onClick = onCycleOverlayMode
                         )
+                        if (overlayMode != MapOverlayMode.NORMAL) {
+                            val legendText = when (overlayMode) {
+                                MapOverlayMode.KESUBURAN -> "Hijau: Subur • Emas: Kebun"
+                                MapOverlayMode.DENAI -> "Oren: Denai • Biru: Jambatan"
+                                MapOverlayMode.HUBUNGAN -> "Hijau: Damai • Merah: Musuh"
+                                MapOverlayMode.NORMAL -> ""
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xCC0D1612))
+                                    .border(1.dp, Color(0x44FFD166), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                            ) {
+                                Text(legendText, color = Color(0xFFE8F5E9), fontSize = 9.sp)
+                            }
+                        }
                     }
 
                     // KOTAK BERITA LANGSUNG (Kiri Bawah)
@@ -405,7 +437,7 @@ private fun MinimapOverlay(
 
             for (v in engine.villages) {
                 drawCircle(
-                    color = if (v.id == 1) Color(0xFFFFD166) else Color(0xFF4FC3F7),
+                    color = when (v.id) { 1 -> Color(0xFFFFD166); 2 -> Color(0xFF4FC3F7); else -> Color(0xFF69F0AE) },
                     radius = 4f,
                     center = Offset(v.centerX * sx, v.centerY * sy),
                     style = Stroke(width = 1.5f)

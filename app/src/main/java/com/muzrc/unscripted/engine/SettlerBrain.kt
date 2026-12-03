@@ -254,31 +254,53 @@ class SettlerBrain(private val rng: SecureRandom) {
             }
         }
 
+        // 6B. Tradisi Pesta Unggun Api (Jika kampung sedang meraikan sesuatu & tidak kebuluran)
+        val homeVillage = world.villages.firstOrNull { it.id == settler.villageId }
+        if (homeVillage != null && homeVillage.festivalTimer > 0f && settler.hunger < 72f && settler.thirst < 72f) {
+            val fire = world.findNearestStructure(homeVillage.centerX, homeVillage.centerY, listOf(StructureType.UNGGUN_API), 35f)
+            if (fire != null) {
+                settler.currentAction = ActionType.BERPESTA
+                settler.targetStructureId = fire.id
+                settler.targetX = fire.x + (rng.nextFloat() - 0.5f) * 4.5f
+                settler.targetY = fire.y + (rng.nextFloat() - 0.5f) * 4.5f
+                settler.thoughtText = "Meraikan ${homeVillage.festivalReason} di unggun api!"
+                settler.decisionCooldown = 3.5f
+                return
+            }
+        }
+
         // 7. Zon Selesa -> Bounded Rationality + Weighted Chaos
         val candidates = mutableListOf<Pair<Int, () -> Unit>>()
 
-        // A. Eksperimen Craft alat baharu
-        val craftable = CraftRules.craftLaws.filter { CraftRules.canCraft(settler, it) && settler.countItem(it.output) == 0 }
+        // A. Eksperimen Craft alat baharu (bonus jika dekat Bengkel Tukang)
+        val nearWorkshop = world.countStructuresNear(settler.x, settler.y, StructureType.BENGKEL_TUKANG, 16f) > 0
+        val craftable = CraftRules.craftLaws.filter { CraftRules.canCraft(settler, it, nearWorkshop) && settler.countItem(it.output) == 0 }
         if (craftable.isNotEmpty()) {
-            val weight = (26 + settler.iq / 2 + settler.curiosity.toInt() / 3).coerceAtLeast(10)
+            val workshopBonus = if (nearWorkshop) 22 else 0
+            val weight = (26 + workshopBonus + settler.iq / 2 + settler.curiosity.toInt() / 3).coerceAtLeast(10)
             candidates.add(weight to {
                 val chosen = craftable[rng.nextInt(craftable.size)]
                 CraftRules.consumeForCraft(settler, chosen)
+                if (nearWorkshop && rng.nextInt(100) < 35) {
+                    settler.addItem(chosen.output, 1) // Lebihan untuk barter di bengkel
+                }
                 settler.currentAction = ActionType.CIPTA_ALAT
-                settler.thoughtText = "Berjaya mencipta ${chosen.output.label}!"
+                settler.thoughtText = if (nearWorkshop) "Menempa ${chosen.output.label} dengan pantas di Bengkel Tukang!" else "Berjaya mencipta ${chosen.output.label}!"
                 settler.morale = (settler.morale + 10f).coerceAtMost(100f)
                 world.onCraftDiscovered(settler, chosen)
                 settler.decisionCooldown = 3.0f
             })
         }
 
-        // B. Bina struktur penting (termasuk Petak Tanaman & Pagar Pancang)
+        // B. Bina struktur penting (termasuk Jambatan Kayu & Bengkel Tukang)
         val buildable = CraftRules.structureLaws.filter { law ->
             CraftRules.canBuild(settler, law) &&
-                world.countStructuresNear(settler.x, settler.y, law.output, 22f) < when (law.output) {
+                world.countStructuresNear(settler.x, settler.y, law.output, 24f) < when (law.output) {
                     StructureType.UNGGUN_API -> 1
                     StructureType.RAK_SALAI -> 1
                     StructureType.PERIGI -> 1
+                    StructureType.BENGKEL_TUKANG -> 1
+                    StructureType.JAMBATAN_KAYU -> 2
                     StructureType.PETAK_TANAMAN -> 3
                     StructureType.PAGAR_KAYU -> 3
                     else -> 4
@@ -289,11 +311,17 @@ class SettlerBrain(private val rng: SecureRandom) {
             candidates.add(weight to {
                 val chosen = buildable[rng.nextInt(buildable.size)]
                 settler.currentAction = ActionType.BINA
-                settler.targetX = (settler.x + (rng.nextFloat() - 0.5f) * 5f).coerceIn(4f, world.gridSize - 5f)
-                settler.targetY = (settler.y + (rng.nextFloat() - 0.5f) * 5f).coerceIn(4f, world.gridSize - 5f)
+                if (chosen.output == StructureType.JAMBATAN_KAYU) {
+                    val waterPt = world.findNearestWaterTile(settler.x, settler.y)
+                    settler.targetX = waterPt.first.coerceIn(4f, world.gridSize - 5f)
+                    settler.targetY = waterPt.second.coerceIn(4f, world.gridSize - 5f)
+                } else {
+                    settler.targetX = (settler.x + (rng.nextFloat() - 0.5f) * 5f).coerceIn(4f, world.gridSize - 5f)
+                    settler.targetY = (settler.y + (rng.nextFloat() - 0.5f) * 5f).coerceIn(4f, world.gridSize - 5f)
+                }
                 CraftRules.consumeForStructure(settler, chosen)
                 world.spawnStructure(chosen.output, settler.targetX, settler.targetY, settler)
-                settler.thoughtText = "Membina ${chosen.output.label} untuk keperluan kampung."
+                settler.thoughtText = "Membina ${chosen.output.label} untuk kemajuan kampung."
                 settler.decisionCooldown = 3.5f
             })
         }
@@ -339,6 +367,24 @@ class SettlerBrain(private val rng: SecureRandom) {
                 settler.targetY = fire.y + (rng.nextFloat() - 0.5f) * 4f
                 settler.thoughtText = if (settler.isChief) "Memantau keharmonian penduduk di unggun api." else "Berehat, berbual & berbarter di unggun api."
                 settler.decisionCooldown = 3.0f
+            })
+        }
+
+        // E2. Tradisi Ziarah Pusara Leluhur / Ahli Klan
+        val ancestorGrave = world.structures.firstOrNull { st ->
+            st.type == StructureType.BATU_NISAN &&
+                (st.clanName == settler.clanName || st.villageId == settler.villageId) &&
+                hypot(st.x - settler.x, st.y - settler.y) <= 32f
+        }
+        if (ancestorGrave != null && settler.morale < 88f) {
+            val ziarahWeight = if (settler.traits.contains(Trait.PENYAYANG)) 14 else 7
+            candidates.add(ziarahWeight to {
+                settler.currentAction = ActionType.ZIARAH
+                settler.targetStructureId = ancestorGrave.id
+                settler.targetX = ancestorGrave.x
+                settler.targetY = ancestorGrave.y
+                settler.thoughtText = "Menziarahi pusara ${ancestorGrave.inscription.ifBlank { "leluhur klan" }}."
+                settler.decisionCooldown = 3.2f
             })
         }
 

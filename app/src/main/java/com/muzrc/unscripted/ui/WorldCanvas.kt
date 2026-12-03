@@ -40,6 +40,7 @@ fun WorldCanvas(
     frameTick: Long,
     selectedSettlerId: Int?,
     showVillageLabels: Boolean,
+    overlayMode: MapOverlayMode = MapOverlayMode.NORMAL,
     onCameraChanged: () -> Unit,
     onUserPan: () -> Unit,
     onSelectSettler: (Settler?) -> Unit,
@@ -266,6 +267,31 @@ fun WorldCanvas(
                         drawCircle(Color(0xFF4E342E), radius = z * 0.14f, center = Offset(p.x + z * px, p.y))
                     }
                 }
+                StructureType.JAMBATAN_KAYU -> {
+                    // Geladak papan jambatan kayu merentas sungai
+                    drawRect(
+                        color = Color(0xFF795548),
+                        topLeft = Offset(p.x - z * 0.9f, p.y - z * 0.52f),
+                        size = Size(z * 1.8f, z * 1.04f)
+                    )
+                    for (px in listOf(-0.6f, -0.2f, 0.2f, 0.6f)) {
+                        drawLine(
+                            color = Color(0xFF4E342E),
+                            start = Offset(p.x + z * px, p.y - z * 0.52f),
+                            end = Offset(p.x + z * px, p.y + z * 0.52f),
+                            strokeWidth = max(1.5f, z * 0.08f)
+                        )
+                    }
+                    // Palang sisi jambatan
+                    drawLine(Color(0xFFA1887F), Offset(p.x - z * 0.9f, p.y - z * 0.52f), Offset(p.x + z * 0.9f, p.y - z * 0.52f), strokeWidth = max(1.8f, z * 0.09f))
+                    drawLine(Color(0xFFA1887F), Offset(p.x - z * 0.9f, p.y + z * 0.52f), Offset(p.x + z * 0.9f, p.y + z * 0.52f), strokeWidth = max(1.8f, z * 0.09f))
+                }
+                StructureType.BENGKEL_TUKANG -> {
+                    // Bengkel kayu gelap + andas batu di tepi
+                    drawRect(Color(0xFF5D4037), topLeft = Offset(p.x - z * 0.72f, p.y - z * 0.55f), size = Size(z * 1.44f, z * 1.1f))
+                    drawRect(Color(0xFF3E2723), topLeft = Offset(p.x - z * 0.78f, p.y - z * 0.65f), size = Size(z * 1.56f, z * 0.42f))
+                    drawCircle(Color(0xFF90A4AE), radius = z * 0.18f, center = Offset(p.x + z * 0.35f, p.y + z * 0.22f))
+                }
                 StructureType.PERIGI -> {
                     drawCircle(Color(0xFF8A8E91), radius = z * 0.45f, center = p)
                     drawCircle(Color(0xFF2B7A9E), radius = z * 0.28f, center = p)
@@ -343,7 +369,8 @@ fun WorldCanvas(
             // Badan (warna baju + gelang kampung satelit)
             drawCircle(Color(s.clothesColorHex), radius = z * 0.28f * scale, center = Offset(p.x, p.y + bob))
             if (s.villageId > 1) {
-                drawCircle(Color(0xFF4FC3F7), radius = z * 0.30f * scale, center = Offset(p.x, p.y + bob), style = Stroke(width = max(1.2f, z * 0.05f)))
+                val vCol = if (s.villageId == 2) Color(0xFF4FC3F7) else Color(0xFF69F0AE)
+                drawCircle(vCol, radius = z * 0.30f * scale, center = Offset(p.x, p.y + bob), style = Stroke(width = max(1.2f, z * 0.05f)))
             }
             // Kepala
             drawCircle(Color(s.skinColorHex), radius = z * 0.20f * scale, center = Offset(p.x, p.y - z * 0.22f * scale + bob))
@@ -426,6 +453,11 @@ fun WorldCanvas(
         // 6. Pencahayaan Siang/Malam & Hujan
         drawAtmosphereOverlay(engine, tickRead)
 
+        // 6B. Lapisan Peta Haba (Heatmaps: Subur / Denai / Hubungan)
+        if (overlayMode != MapOverlayMode.NORMAL) {
+            drawHeatmapOverlay(engine, overlayMode, minGx, maxGx, minGy, maxGy, z, ::toScreen)
+        }
+
         // 7. Label Nama Kampung di atas peta (Dark Glass capsule)
         if (showVillageLabels) {
             drawIntoCanvas { canvas ->
@@ -434,13 +466,14 @@ fun WorldCanvas(
                     val p = toScreen(v.centerX, v.centerY)
                     if (p.x < -180f || p.x > size.width + 180f || p.y < -100f || p.y > size.height + 100f) continue
                     val popCount = engine.settlers.count { it.isAlive && it.villageId == v.id }
-                    val label = "🏕️ ${v.name} ($popCount)"
+                    val fest = if (v.festivalTimer > 0f) " 🎉" else ""
+                    val label = "🏕️ ${v.name} ($popCount)$fest"
                     val textW = labelTextPaint.measureText(label)
                     val padX = 18f
                     val boxH = 44f
                     val topY = p.y - max(32f, z * 2.1f) - boxH
                     val rect = RectF(p.x - textW / 2f - padX, topY, p.x + textW / 2f + padX, topY + boxH)
-                    labelBorderPaint.color = if (v.id == 1) android.graphics.Color.parseColor("#88FFD166") else android.graphics.Color.parseColor("#884FC3F7")
+                    labelBorderPaint.color = when (v.id) { 1 -> android.graphics.Color.parseColor("#88FFD166"); 2 -> android.graphics.Color.parseColor("#884FC3F7"); else -> android.graphics.Color.parseColor("#8869F0AE") }
                     native.drawRoundRect(rect, 18f, 18f, labelBgPaint)
                     native.drawRoundRect(rect, 18f, 18f, labelBorderPaint)
                     native.drawText(label, p.x, topY + 30f, labelTextPaint)
@@ -476,5 +509,115 @@ private fun DrawScope.drawAtmosphereOverlay(engine: WorldEngine, tick: Long) {
                 strokeWidth = 1.6f
             )
         }
+    }
+}
+
+
+private fun DrawScope.drawHeatmapOverlay(
+    engine: WorldEngine,
+    mode: MapOverlayMode,
+    minGx: Int,
+    maxGx: Int,
+    minGy: Int,
+    maxGy: Int,
+    z: Float,
+    toScreen: (Float, Float) -> Offset
+) {
+    val n = engine.gridSize
+    when (mode) {
+        MapOverlayMode.KESUBURAN -> {
+            drawRect(Color(0x5508120D), size = size)
+            val step = if (z < 12f) 3 else 2
+            val cellSize = z * step + 1f
+            for (gy in minGy..maxGy step step) {
+                for (gx in minGx..maxGx step step) {
+                    val t = engine.terrain[gy * n + gx].toInt()
+                    if (t == 2) {
+                        val pos = toScreen(gx.toFloat(), gy.toFloat())
+                        drawRect(Color(0x554CAF50), topLeft = pos, size = Size(cellSize, cellSize))
+                    }
+                }
+            }
+            for (node in engine.resources) {
+                if (node.amount <= 0) continue
+                if (node.x < minGx - 2 || node.x > maxGx + 2 || node.y < minGy - 2 || node.y > maxGy + 2) continue
+                if (node.type in listOf(ResourceType.SEMAK_BUAH, ResourceType.HERBA, ResourceType.POKOK_BALAK)) {
+                    val p = toScreen(node.x, node.y)
+                    val col = if (node.type == ResourceType.HERBA) Color(0x6600E676) else Color(0x4480E27E)
+                    drawCircle(col, radius = z * 1.15f, center = p)
+                }
+            }
+            for (st in engine.structures) {
+                if (st.type == StructureType.PETAK_TANAMAN || st.type == StructureType.PERIGI) {
+                    val p = toScreen(st.x, st.y)
+                    drawCircle(Color(0x77FFD54F), radius = z * 1.6f, center = p)
+                }
+            }
+        }
+
+        MapOverlayMode.DENAI -> {
+            drawRect(Color(0x77090E0C), size = size)
+            val step = if (z < 10f) 2 else 1
+            for (gy in minGy..maxGy step step) {
+                for (gx in minGx..maxGx step step) {
+                    val wear = engine.footpaths[gy * n + gx].toInt()
+                    if (wear >= 2) {
+                        val p = toScreen(gx.toFloat() + 0.5f, gy.toFloat() + 0.5f)
+                        val intensity = (wear / 45f).coerceIn(0.25f, 0.95f)
+                        drawCircle(Color(0xFFFFB74D).copy(alpha = intensity), radius = z * 0.65f, center = p)
+                    }
+                }
+            }
+            for (st in engine.structures) {
+                if (st.type == StructureType.JAMBATAN_KAYU) {
+                    val p = toScreen(st.x, st.y)
+                    drawCircle(Color(0xAA4FC3F7), radius = z * 1.2f, center = p)
+                }
+            }
+            for (s in engine.settlers) {
+                if (s.currentAction == ActionType.KARAVAN || s.currentAction == ActionType.HIJRAH) {
+                    val p1 = toScreen(s.x, s.y)
+                    val p2 = toScreen(s.targetX, s.targetY)
+                    drawLine(Color(0xCCFFD166), p1, p2, strokeWidth = 3f, cap = StrokeCap.Round)
+                }
+            }
+        }
+
+        MapOverlayMode.HUBUNGAN -> {
+            drawRect(Color(0x66080E12), size = size)
+            // Garis hubungan antara setiap pasangan kampung
+            for (i in engine.villages.indices) {
+                for (j in i + 1 until engine.villages.size) {
+                    val v1 = engine.villages[i]
+                    val v2 = engine.villages[j]
+                    val rel = engine.computeVillageRelation(v1.id, v2.id)
+                    val lineCol = when {
+                        rel >= 20f -> Color(0xCC66BB6A) // Damai / Sekutu
+                        rel <= -20f -> Color(0xCCEF5350) // Bermusuhan / Konflik
+                        else -> Color(0xCCFFD54F) // Neutral
+                    }
+                    drawLine(
+                        color = lineCol,
+                        start = toScreen(v1.centerX, v1.centerY),
+                        end = toScreen(v2.centerX, v2.centerY),
+                        strokeWidth = 5f,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+            // Zon wilayah kampung
+            for (v in engine.villages) {
+                val p = toScreen(v.centerX, v.centerY)
+                val vCol = when (v.id) {
+                    1 -> Color(0x44FFD166)
+                    2 -> Color(0x444FC3F7)
+                    else -> Color(0x4469F0AE)
+                }
+                drawCircle(vCol, radius = z * 12f, center = p)
+                drawCircle(vCol.copy(alpha = 0.85f), radius = z * 12f, center = p, style = Stroke(width = 2.5f))
+            }
+        }
+
+        MapOverlayMode.NORMAL -> {}
     }
 }
