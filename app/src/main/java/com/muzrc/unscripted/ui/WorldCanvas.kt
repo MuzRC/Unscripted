@@ -1,0 +1,320 @@
+package com.muzrc.unscripted.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import com.muzrc.unscripted.engine.*
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+class CameraState(
+    var worldX: Float = 125f,
+    var worldY: Float = 125f,
+    var zoom: Float = 18f // pixels per grid tile
+)
+
+@Composable
+fun WorldCanvas(
+    engine: WorldEngine,
+    camera: CameraState,
+    frameTick: Long,
+    selectedSettlerId: Int?,
+    onCameraChanged: () -> Unit,
+    onSelectSettler: (Settler?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTransformGestures { _, pan, zoomChange, _ ->
+                    camera.zoom = (camera.zoom * zoomChange).coerceIn(6f, 48f)
+                    camera.worldX = (camera.worldX - pan.x / camera.zoom).coerceIn(0f, engine.gridSize.toFloat())
+                    camera.worldY = (camera.worldY - pan.y / camera.zoom).coerceIn(0f, engine.gridSize.toFloat())
+                    onCameraChanged()
+                }
+            }
+            .pointerInput(Unit) {
+                detectTapGestures { tapOffset ->
+                    val wx = camera.worldX + (tapOffset.x - size.width / 2f) / camera.zoom
+                    val wy = camera.worldY + (tapOffset.y - size.height / 2f) / camera.zoom
+                    val hit = engine.settlers.minByOrNull { hypot(it.x - wx, it.y - wy) }
+                        ?.takeIf { hypot(it.x - wx, it.y - wy) <= max(2.2f, 28f / camera.zoom) }
+                    onSelectSettler(hit)
+                }
+            }
+    ) {
+        // Baca frameTick supaya Compose melukis semula setiap frame
+        val tickRead = frameTick
+        val z = camera.zoom
+        val halfW = size.width / 2f
+        val halfH = size.height / 2f
+
+        fun toScreen(wx: Float, wy: Float): Offset =
+            Offset(halfW + (wx - camera.worldX) * z, halfH + (wy - camera.worldY) * z)
+
+        // Warna latar padang mengikut musim (Minimalis Organik)
+        val grassBase = when (engine.currentSeason) {
+            Season.SUBUR -> Color(0xFF4F6F52)
+            Season.KEMARAU -> Color(0xFF8C7A4B)
+            Season.MONSUN -> Color(0xFF3E5C48)
+            Season.DINGIN -> Color(0xFF4A5D5E)
+        }
+        drawRect(color = grassBase, size = size)
+
+        // Viewport Culling: cuma kira petak dalam skrin
+        val minGx = max(0, (camera.worldX - halfW / z - 2f).toInt())
+        val maxGx = min(engine.gridSize - 1, (camera.worldX + halfW / z + 2f).toInt())
+        val minGy = max(0, (camera.worldY - halfH / z - 2f).toInt())
+        val maxGy = min(engine.gridSize - 1, (camera.worldY + halfH / z + 2f).toInt())
+
+        val n = engine.gridSize
+        val waterColor = if (engine.currentSeason == Season.KEMARAU) Color(0xFF3E7C8C) else Color(0xFF2D6E8E)
+        val bankColor = Color(0xFFA8946E)
+        val rockTileColor = Color(0xFF6B6F68)
+
+        // 1. Lukis permukaan sungai, tebing, & denai tanah
+        val tileStep = if (z < 10f) 2 else 1
+        val tileDrawSize = z * tileStep + 1.2f
+        for (gy in minGy..maxGy step tileStep) {
+            for (gx in minGx..maxGx step tileStep) {
+                val idx = gy * n + gx
+                val t = engine.terrain[idx].toInt()
+                val pos = toScreen(gx.toFloat(), gy.toFloat())
+                when (t) {
+                    1 -> drawRect(waterColor, topLeft = pos, size = Size(tileDrawSize, tileDrawSize))
+                    2 -> drawRect(bankColor, topLeft = pos, size = Size(tileDrawSize, tileDrawSize))
+                    3 -> drawRect(rockTileColor, topLeft = pos, size = Size(tileDrawSize, tileDrawSize))
+                    else -> {
+                        val wear = engine.footpaths[idx].toInt()
+                        if (wear > 2) {
+                            val alpha = (wear / 60f).coerceIn(0.12f, 0.65f)
+                            drawCircle(
+                                color = Color(0xFF8B6F4E).copy(alpha = alpha),
+                                radius = z * 0.55f,
+                                center = Offset(pos.x + z * 0.5f, pos.y + z * 0.5f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Lukis Sumber Alam (dengan culling & animasi goyang angin)
+        val sway = sin((tickRead % 360) * 0.05).toFloat() * (z * 0.08f)
+        for (node in engine.resources) {
+            if (node.amount <= 0) continue
+            if (node.x < minGx - 2 || node.x > maxGx + 2 || node.y < minGy - 2 || node.y > maxGy + 2) continue
+            val p = toScreen(node.x, node.y)
+            when (node.type) {
+                ResourceType.POKOK_BALAK -> {
+                    // Bayang lembut
+                    drawCircle(Color(0x33000000), radius = z * 0.55f, center = Offset(p.x + z * 0.12f, p.y + z * 0.18f))
+                    // Batang
+                    drawCircle(Color(0xFF5D4037), radius = z * 0.18f, center = p)
+                    // Kanopi berlapis
+                    val leafCol = if (engine.currentSeason == Season.KEMARAU) Color(0xFF6B7B3F) else Color(0xFF2E5936)
+                    drawCircle(leafCol, radius = z * 0.52f, center = Offset(p.x + sway, p.y - z * 0.1f))
+                    drawCircle(Color(0xFF3E7346), radius = z * 0.34f, center = Offset(p.x + sway - z * 0.12f, p.y - z * 0.2f))
+                }
+                ResourceType.SEMAK_BUAH -> {
+                    drawCircle(Color(0xFF386641), radius = z * 0.32f, center = p)
+                    drawCircle(Color(0xFFE63946), radius = z * 0.09f, center = Offset(p.x - z * 0.1f, p.y - z * 0.08f))
+                    drawCircle(Color(0xFFE63946), radius = z * 0.09f, center = Offset(p.x + z * 0.12f, p.y + z * 0.05f))
+                }
+                ResourceType.BATU_TAJAM, ResourceType.BATU_BULAT -> {
+                    val col = if (node.type == ResourceType.BATU_TAJAM) Color(0xFF9EA7AD) else Color(0xFF7D858A)
+                    drawCircle(col, radius = z * 0.26f, center = p)
+                }
+                ResourceType.TANAH_LIAT -> {
+                    drawCircle(Color(0xFFA46B49), radius = z * 0.28f, center = p)
+                }
+                ResourceType.HERBA -> {
+                    drawCircle(Color(0xFF52B788), radius = z * 0.22f, center = p)
+                }
+                ResourceType.ROTAN, ResourceType.RANTING, ResourceType.RUMPUT_KERING -> {
+                    drawLine(
+                        color = Color(0xFFC2A878),
+                        start = Offset(p.x - z * 0.2f, p.y - z * 0.1f),
+                        end = Offset(p.x + z * 0.2f, p.y + z * 0.1f),
+                        strokeWidth = max(1.5f, z * 0.1f),
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+        }
+
+        // 3. Lukis Struktur & Binaan Kem
+        for (st in engine.structures) {
+            if (st.x < minGx - 3 || st.x > maxGx + 3 || st.y < minGy - 3 || st.y > maxGy + 3) continue
+            val p = toScreen(st.x, st.y)
+            when (st.type) {
+                StructureType.UNGGUN_API -> {
+                    // Batu sekeliling api
+                    drawCircle(Color(0xFF5C5C5C), radius = z * 0.42f, center = p, style = Stroke(width = z * 0.12f))
+                    if (st.fuel > 2f) {
+                        val flicker = 1f + sin(tickRead * 0.35).toFloat() * 0.15f
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(Color(0x88FF9800), Color(0x00FF9800)),
+                                center = p,
+                                radius = z * 3.8f * flicker
+                            ),
+                            radius = z * 3.8f * flicker,
+                            center = p
+                        )
+                        drawCircle(Color(0xFFFF6D00), radius = z * 0.28f * flicker, center = p)
+                        drawCircle(Color(0xFFFFEB3B), radius = z * 0.14f * flicker, center = p)
+                    } else {
+                        drawCircle(Color(0xFF3E3E3E), radius = z * 0.2f, center = p)
+                    }
+                }
+                StructureType.PONDOK_DAUN -> {
+                    val path = Path().apply {
+                        moveTo(p.x, p.y - z * 0.7f)
+                        lineTo(p.x - z * 0.65f, p.y + z * 0.45f)
+                        lineTo(p.x + z * 0.65f, p.y + z * 0.45f)
+                        close()
+                    }
+                    drawPath(path, color = Color(0xFF7B9E62))
+                    drawPath(path, color = Color(0xFF4A3728), style = Stroke(width = max(1.5f, z * 0.08f)))
+                }
+                StructureType.PONDOK_KEKAL -> {
+                    drawRect(Color(0xFF8D6E63), topLeft = Offset(p.x - z * 0.6f, p.y - z * 0.55f), size = Size(z * 1.2f, z * 1.1f))
+                    drawRect(Color(0xFFB5651D), topLeft = Offset(p.x - z * 0.68f, p.y - z * 0.62f), size = Size(z * 1.36f, z * 0.45f))
+                }
+                StructureType.RAK_SALAI -> {
+                    drawRect(Color(0xFF6D4C41), topLeft = Offset(p.x - z * 0.45f, p.y - z * 0.28f), size = Size(z * 0.9f, z * 0.56f))
+                }
+                StructureType.PERIGI -> {
+                    drawCircle(Color(0xFF8A8E91), radius = z * 0.45f, center = p)
+                    drawCircle(Color(0xFF2B7A9E), radius = z * 0.28f, center = p)
+                }
+                StructureType.BATU_NISAN -> {
+                    drawRect(Color(0xFFB0BEC5), topLeft = Offset(p.x - z * 0.15f, p.y - z * 0.25f), size = Size(z * 0.3f, z * 0.45f))
+                }
+                else -> {
+                    drawCircle(Color(0xFF8D6E63), radius = z * 0.35f, center = p)
+                }
+            }
+        }
+
+        // 4. Lukis Haiwan Liar
+        for (w in engine.wildlife) {
+            if (w.x < minGx - 2 || w.x > maxGx + 2 || w.y < minGy - 2 || w.y > maxGy + 2) continue
+            val p = toScreen(w.x, w.y)
+            val col = when (w.kind) {
+                WildlifeKind.ARNAB -> Color(0xFFDEDBD2)
+                WildlifeKind.RUSA -> Color(0xFFB07D4F)
+                WildlifeKind.BABI_HUTAN -> Color(0xFF5C4B44)
+                WildlifeKind.PEMANGSA_MALAM -> Color(0xFFD9822B)
+            }
+            val r = if (w.kind == WildlifeKind.ARNAB) z * 0.16f else z * 0.26f
+            drawCircle(Color(0x33000000), radius = r, center = Offset(p.x, p.y + r * 0.4f))
+            drawCircle(col, radius = r, center = p)
+        }
+
+        // 5. Lukis Figura Mini Settler (dengan warna baju, rambut, & tools di tangan)
+        for (s in engine.settlers) {
+            if (s.x < minGx - 2 || s.x > maxGx + 2 || s.y < minGy - 2 || s.y > maxGy + 2) continue
+            val p = toScreen(s.x, s.y)
+            val bob = sin(s.animPhase.toDouble()).toFloat() * (z * 0.08f)
+            val scale = if (s.ageYears < engine.config.adultAge) 0.72f else 1f
+
+            // Gelang pilihan jika settler dipilih
+            if (s.id == selectedSettlerId) {
+                drawCircle(
+                    color = Color(0xFFFFD166),
+                    radius = z * 0.65f,
+                    center = p,
+                    style = Stroke(width = max(2f, z * 0.12f))
+                )
+            }
+
+            // Bayang kaki
+            drawCircle(Color(0x44000000), radius = z * 0.28f * scale, center = Offset(p.x, p.y + z * 0.24f * scale))
+            // Badan (warna baju unik)
+            drawCircle(Color(s.clothesColorHex), radius = z * 0.28f * scale, center = Offset(p.x, p.y + bob))
+            // Kepala
+            drawCircle(Color(s.skinColorHex), radius = z * 0.20f * scale, center = Offset(p.x, p.y - z * 0.22f * scale + bob))
+            // Rambut
+            drawArc(
+                color = if (s.ageYears >= 55f) Color(0xFFE0E0E0) else Color(s.hairColorHex),
+                startAngle = 180f,
+                sweepAngle = 180f,
+                useCenter = true,
+                topLeft = Offset(p.x - z * 0.20f * scale, p.y - z * 0.42f * scale + bob),
+                size = Size(z * 0.40f * scale, z * 0.36f * scale)
+            )
+            // Alat di tangan jika ada
+            if (s.equippedTool != null && z >= 12f) {
+                val toolColor = when (s.equippedTool) {
+                    ItemType.OBOR_API -> Color(0xFFFF9800)
+                    ItemType.LEMBING -> Color(0xFFD7CCC8)
+                    else -> Color(0xFFCFD8DC)
+                }
+                drawLine(
+                    color = toolColor,
+                    start = Offset(p.x + z * 0.22f, p.y + bob),
+                    end = Offset(p.x + z * 0.48f, p.y - z * 0.25f + bob),
+                    strokeWidth = max(2f, z * 0.08f),
+                    cap = StrokeCap.Round
+                )
+            }
+            // Penunjuk kritikal merah kecil jika hampir mati
+            if (s.health < 40f || s.thirst > 85f || s.hunger > 85f) {
+                drawCircle(Color(0xFFEF476F), radius = z * 0.12f, center = Offset(p.x, p.y - z * 0.56f))
+            }
+        }
+
+        // 6. Lapisan Pencahayaan Siang/Malam & Kesan Hujan
+        drawAtmosphereOverlay(engine, tickRead)
+    }
+}
+
+private fun DrawScope.drawAtmosphereOverlay(engine: WorldEngine, tick: Long) {
+    // Kegelapan malam lembut kebiruan (0.72..1.0 dan 0.0..0.20)
+    val t = engine.timeOfDay
+    val nightAlpha = when {
+        t in 0.72f..0.82f -> ((t - 0.72f) / 0.10f) * 0.52f
+        t > 0.82f || t < 0.14f -> 0.52f
+        t in 0.14f..0.22f -> ((0.22f - t) / 0.08f) * 0.52f
+        else -> 0f
+    }
+    if (nightAlpha > 0.01f) {
+        drawRect(color = Color(0xFF0A1426).copy(alpha = nightAlpha), size = size)
+    }
+
+    // Garisan hujan turun masa Monsun / Hujan Lebat
+    if (engine.currentWeather == WeatherType.HUJAN) {
+        drawRect(color = Color(0xFF1B2B34).copy(alpha = 0.16f), size = size)
+        val dropCount = 45
+        for (i in 0 until dropCount) {
+            val seed = (i * 7919 + tick * 17)
+            val rx = ((seed % 1000) / 1000f) * size.width
+            val ry = (((seed * 3 + tick * 31) % 1000) / 1000f) * size.height
+            drawLine(
+                color = Color(0x88B8D8E8),
+                start = Offset(rx, ry),
+                end = Offset(rx - 6f, ry + 18f),
+                strokeWidth = 1.6f
+            )
+        }
+    }
+}

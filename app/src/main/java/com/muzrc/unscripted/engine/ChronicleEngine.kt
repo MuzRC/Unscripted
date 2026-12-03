@@ -1,0 +1,204 @@
+package com.muzrc.unscripted.engine
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class LiveEvent(
+    val year: Int,
+    val day: Int,
+    val text: String,
+    val x: Float,
+    val y: Float,
+    val importance: Int = 3
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("year", year)
+        put("day", day)
+        put("text", text)
+        put("x", x.toDouble())
+        put("y", y.toDouble())
+        put("importance", importance)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): LiveEvent = LiveEvent(
+            year = obj.getInt("year"),
+            day = obj.getInt("day"),
+            text = obj.getString("text"),
+            x = obj.optDouble("x", 0.0).toFloat(),
+            y = obj.optDouble("y", 0.0).toFloat(),
+            importance = obj.optInt("importance", 3)
+        )
+    }
+}
+
+data class ChronicleEntry(
+    val year: Int,
+    val day: Int,
+    val eraTitle: String,
+    val narrative: String,
+    val importance: Int
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("year", year)
+        put("day", day)
+        put("eraTitle", eraTitle)
+        put("narrative", narrative)
+        put("importance", importance)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): ChronicleEntry = ChronicleEntry(
+            year = obj.getInt("year"),
+            day = obj.getInt("day"),
+            eraTitle = obj.getString("eraTitle"),
+            narrative = obj.getString("narrative"),
+            importance = obj.optInt("importance", 6)
+        )
+    }
+}
+
+data class TombstoneRecord(
+    val name: String,
+    val clanName: String,
+    val birthYear: Int,
+    val deathYear: Int,
+    val legacySummary: String
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("name", name)
+        put("clanName", clanName)
+        put("birthYear", birthYear)
+        put("deathYear", deathYear)
+        put("legacySummary", legacySummary)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): TombstoneRecord = TombstoneRecord(
+            name = obj.getString("name"),
+            clanName = obj.optString("clanName", ""),
+            birthYear = obj.optInt("birthYear", 1),
+            deathYear = obj.optInt("deathYear", 1),
+            legacySummary = obj.optString("legacySummary", "")
+        )
+    }
+}
+
+class ChronicleEngine {
+    val liveTicker = mutableListOf<LiveEvent>()
+    val permanentBook = mutableListOf<ChronicleEntry>()
+    val tombstones = mutableListOf<TombstoneRecord>()
+    val firstDiscoveries = mutableSetOf<String>()
+    var currentEraTitle: String = "Bab I: Zaman Perintis"
+
+    fun recordLive(year: Int, day: Int, text: String, x: Float, y: Float, importance: Int = 3) {
+        liveTicker.add(0, LiveEvent(year, day, text, x, y, importance))
+        if (liveTicker.size > 30) {
+            liveTicker.removeAt(liveTicker.lastIndex)
+        }
+    }
+
+    fun recordHistoric(year: Int, day: Int, narrative: String, x: Float, y: Float, importance: Int = 7) {
+        recordLive(year, day, narrative, x, y, importance)
+        if (importance >= 6) {
+            permanentBook.add(0, ChronicleEntry(year, day, currentEraTitle, narrative, importance))
+            if (permanentBook.size > 500) {
+                permanentBook.removeAt(permanentBook.lastIndex)
+            }
+        }
+    }
+
+    fun evaluateEraName(year: Int, population: Int, deathsRecent: Int, totalDiscoveries: Int, civStage: CivStage) {
+        val roman = when {
+            year <= 3 -> "Bab I"
+            year <= 10 -> "Bab II"
+            year <= 20 -> "Bab III"
+            year <= 35 -> "Bab IV"
+            else -> "Bab V"
+        }
+        val subtitle = when {
+            deathsRecent >= 4 -> "Tahun-Tahun Kelam & Ujian"
+            civStage.stageNumber >= 4 -> "Era Pekan & Persekutuan"
+            totalDiscoveries >= 5 -> "Kebangkitan Tukang & Api"
+            population >= 15 -> "Era Kemakmuran & Kelahiran"
+            else -> "Zaman Perintis"
+        }
+        val nextTitle = "$roman: $subtitle"
+        if (nextTitle != currentEraTitle) {
+            currentEraTitle = nextTitle
+            permanentBook.add(
+                0,
+                ChronicleEntry(
+                    year = year,
+                    day = 1,
+                    eraTitle = currentEraTitle,
+                    narrative = "Memasuki $currentEraTitle dengan $population jiwa yang masih bertahan.",
+                    importance = 8
+                )
+            )
+        }
+    }
+
+    fun recordDeath(settler: Settler, year: Int, day: Int, weather: WeatherType) {
+        val birthYear = (year - settler.ageYears.toInt()).coerceAtLeast(1)
+        val contextText = when {
+            settler.causeOfDeath.contains("kebuluran", true) && weather == WeatherType.KEMARAU_TERIK ->
+                "Pada Tahun $year (Hari $day), kemarau panjang meragut nyawa ${settler.fullNameWithTitle()} selepas gagal mendapatkan makanan."
+            settler.causeOfDeath.contains("dahaga", true) ->
+                "Pada Tahun $year (Hari $day), ${settler.fullNameWithTitle()} rebah kehausan di padang yang kering."
+            settler.causeOfDeath.contains("sejuk", true) ->
+                "Pada Tahun $year (Hari $day), kesejukan malam yang menggigit akhirnya menamatkan riwayat ${settler.fullNameWithTitle()}."
+            settler.causeOfDeath.contains("uzur", true) ->
+                "Pada Tahun $year (Hari $day), ${settler.fullNameWithTitle()} menghembuskan nafas terakhir pada usia ${settler.ageYears.toInt()} tahun."
+            else ->
+                "Pada Tahun $year (Hari $day), ${settler.fullNameWithTitle()} terkorban akibat ${settler.causeOfDeath}."
+        }
+        val legacyParts = mutableListOf<String>()
+        if (settler.title.isNotBlank()) legacyParts.add(settler.title)
+        if (settler.craftsCreated > 0) legacyParts.add("Mencipta ${settler.craftsCreated} alat")
+        if (settler.huntsCompleted > 0) legacyParts.add("Memburu ${settler.huntsCompleted} ekor haiwan")
+        if (settler.childrenIds.isNotEmpty()) legacyParts.add("${settler.childrenIds.size} zuriat")
+        if (legacyParts.isEmpty()) legacyParts.add("Perintis Generasi ${settler.generation}")
+
+        tombstones.add(
+            0,
+            TombstoneRecord(
+                name = settler.fullNameWithTitle(),
+                clanName = settler.clanName,
+                birthYear = birthYear,
+                deathYear = year,
+                legacySummary = legacyParts.joinToString(" • ")
+            )
+        )
+        if (tombstones.size > 300) tombstones.removeAt(tombstones.lastIndex)
+        recordHistoric(year, day, contextText, settler.x, settler.y, 8)
+    }
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("currentEraTitle", currentEraTitle)
+        put("firstDiscoveries", JSONArray(firstDiscoveries.toList()))
+        put("liveTicker", JSONArray(liveTicker.map { it.toJson() }))
+        put("permanentBook", JSONArray(permanentBook.map { it.toJson() }))
+        put("tombstones", JSONArray(tombstones.map { it.toJson() }))
+    }
+
+    fun loadFromJson(obj: JSONObject) {
+        liveTicker.clear()
+        permanentBook.clear()
+        tombstones.clear()
+        firstDiscoveries.clear()
+        currentEraTitle = obj.optString("currentEraTitle", "Bab I: Zaman Perintis")
+        obj.optJSONArray("firstDiscoveries")?.let { arr ->
+            for (i in 0 until arr.length()) firstDiscoveries.add(arr.getString(i))
+        }
+        obj.optJSONArray("liveTicker")?.let { arr ->
+            for (i in 0 until arr.length()) liveTicker.add(LiveEvent.fromJson(arr.getJSONObject(i)))
+        }
+        obj.optJSONArray("permanentBook")?.let { arr ->
+            for (i in 0 until arr.length()) permanentBook.add(ChronicleEntry.fromJson(arr.getJSONObject(i)))
+        }
+        obj.optJSONArray("tombstones")?.let { arr ->
+            for (i in 0 until arr.length()) tombstones.add(TombstoneRecord.fromJson(arr.getJSONObject(i)))
+        }
+    }
+}

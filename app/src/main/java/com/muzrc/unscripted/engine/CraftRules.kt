@@ -1,0 +1,161 @@
+package com.muzrc.unscripted.engine
+
+enum class MaterialTag {
+    TAJAM,
+    PANJANG,
+    MENGIKAT,
+    MUDAH_TERBAKAR,
+    PERCIKAN,
+    MELINDUNG,
+    BERAT_TUMPUL,
+    BOLEH_BENTUK,
+    PERUBATAN,
+    MAKANAN,
+    KULIT_TEBAT
+}
+
+data class CraftLaw(
+    val output: ItemType,
+    val requiredTags: Set<MaterialTag>,
+    val ingredients: Map<ItemType, Int>,
+    val minIq: Int,
+    val discoveryNote: String
+)
+
+data class StructureLaw(
+    val output: StructureType,
+    val ingredients: Map<ItemType, Int>,
+    val minIq: Int,
+    val discoveryNote: String
+)
+
+object CraftRules {
+
+    val itemTags: Map<ItemType, Set<MaterialTag>> = mapOf(
+        ItemType.BATU_TAJAM to setOf(MaterialTag.TAJAM, MaterialTag.PERCIKAN),
+        ItemType.BATU_BULAT to setOf(MaterialTag.BERAT_TUMPUL),
+        ItemType.KAYU to setOf(MaterialTag.PANJANG, MaterialTag.MUDAH_TERBAKAR),
+        ItemType.RANTING to setOf(MaterialTag.MUDAH_TERBAKAR),
+        ItemType.ROTAN to setOf(MaterialTag.MENGIKAT),
+        ItemType.DEDAUN to setOf(MaterialTag.MELINDUNG),
+        ItemType.RUMPUT_KERING to setOf(MaterialTag.MUDAH_TERBAKAR),
+        ItemType.TANAH_LIAT to setOf(MaterialTag.BOLEH_BENTUK),
+        ItemType.HERBA to setOf(MaterialTag.PERUBATAN),
+        ItemType.KULIT to setOf(MaterialTag.KULIT_TEBAT, MaterialTag.MELINDUNG),
+        ItemType.TULANG to setOf(MaterialTag.TAJAM)
+    )
+
+    val craftLaws: List<CraftLaw> = listOf(
+        CraftLaw(
+            output = ItemType.KAPAK_BATU,
+            requiredTags = setOf(MaterialTag.TAJAM, MaterialTag.PANJANG, MaterialTag.MENGIKAT),
+            ingredients = mapOf(ItemType.BATU_TAJAM to 1, ItemType.KAYU to 1, ItemType.ROTAN to 1),
+            minIq = 35,
+            discoveryNote = "mengikat batu tajam pada batang kayu dengan rotan lalu terhasil Kapak Batu"
+        ),
+        CraftLaw(
+            output = ItemType.LEMBING,
+            requiredTags = setOf(MaterialTag.TAJAM, MaterialTag.PANJANG, MaterialTag.MENGIKAT),
+            ingredients = mapOf(ItemType.BATU_TAJAM to 1, ItemType.KAYU to 2, ItemType.ROTAN to 1),
+            minIq = 40,
+            discoveryNote = "meruncingkan hujung kayu dengan batu tajam untuk mencipta Lembing pemburu"
+        ),
+        CraftLaw(
+            output = ItemType.PISAU_BATU,
+            requiredTags = setOf(MaterialTag.TAJAM, MaterialTag.MENGIKAT),
+            ingredients = mapOf(ItemType.BATU_TAJAM to 1, ItemType.ROTAN to 1),
+            minIq = 30,
+            discoveryNote = "membalut pangkal batu tajam untuk dijadikan Pisau Batu"
+        ),
+        CraftLaw(
+            output = ItemType.TUKUL_BATU,
+            requiredTags = setOf(MaterialTag.BERAT_TUMPUL, MaterialTag.PANJANG, MaterialTag.MENGIKAT),
+            ingredients = mapOf(ItemType.BATU_BULAT to 1, ItemType.KAYU to 1, ItemType.ROTAN to 1),
+            minIq = 45,
+            discoveryNote = "mengikat batu berat pada kayu untuk mencipta Tukul Batu"
+        ),
+        CraftLaw(
+            output = ItemType.OBOR_API,
+            requiredTags = setOf(MaterialTag.PANJANG, MaterialTag.MUDAH_TERBAKAR),
+            ingredients = mapOf(ItemType.KAYU to 1, ItemType.RUMPUT_KERING to 1),
+            minIq = 40,
+            discoveryNote = "membelit rumput kering pada kayu menjadi Obor Api untuk menerangi malam"
+        ),
+        CraftLaw(
+            output = ItemType.PERIUK_TANAH,
+            requiredTags = setOf(MaterialTag.BOLEH_BENTUK),
+            ingredients = mapOf(ItemType.TANAH_LIAT to 2),
+            minIq = 65,
+            discoveryNote = "membakar tanah liat di tepi bara api sehingga keras menjadi Periuk Tanah"
+        ),
+        CraftLaw(
+            output = ItemType.KENDI_AIR,
+            requiredTags = setOf(MaterialTag.BOLEH_BENTUK),
+            ingredients = mapOf(ItemType.TANAH_LIAT to 2, ItemType.ROTAN to 1),
+            minIq = 60,
+            discoveryNote = "membentuk tanah liat menjadi Kendi Air untuk bekalan merantau"
+        ),
+        CraftLaw(
+            output = ItemType.PAKAIAN_KULIT,
+            requiredTags = setOf(MaterialTag.KULIT_TEBAT, MaterialTag.MENGIKAT),
+            ingredients = mapOf(ItemType.KULIT to 2, ItemType.ROTAN to 1),
+            minIq = 50,
+            discoveryNote = "menjahit kulit haiwan menjadi Pakaian Kulit penebat sejuk"
+        )
+    )
+
+    val structureLaws: List<StructureLaw> = listOf(
+        StructureLaw(
+            output = StructureType.UNGGUN_API,
+            ingredients = mapOf(ItemType.RANTING to 2, ItemType.BATU_TAJAM to 1),
+            minIq = 30,
+            discoveryNote = "menggesel batu tajam berhampiran ranting kering hingga menyalakan Unggun Api pertama"
+        ),
+        StructureLaw(
+            output = StructureType.PONDOK_DAUN,
+            ingredients = mapOf(ItemType.KAYU to 2, ItemType.DEDAUN to 2, ItemType.ROTAN to 1),
+            minIq = 35,
+            discoveryNote = "mendirikan Pondok Daun sebagai teduhan dari hujan dan terik matahari"
+        ),
+        StructureLaw(
+            output = StructureType.PONDOK_KEKAL,
+            ingredients = mapOf(ItemType.KAYU to 4, ItemType.TANAH_LIAT to 2, ItemType.DEDAUN to 2),
+            minIq = 55,
+            discoveryNote = "membina Pondok Keluarga kukuh daripada balak dan tanah liat"
+        ),
+        StructureLaw(
+            output = StructureType.RAK_SALAI,
+            ingredients = mapOf(ItemType.KAYU to 2, ItemType.ROTAN to 1),
+            minIq = 48,
+            discoveryNote = "membina Rak Salai & Stor untuk mengawet makanan menghadapi kemarau"
+        ),
+        StructureLaw(
+            output = StructureType.PERIGI,
+            ingredients = mapOf(ItemType.BATU_BULAT to 3, ItemType.TANAH_LIAT to 2),
+            minIq = 68,
+            discoveryNote = "menggali Takungan Perigi batu sebagai penyelamat air musim kering"
+        )
+    )
+
+    fun canCraft(settler: Settler, law: CraftLaw): Boolean {
+        if (settler.iq < law.minIq && !settler.knownCrafts.contains(law.output)) return false
+        return law.ingredients.all { (item, qty) -> settler.countItem(item) >= qty }
+    }
+
+    fun canBuild(settler: Settler, law: StructureLaw): Boolean {
+        if (settler.iq < law.minIq && !settler.knownStructures.contains(law.output)) return false
+        return law.ingredients.all { (item, qty) -> settler.countItem(item) >= qty }
+    }
+
+    fun consumeForCraft(settler: Settler, law: CraftLaw) {
+        law.ingredients.forEach { (item, qty) -> settler.removeItem(item, qty) }
+        settler.addItem(law.output, 1)
+        settler.knownCrafts.add(law.output)
+        settler.craftsCreated += 1
+    }
+
+    fun consumeForStructure(settler: Settler, law: StructureLaw) {
+        law.ingredients.forEach { (item, qty) -> settler.removeItem(item, qty) }
+        settler.knownStructures.add(law.output)
+    }
+}

@@ -1,0 +1,448 @@
+package com.muzrc.unscripted.engine
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+enum class Gender(val symbol: String) {
+    LELAKI("L"),
+    PEREMPUAN("P")
+}
+
+enum class Trait(val label: String) {
+    RAJIN("Rajin"),
+    PEMURAH("Pemurah"),
+    PENYAYANG("Penyayang"),
+    BERANI("Berani"),
+    PEMALAS("Pemalas"),
+    TAMAK("Tamak"),
+    PENAKUT("Penakut"),
+    AGRESIF("Agresif"),
+    INGIN_TAHU("Peneroka")
+}
+
+enum class Season(val label: String) {
+    SUBUR("Musim Subur"),
+    KEMARAU("Musim Kemarau"),
+    MONSUN("Musim Monsun"),
+    DINGIN("Musim Dingin")
+}
+
+enum class WeatherType(val label: String) {
+    CERAH("Cerah"),
+    BERANGIN("Berangin"),
+    HUJAN("Hujan Lebat"),
+    KEMARAU_TERIK("Kemarau Terik"),
+    MALAM_DINGIN("Malam Dingin")
+}
+
+enum class CivStage(val stageNumber: Int, val label: String) {
+    NOMAD(1, "Kelompok Nomad"),
+    KAMPUNG(2, "Kampung Berpagar"),
+    TUKANG(3, "Masyarakat Tukang"),
+    PEKAN(4, "Pekan Makmur"),
+    PERSEKUTUAN(5, "Persekutuan Penempatan")
+}
+
+enum class ResourceType(val label: String) {
+    POKOK_BALAK("Pokok Balak"),
+    RANTING("Ranting Kering"),
+    SEMAK_BUAH("Buah Liar"),
+    BATU_TAJAM("Batu Tajam"),
+    BATU_BULAT("Batu Bulat"),
+    TANAH_LIAT("Tanah Liat"),
+    ROTAN("Rotan & Akar"),
+    HERBA("Herba Hutan"),
+    RUMPUT_KERING("Rumput Kering")
+}
+
+enum class ItemType(val label: String) {
+    KAYU("Kayu"),
+    RANTING("Ranting"),
+    DEDAUN("Dedaun"),
+    ROTAN("Rotan"),
+    RUMPUT_KERING("Rumput Kering"),
+    BUAH("Buah Liar"),
+    DAGING_MENTAH("Daging Mentah"),
+    DAGING_SALAI("Daging Salai"),
+    HERBA("Herba"),
+    BATU_TAJAM("Batu Tajam"),
+    BATU_BULAT("Batu Bulat"),
+    TANAH_LIAT("Tanah Liat"),
+    KULIT("Kulit Haiwan"),
+    TULANG("Tulang"),
+    BENIH("Benih Liar"),
+    KAPAK_BATU("Kapak Batu"),
+    LEMBING("Lembing"),
+    PISAU_BATU("Pisau Batu"),
+    TUKUL_BATU("Tukul Batu"),
+    OBOR_API("Obor Api"),
+    PERIUK_TANAH("Periuk Tanah"),
+    KENDI_AIR("Kendi Air"),
+    PAKAIAN_KULIT("Pakaian Kulit"),
+    CANGKUL("Cangkul Primitif")
+}
+
+enum class StructureType(val label: String) {
+    UNGGUN_API("Unggun Api"),
+    PONDOK_DAUN("Pondok Daun"),
+    PONDOK_KEKAL("Pondok Keluarga"),
+    RAK_SALAI("Rak Salai & Stor"),
+    PERIGI("Takungan Perigi"),
+    PETAK_TANAMAN("Petak Tanaman"),
+    PAGAR_KAYU("Pagar Pancang"),
+    BATU_NISAN("Pusara")
+}
+
+enum class ActionType(val label: String, val icon: String) {
+    IDLE("Memerhati sekitar", "..."),
+    CARI_AIR("Mencari air sungai", "💧"),
+    CARI_MAKAN("Mencari makanan", "🍎"),
+    TEBANG_KAYU("Mengumpul kayu", "🪓"),
+    KUTIP_SUMBER("Mengutip bahan alam", "🪨"),
+    MEMBURU("Memburu haiwan", "🏹"),
+    CIPTA_ALAT("Bereksperimen alat", "💡"),
+    BINA("Membina kemudahan", "⛺"),
+    TIDUR("Berehat / Tidur", "💤"),
+    PANAS_BADAN("Memanaskan badan", "🔥"),
+    RAWAT_DIRI("Merawat luka/sakit", "🌿"),
+    BERSOSIAL("Berbual di unggun", "💬"),
+    MERANTAU("Meneroka kawasan", "🧭"),
+    LARI("Melarikan diri!", "⚠️")
+}
+
+enum class WildlifeKind(val label: String, val isPredator: Boolean) {
+    ARNAB("Arnab Hutan", false),
+    RUSA("Rusa", false),
+    BABI_HUTAN("Babi Hutan", false),
+    PEMANGSA_MALAM("Harimau Dahan", true)
+}
+
+data class ResourceNode(
+    val id: Int,
+    val type: ResourceType,
+    var x: Float,
+    var y: Float,
+    var amount: Int,
+    val maxAmount: Int,
+    var regrowTimer: Float = 0f
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("type", type.name)
+        put("x", x.toDouble())
+        put("y", y.toDouble())
+        put("amount", amount)
+        put("maxAmount", maxAmount)
+        put("regrowTimer", regrowTimer.toDouble())
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): ResourceNode = ResourceNode(
+            id = obj.getInt("id"),
+            type = ResourceType.valueOf(obj.getString("type")),
+            x = obj.getDouble("x").toFloat(),
+            y = obj.getDouble("y").toFloat(),
+            amount = obj.getInt("amount"),
+            maxAmount = obj.getInt("maxAmount"),
+            regrowTimer = obj.optDouble("regrowTimer", 0.0).toFloat()
+        )
+    }
+}
+
+data class Structure(
+    val id: Int,
+    val type: StructureType,
+    val x: Float,
+    val y: Float,
+    var durability: Float = 100f,
+    var fuel: Float = 100f,
+    var storedFood: Int = 0,
+    val ownerId: Int? = null,
+    val villageId: Int = 1,
+    val inscription: String = ""
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("type", type.name)
+        put("x", x.toDouble())
+        put("y", y.toDouble())
+        put("durability", durability.toDouble())
+        put("fuel", fuel.toDouble())
+        put("storedFood", storedFood)
+        if (ownerId != null) put("ownerId", ownerId)
+        put("villageId", villageId)
+        put("inscription", inscription)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): Structure = Structure(
+            id = obj.getInt("id"),
+            type = StructureType.valueOf(obj.getString("type")),
+            x = obj.getDouble("x").toFloat(),
+            y = obj.getDouble("y").toFloat(),
+            durability = obj.optDouble("durability", 100.0).toFloat(),
+            fuel = obj.optDouble("fuel", 100.0).toFloat(),
+            storedFood = obj.optInt("storedFood", 0),
+            ownerId = if (obj.has("ownerId")) obj.getInt("ownerId") else null,
+            villageId = obj.optInt("villageId", 1),
+            inscription = obj.optString("inscription", "")
+        )
+    }
+}
+
+data class Wildlife(
+    val id: Int,
+    val kind: WildlifeKind,
+    var x: Float,
+    var y: Float,
+    var targetX: Float,
+    var targetY: Float,
+    var health: Float = 100f,
+    var hunger: Float = 20f,
+    var aiTimer: Float = 0f
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("kind", kind.name)
+        put("x", x.toDouble())
+        put("y", y.toDouble())
+        put("targetX", targetX.toDouble())
+        put("targetY", targetY.toDouble())
+        put("health", health.toDouble())
+        put("hunger", hunger.toDouble())
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): Wildlife = Wildlife(
+            id = obj.getInt("id"),
+            kind = WildlifeKind.valueOf(obj.getString("kind")),
+            x = obj.getDouble("x").toFloat(),
+            y = obj.getDouble("y").toFloat(),
+            targetX = obj.optDouble("targetX", 0.0).toFloat(),
+            targetY = obj.optDouble("targetY", 0.0).toFloat(),
+            health = obj.optDouble("health", 100.0).toFloat(),
+            hunger = obj.optDouble("hunger", 20.0).toFloat()
+        )
+    }
+}
+
+data class Settler(
+    val id: Int,
+    var baseName: String,
+    var displayName: String,
+    val clanName: String,
+    val fatherName: String? = null,
+    val gender: Gender,
+    val generation: Int = 1,
+    var ageYears: Float = 18f,
+    val iq: Int = 60,
+    val traits: MutableSet<Trait> = mutableSetOf(),
+    val skinColorHex: Long = 0xFFD9A679,
+    val clothesColorHex: Long = 0xFF4A7C59,
+    val hairColorHex: Long = 0xFF2B211A,
+
+    // Position & movement
+    var x: Float,
+    var y: Float,
+    var targetX: Float = x,
+    var targetY: Float = y,
+    var animPhase: Float = 0f,
+
+    // 7 Internal Meters (0..100)
+    var thirst: Float = 15f,      // tinggi = dahaga
+    var hunger: Float = 15f,      // tinggi = lapar
+    var energy: Float = 95f,      // rendah = letih
+    var bodyTemp: Float = 50f,    // 50 = ideal, <25 sejuk, >80 panas
+    var health: Float = 100f,     // 0 = mati
+    var morale: Float = 75f,      // 0..100
+    var curiosity: Float = 50f,   // 0..100
+
+    // State & Brain Guards
+    var currentAction: ActionType = ActionType.IDLE,
+    var thoughtText: String = "Meninjau kawasan baru...",
+    var decisionCooldown: Float = 0f,
+    var failCounter: Int = 0,
+    var targetNodeId: Int? = null,
+    var targetStructureId: Int? = null,
+    var targetWildlifeId: Int? = null,
+    var villageId: Int = 1,
+    var isAlive: Boolean = true,
+    var causeOfDeath: String = "",
+    var title: String = "",
+
+    // Inventory & Knowledge
+    val inventory: MutableMap<ItemType, Int> = mutableMapOf(),
+    val knownCrafts: MutableSet<ItemType> = mutableSetOf(),
+    val knownStructures: MutableSet<StructureType> = mutableSetOf(),
+    var equippedTool: ItemType? = null,
+
+    // Social & Stats
+    var spouseId: Int? = null,
+    val parentIds: MutableList<Int> = mutableListOf(),
+    val childrenIds: MutableList<Int> = mutableListOf(),
+    val respectMap: MutableMap<Int, Float> = mutableMapOf(),
+    var huntsCompleted: Int = 0,
+    var craftsCreated: Int = 0,
+    val personalDiary: MutableList<String> = mutableListOf()
+) {
+    fun addItem(item: ItemType, qty: Int = 1) {
+        inventory[item] = (inventory[item] ?: 0) + qty
+        if (equippedTool == null && item in listOf(
+                ItemType.KAPAK_BATU, ItemType.LEMBING, ItemType.PISAU_BATU, ItemType.OBOR_API, ItemType.TUKUL_BATU
+            )
+        ) {
+            equippedTool = item
+        }
+    }
+
+    fun removeItem(item: ItemType, qty: Int = 1): Boolean {
+        val current = inventory[item] ?: 0
+        if (current < qty) return false
+        val left = current - qty
+        if (left <= 0) {
+            inventory.remove(item)
+            if (equippedTool == item) equippedTool = null
+        } else {
+            inventory[item] = left
+        }
+        return true
+    }
+
+    fun countItem(item: ItemType): Int = inventory[item] ?: 0
+
+    fun totalFoodInBag(): Int =
+        countItem(ItemType.BUAH) + countItem(ItemType.DAGING_MENTAH) + countItem(ItemType.DAGING_SALAI)
+
+    fun addDiary(entry: String) {
+        personalDiary.add(0, entry)
+        if (personalDiary.size > 15) {
+            personalDiary.removeAt(personalDiary.lastIndex)
+        }
+    }
+
+    fun fullNameWithTitle(): String = if (title.isBlank()) displayName else "$displayName $title"
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("baseName", baseName)
+        put("displayName", displayName)
+        put("clanName", clanName)
+        if (fatherName != null) put("fatherName", fatherName)
+        put("gender", gender.name)
+        put("generation", generation)
+        put("ageYears", ageYears.toDouble())
+        put("iq", iq)
+        put("traits", JSONArray(traits.map { it.name }))
+        put("skinColorHex", skinColorHex)
+        put("clothesColorHex", clothesColorHex)
+        put("hairColorHex", hairColorHex)
+        put("x", x.toDouble())
+        put("y", y.toDouble())
+        put("targetX", targetX.toDouble())
+        put("targetY", targetY.toDouble())
+        put("thirst", thirst.toDouble())
+        put("hunger", hunger.toDouble())
+        put("energy", energy.toDouble())
+        put("bodyTemp", bodyTemp.toDouble())
+        put("health", health.toDouble())
+        put("morale", morale.toDouble())
+        put("curiosity", curiosity.toDouble())
+        put("currentAction", currentAction.name)
+        put("thoughtText", thoughtText)
+        put("villageId", villageId)
+        put("title", title)
+        val invObj = JSONObject()
+        inventory.forEach { (k, v) -> invObj.put(k.name, v) }
+        put("inventory", invObj)
+        put("knownCrafts", JSONArray(knownCrafts.map { it.name }))
+        put("knownStructures", JSONArray(knownStructures.map { it.name }))
+        if (equippedTool != null) put("equippedTool", equippedTool!!.name)
+        if (spouseId != null) put("spouseId", spouseId)
+        put("parentIds", JSONArray(parentIds))
+        put("childrenIds", JSONArray(childrenIds))
+        put("huntsCompleted", huntsCompleted)
+        put("craftsCreated", craftsCreated)
+        put("personalDiary", JSONArray(personalDiary))
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): Settler {
+            val traitsSet = mutableSetOf<Trait>()
+            obj.optJSONArray("traits")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    runCatching { Trait.valueOf(arr.getString(i)) }.getOrNull()?.let { traitsSet.add(it) }
+                }
+            }
+            val invMap = mutableMapOf<ItemType, Int>()
+            obj.optJSONObject("inventory")?.let { inv ->
+                inv.keys().forEach { key ->
+                    runCatching { ItemType.valueOf(key) }.getOrNull()?.let { invMap[it] = inv.getInt(key) }
+                }
+            }
+            val kc = mutableSetOf<ItemType>()
+            obj.optJSONArray("knownCrafts")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    runCatching { ItemType.valueOf(arr.getString(i)) }.getOrNull()?.let { kc.add(it) }
+                }
+            }
+            val ks = mutableSetOf<StructureType>()
+            obj.optJSONArray("knownStructures")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    runCatching { StructureType.valueOf(arr.getString(i)) }.getOrNull()?.let { ks.add(it) }
+                }
+            }
+            val pIds = mutableListOf<Int>()
+            obj.optJSONArray("parentIds")?.let { arr ->
+                for (i in 0 until arr.length()) pIds.add(arr.getInt(i))
+            }
+            val cIds = mutableListOf<Int>()
+            obj.optJSONArray("childrenIds")?.let { arr ->
+                for (i in 0 until arr.length()) cIds.add(arr.getInt(i))
+            }
+            val diary = mutableListOf<String>()
+            obj.optJSONArray("personalDiary")?.let { arr ->
+                for (i in 0 until arr.length()) diary.add(arr.getString(i))
+            }
+            return Settler(
+                id = obj.getInt("id"),
+                baseName = obj.getString("baseName"),
+                displayName = obj.getString("displayName"),
+                clanName = obj.optString("clanName", obj.getString("baseName")),
+                fatherName = if (obj.has("fatherName")) obj.getString("fatherName") else null,
+                gender = Gender.valueOf(obj.getString("gender")),
+                generation = obj.optInt("generation", 1),
+                ageYears = obj.optDouble("ageYears", 18.0).toFloat(),
+                iq = obj.optInt("iq", 60),
+                traits = traitsSet,
+                skinColorHex = obj.optLong("skinColorHex", 0xFFD9A679),
+                clothesColorHex = obj.optLong("clothesColorHex", 0xFF4A7C59),
+                hairColorHex = obj.optLong("hairColorHex", 0xFF2B211A),
+                x = obj.getDouble("x").toFloat(),
+                y = obj.getDouble("y").toFloat(),
+                targetX = obj.optDouble("targetX", obj.getDouble("x")).toFloat(),
+                targetY = obj.optDouble("targetY", obj.getDouble("y")).toFloat(),
+                thirst = obj.optDouble("thirst", 15.0).toFloat(),
+                hunger = obj.optDouble("hunger", 15.0).toFloat(),
+                energy = obj.optDouble("energy", 90.0).toFloat(),
+                bodyTemp = obj.optDouble("bodyTemp", 50.0).toFloat(),
+                health = obj.optDouble("health", 100.0).toFloat(),
+                morale = obj.optDouble("morale", 75.0).toFloat(),
+                curiosity = obj.optDouble("curiosity", 50.0).toFloat(),
+                currentAction = runCatching { ActionType.valueOf(obj.optString("currentAction")) }.getOrDefault(ActionType.IDLE),
+                thoughtText = obj.optString("thoughtText", "Meninjau kawasan..."),
+                villageId = obj.optInt("villageId", 1),
+                title = obj.optString("title", ""),
+                inventory = invMap,
+                knownCrafts = kc,
+                knownStructures = ks,
+                equippedTool = if (obj.has("equippedTool")) runCatching { ItemType.valueOf(obj.getString("equippedTool")) }.getOrNull() else null,
+                spouseId = if (obj.has("spouseId")) obj.getInt("spouseId") else null,
+                parentIds = pIds,
+                childrenIds = cIds,
+                huntsCompleted = obj.optInt("huntsCompleted", 0),
+                craftsCreated = obj.optInt("craftsCreated", 0),
+                personalDiary = diary
+            )
+        }
+    }
+}
