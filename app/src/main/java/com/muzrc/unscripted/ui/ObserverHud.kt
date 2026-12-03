@@ -47,6 +47,8 @@ fun ObserverHud(
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
     onRecenter: () -> Unit,
+    onDockFollow: () -> Unit,
+    onFollowNext: () -> Unit,
     settings: UserSettings,
     isCheckingUpdate: Boolean,
     updateStatusMessage: String?,
@@ -195,8 +197,8 @@ fun ObserverHud(
                     if (!hideTickerForInspector) Column(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
-                            .padding(start = 8.dp, bottom = 6.dp, end = 8.dp)
-                            .widthIn(max = if (isLandscape) 340.dp else 310.dp)
+                            .padding(start = 8.dp, bottom = 6.dp, end = 66.dp)
+                            .widthIn(max = if (isLandscape) 330.dp else 285.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color(0xC20D1612))
                             .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(12.dp))
@@ -224,18 +226,39 @@ fun ObserverHud(
                         }
                     }
 
-                    // KAWALAN ZOOM & FOKUS SEMULA (Kanan Bawah — mesra satu tangan)
+                    // KAWALAN IKUT SETTLER, ZOOM & FOKUS SEMULA (Kanan Bawah — mesra satu tangan)
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(end = 8.dp, bottom = 8.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xD20D1612))
+                            .background(Color(0xD60D1612))
                             .border(1.dp, Color(0x38FFD166), RoundedCornerShape(12.dp))
                             .padding(4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        ZoomDockButton(
+                            symbol = "🎯",
+                            fontSizeSp = 14,
+                            active = followSelected,
+                            onClick = onDockFollow
+                        )
+                        if (followSelected) {
+                            HorizontalDivider(
+                                modifier = Modifier.width(24.dp),
+                                color = Color(0x22FFFFFF)
+                            )
+                            ZoomDockButton(
+                                symbol = "⏭",
+                                fontSizeSp = 14,
+                                onClick = onFollowNext
+                            )
+                        }
+                        HorizontalDivider(
+                            modifier = Modifier.width(24.dp),
+                            color = Color(0x22FFFFFF)
+                        )
                         ZoomDockButton("+", onClick = onZoomIn)
                         HorizontalDivider(
                             modifier = Modifier.width(24.dp),
@@ -657,19 +680,25 @@ private fun MeterRow(label: String, value: Float, color: Color) {
 private fun ZoomDockButton(
     symbol: String,
     fontSizeSp: Int = 18,
+    active: Boolean = false,
     onClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
             .size(36.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xFF1A2A22))
+            .background(if (active) Color(0xFFE07A2F) else Color(0xFF1A2A22))
+            .border(
+                width = if (active) 1.dp else 0.dp,
+                color = if (active) Color(0xFFFFD166) else Color.Transparent,
+                shape = RoundedCornerShape(8.dp)
+            )
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = symbol,
-            color = Color(0xFFFFE082),
+            color = if (active) Color.White else Color(0xFFFFE082),
             fontSize = fontSizeSp.sp,
             fontWeight = FontWeight.Bold
         )

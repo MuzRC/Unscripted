@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import com.muzrc.unscripted.engine.*
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -75,18 +76,42 @@ fun WorldCanvas(
             strokeWidth = 2.2f
         }
     }
+    val settlerTagTextPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#FFF8EC")
+            textSize = 24f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+    }
+    val settlerTagBgPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#C60D1612")
+            style = Paint.Style.FILL
+        }
+    }
+    val settlerTagBorderPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#66FFFFFF")
+            style = Paint.Style.STROKE
+            strokeWidth = 1.8f
+        }
+    }
 
     Canvas(
         modifier = modifier
             .fillMaxSize()
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoomChange, _ ->
-                    camera.zoom = (camera.zoom * zoomChange).coerceIn(6f, 48f)
-                    if (hypot(pan.x, pan.y) > 2.5f) {
+                    camera.zoom = (camera.zoom * zoomChange).coerceIn(6f, 140f)
+                    val isPurePan = abs(zoomChange - 1f) < 0.015f
+                    if (isPurePan && hypot(pan.x, pan.y) > 4f) {
                         onUserPan()
                     }
-                    camera.worldX = (camera.worldX - pan.x / camera.zoom).coerceIn(0f, engine.gridSize.toFloat())
-                    camera.worldY = (camera.worldY - pan.y / camera.zoom).coerceIn(0f, engine.gridSize.toFloat())
+                    if (isPurePan || hypot(pan.x, pan.y) > 8f) {
+                        camera.worldX = (camera.worldX - pan.x / camera.zoom).coerceIn(0f, engine.gridSize.toFloat())
+                        camera.worldY = (camera.worldY - pan.y / camera.zoom).coerceIn(0f, engine.gridSize.toFloat())
+                    }
                     onCameraChanged()
                 }
             }
@@ -94,8 +119,9 @@ fun WorldCanvas(
                 detectTapGestures { tapOffset ->
                     val wx = camera.worldX + (tapOffset.x - size.width / 2f) / camera.zoom
                     val wy = camera.worldY + (tapOffset.y - size.height / 2f) / camera.zoom
+                    val hitRadius = max(0.85f, 30f / camera.zoom)
                     val hit = engine.settlers.minByOrNull { hypot(it.x - wx, it.y - wy) }
-                        ?.takeIf { hypot(it.x - wx, it.y - wy) <= max(2.2f, 28f / camera.zoom) }
+                        ?.takeIf { hypot(it.x - wx, it.y - wy) <= hitRadius }
                     onSelectSettler(hit)
                 }
             }
@@ -555,34 +581,41 @@ fun WorldCanvas(
             }
         }
 
-        // 5. Figura Mini Settler Hidup (Kaki melangkah, mata, mahkota 3 bucu, obor bercahaya)
+        // 5. Figura Mini Settler Hidup (Mod Close-Up: lengan, tali pinggang, ekspresi muka & tag nama)
+        val visibleCloseUpSettlers = if (z >= 65f) ArrayList<Pair<Settler, Offset>>() else null
         for (s in engine.settlers) {
             if (s.x < minGx - 2 || s.x > maxGx + 2 || s.y < minGy - 2 || s.y > maxGy + 2) continue
             val p = toScreen(s.x, s.y)
             val isMoving = s.currentAction != ActionType.IDLE && s.currentAction != ActionType.TIDUR
-            val bob = if (s.currentAction == ActionType.TIDUR) 0f else sin(s.animPhase.toDouble()).toFloat() * (z * 0.08f)
-            val stride = if (isMoving) sin(s.animPhase.toDouble()).toFloat() * (z * 0.14f) else 0f
+            val isWorking = s.currentAction in listOf(
+                ActionType.TEBANG_KAYU, ActionType.KUTIP_SUMBER, ActionType.MEMBURU,
+                ActionType.TANAM_TUAI, ActionType.SERBU, ActionType.CIPTA_ALAT, ActionType.BINA
+            )
+            val bob = if (s.currentAction == ActionType.TIDUR) 0f else sin(s.animPhase.toDouble()).toFloat() * (z * 0.065f)
+            val stride = if (isMoving) sin(s.animPhase.toDouble()).toFloat() * (z * 0.13f) else 0f
+            val workSwing = if (isWorking) sin(tickRead * 0.34 + s.id).toFloat() * (z * 0.12f) else 0f
             val scale = when {
                 s.ageYears < 6f -> 0.56f
                 s.ageYears < engine.config.adultAge -> 0.76f
                 else -> 1f
             }
+            val zs = z * scale
 
             if (s.id == selectedSettlerId) {
-                val selPulse = 0.68f + sin(tickRead * 0.2).toFloat() * 0.06f
+                val selPulse = 0.62f + sin(tickRead * 0.2).toFloat() * 0.05f
                 drawCircle(
                     color = Color(0xFFFFD166),
-                    radius = z * selPulse,
+                    radius = zs * selPulse,
                     center = p,
-                    style = Stroke(width = max(2f, z * 0.12f))
+                    style = Stroke(width = max(2f, min(6f, z * 0.075f)))
                 )
             }
 
             // Aura emas lembut jika Tetua / Ketua Kampung
             if (s.isChief) {
                 drawCircle(
-                    brush = Brush.radialGradient(listOf(Color(0x55FFD166), Color(0x00FFD166)), center = p, radius = z * 0.75f),
-                    radius = z * 0.75f,
+                    brush = Brush.radialGradient(listOf(Color(0x55FFD166), Color(0x00FFD166)), center = p, radius = zs * 0.78f),
+                    radius = zs * 0.78f,
                     center = p
                 )
             }
@@ -590,52 +623,152 @@ fun WorldCanvas(
             // Bayang kaki lembut
             drawOval(
                 color = Color(0x48000000),
-                topLeft = Offset(p.x - z * 0.30f * scale, p.y + z * 0.14f * scale),
-                size = Size(z * 0.60f * scale, z * 0.26f * scale)
+                topLeft = Offset(p.x - zs * 0.30f, p.y + zs * 0.16f),
+                size = Size(zs * 0.60f, zs * 0.24f)
             )
 
-            // Kaki kecil yang berayun semasa berjalan
+            // Kaki kecil yang berayun semasa berjalan + kasut bila zoom dekat
             if (z >= 12f && s.currentAction != ActionType.TIDUR) {
-                val legW = max(1.6f, z * 0.09f * scale)
+                val legW = max(1.6f, zs * 0.095f)
+                val leftFoot = Offset(p.x - zs * 0.10f - stride * scale, p.y + zs * 0.33f)
+                val rightFoot = Offset(p.x + zs * 0.10f + stride * scale, p.y + zs * 0.33f)
                 drawLine(
                     color = Color(0xFF3E2723),
-                    start = Offset(p.x - z * 0.10f * scale, p.y + z * 0.12f * scale + bob),
-                    end = Offset(p.x - z * 0.10f * scale - stride, p.y + z * 0.32f * scale),
+                    start = Offset(p.x - zs * 0.10f, p.y + zs * 0.12f + bob),
+                    end = leftFoot,
                     strokeWidth = legW,
                     cap = StrokeCap.Round
                 )
                 drawLine(
                     color = Color(0xFF3E2723),
-                    start = Offset(p.x + z * 0.10f * scale, p.y + z * 0.12f * scale + bob),
-                    end = Offset(p.x + z * 0.10f * scale + stride, p.y + z * 0.32f * scale),
+                    start = Offset(p.x + zs * 0.10f, p.y + zs * 0.12f + bob),
+                    end = rightFoot,
                     strokeWidth = legW,
                     cap = StrokeCap.Round
                 )
+                if (z >= 50f) {
+                    drawCircle(Color(0xFF261712), radius = zs * 0.06f, center = leftFoot)
+                    drawCircle(Color(0xFF261712), radius = zs * 0.06f, center = rightFoot)
+                }
             }
 
-            // Badan (warna baju + gelang kampung satelit)
-            drawCircle(Color(s.clothesColorHex), radius = z * 0.28f * scale, center = Offset(p.x, p.y + bob))
-            // Highlight bahu kecil
-            drawCircle(Color(0x28FFFFFF), radius = z * 0.13f * scale, center = Offset(p.x - z * 0.08f * scale, p.y - z * 0.06f * scale + bob))
+            // Lengan kiri & kanan (muncul hidup bila zoom >= 34f)
+            val rightHandPos = if (z >= 34f && s.currentAction != ActionType.TIDUR) {
+                val armW = max(2f, zs * 0.085f)
+                val lShoulder = Offset(p.x - zs * 0.23f, p.y - zs * 0.04f + bob)
+                val lHand = Offset(p.x - zs * 0.31f + stride * 0.65f * scale, p.y + zs * 0.14f + bob)
+                val rShoulder = Offset(p.x + zs * 0.23f, p.y - zs * 0.04f + bob)
+                val rHand = Offset(
+                    p.x + zs * 0.32f - stride * 0.65f * scale,
+                    p.y + zs * 0.12f + bob - workSwing * scale
+                )
+                drawLine(Color(s.clothesColorHex), lShoulder, lHand, strokeWidth = armW, cap = StrokeCap.Round)
+                drawLine(Color(s.clothesColorHex), rShoulder, rHand, strokeWidth = armW, cap = StrokeCap.Round)
+                drawCircle(Color(s.skinColorHex), radius = zs * 0.065f, center = lHand)
+                drawCircle(Color(s.skinColorHex), radius = zs * 0.065f, center = rHand)
+                rHand
+            } else {
+                Offset(p.x + zs * 0.23f, p.y + bob)
+            }
+
+            // Badan (warna baju + gelang kampung satelit + tali pinggang bila zoom dekat)
+            drawCircle(Color(s.clothesColorHex), radius = zs * 0.28f, center = Offset(p.x, p.y + bob))
+            drawCircle(Color(0x28FFFFFF), radius = zs * 0.13f, center = Offset(p.x - zs * 0.08f, p.y - zs * 0.07f + bob))
+            if (z >= 55f) {
+                // Tali pinggang kulit & gancu emas kecil
+                drawLine(
+                    color = Color(0xFF3E2723),
+                    start = Offset(p.x - zs * 0.24f, p.y + zs * 0.09f + bob),
+                    end = Offset(p.x + zs * 0.24f, p.y + zs * 0.09f + bob),
+                    strokeWidth = max(2f, zs * 0.065f),
+                    cap = StrokeCap.Round
+                )
+                drawCircle(
+                    color = Color(0xFFFFD54F),
+                    radius = zs * 0.042f,
+                    center = Offset(p.x, p.y + zs * 0.09f + bob)
+                )
+            }
             if (s.villageId > 1) {
                 val vCol = if (s.villageId == 2) Color(0xFF4FC3F7) else Color(0xFF69F0AE)
-                drawCircle(vCol, radius = z * 0.30f * scale, center = Offset(p.x, p.y + bob), style = Stroke(width = max(1.3f, z * 0.055f)))
+                drawCircle(vCol, radius = zs * 0.30f, center = Offset(p.x, p.y + bob), style = Stroke(width = max(1.3f, min(4f, z * 0.045f))))
             }
 
             // Kepala
-            val headCenter = Offset(p.x, p.y - z * 0.23f * scale + bob)
-            drawCircle(Color(s.skinColorHex), radius = z * 0.21f * scale, center = headCenter)
+            val headCenter = Offset(p.x, p.y - zs * 0.24f + bob)
+            drawCircle(Color(s.skinColorHex), radius = zs * 0.21f, center = headCenter)
+            if (z >= 55f) {
+                drawCircle(Color(0x28000000), radius = zs * 0.21f, center = headCenter, style = Stroke(width = max(1.2f, zs * 0.018f)))
+            }
+
+            // Pipi kemerahan halus bila gembira / berpesta / mengandung
+            if (z >= 55f && (s.currentAction == ActionType.BERPESTA || s.morale >= 80f || s.pregnancyTimer >= 0f)) {
+                val cheekY = headCenter.y + zs * 0.055f
+                drawCircle(Color(0x44FF8A80), radius = zs * 0.036f, center = Offset(headCenter.x - zs * 0.11f, cheekY))
+                drawCircle(Color(0x44FF8A80), radius = zs * 0.036f, center = Offset(headCenter.x + zs * 0.11f, cheekY))
+            }
 
             // Mata ekspresif apabila di-zoom dekat
             if (z >= 16f) {
-                val eyeY = headCenter.y + z * 0.03f * scale
-                val eyeR = max(1.1f, z * 0.032f * scale)
+                val eyeY = headCenter.y + zs * 0.015f
+                val eyeR = max(1.1f, zs * 0.032f)
+                val eyeStroke = max(1.4f, zs * 0.022f)
                 if (s.currentAction == ActionType.TIDUR) {
-                    drawLine(Color(0xFF2B211A), Offset(headCenter.x - z * 0.09f * scale, eyeY), Offset(headCenter.x - z * 0.03f * scale, eyeY), strokeWidth = 1.4f)
-                    drawLine(Color(0xFF2B211A), Offset(headCenter.x + z * 0.03f * scale, eyeY), Offset(headCenter.x + z * 0.09f * scale, eyeY), strokeWidth = 1.4f)
+                    drawLine(Color(0xFF2B211A), Offset(headCenter.x - zs * 0.10f, eyeY), Offset(headCenter.x - zs * 0.03f, eyeY), strokeWidth = eyeStroke, cap = StrokeCap.Round)
+                    drawLine(Color(0xFF2B211A), Offset(headCenter.x + zs * 0.03f, eyeY), Offset(headCenter.x + zs * 0.10f, eyeY), strokeWidth = eyeStroke, cap = StrokeCap.Round)
                 } else {
-                    drawCircle(Color(0xFF1F1712), radius = eyeR, center = Offset(headCenter.x - z * 0.065f * scale, eyeY))
-                    drawCircle(Color(0xFF1F1712), radius = eyeR, center = Offset(headCenter.x + z * 0.065f * scale, eyeY))
+                    val leftEye = Offset(headCenter.x - zs * 0.068f, eyeY)
+                    val rightEye = Offset(headCenter.x + zs * 0.068f, eyeY)
+                    drawCircle(Color(0xFF1F1712), radius = eyeR, center = leftEye)
+                    drawCircle(Color(0xFF1F1712), radius = eyeR, center = rightEye)
+                    if (z >= 68f) {
+                        drawCircle(Color(0xEEFFFFFF), radius = eyeR * 0.36f, center = Offset(leftEye.x - eyeR * 0.28f, leftEye.y - eyeR * 0.28f))
+                        drawCircle(Color(0xEEFFFFFF), radius = eyeR * 0.36f, center = Offset(rightEye.x - eyeR * 0.28f, rightEye.y - eyeR * 0.28f))
+                    }
+                }
+            }
+
+            // Ekspresi mulut hidup pada zoom dekat (senyum / muram / mengantuk)
+            if (z >= 50f) {
+                val mouthY = headCenter.y + zs * 0.088f
+                val mouthStroke = max(1.5f, zs * 0.022f)
+                val isDistressed = s.hunger >= 68f || s.thirst >= 68f || s.ailment != AilmentType.NONE || s.health < 50f
+                val isHappy = s.currentAction == ActionType.BERPESTA || (s.morale >= 60f && !isDistressed)
+                when {
+                    s.currentAction == ActionType.TIDUR -> {
+                        drawCircle(Color(0xFF3E2723), radius = zs * 0.024f, center = Offset(headCenter.x, mouthY + zs * 0.01f), style = Stroke(width = mouthStroke))
+                    }
+                    isDistressed -> {
+                        drawArc(
+                            color = Color(0xFF3E2723),
+                            startAngle = 205f,
+                            sweepAngle = 130f,
+                            useCenter = false,
+                            topLeft = Offset(headCenter.x - zs * 0.055f, mouthY),
+                            size = Size(zs * 0.11f, zs * 0.07f),
+                            style = Stroke(width = mouthStroke, cap = StrokeCap.Round)
+                        )
+                    }
+                    isHappy -> {
+                        drawArc(
+                            color = Color(0xFF3E2723),
+                            startAngle = 20f,
+                            sweepAngle = 140f,
+                            useCenter = false,
+                            topLeft = Offset(headCenter.x - zs * 0.06f, mouthY - zs * 0.035f),
+                            size = Size(zs * 0.12f, zs * 0.075f),
+                            style = Stroke(width = mouthStroke, cap = StrokeCap.Round)
+                        )
+                    }
+                    else -> {
+                        drawLine(
+                            color = Color(0xFF3E2723),
+                            start = Offset(headCenter.x - zs * 0.045f, mouthY),
+                            end = Offset(headCenter.x + zs * 0.045f, mouthY),
+                            strokeWidth = mouthStroke,
+                            cap = StrokeCap.Round
+                        )
+                    }
                 }
             }
 
@@ -645,35 +778,38 @@ fun WorldCanvas(
                 startAngle = 180f,
                 sweepAngle = 180f,
                 useCenter = true,
-                topLeft = Offset(p.x - z * 0.21f * scale, p.y - z * 0.44f * scale + bob),
-                size = Size(z * 0.42f * scale, z * 0.36f * scale)
+                topLeft = Offset(p.x - zs * 0.21f, p.y - zs * 0.45f + bob),
+                size = Size(zs * 0.42f, zs * 0.35f)
             )
 
             // Mahkota emas 3 bucu untuk Tetua Kampung
             if (s.isChief) {
-                val cy = p.y - z * 0.46f * scale + bob
+                val cy = p.y - zs * 0.46f + bob
                 val crown = Path().apply {
-                    moveTo(p.x - z * 0.14f, cy)
-                    lineTo(p.x - z * 0.15f, cy - z * 0.15f)
-                    lineTo(p.x - z * 0.05f, cy - z * 0.07f)
-                    lineTo(p.x, cy - z * 0.18f)
-                    lineTo(p.x + z * 0.05f, cy - z * 0.07f)
-                    lineTo(p.x + z * 0.15f, cy - z * 0.15f)
-                    lineTo(p.x + z * 0.14f, cy)
+                    moveTo(p.x - zs * 0.14f, cy)
+                    lineTo(p.x - zs * 0.15f, cy - zs * 0.15f)
+                    lineTo(p.x - zs * 0.05f, cy - zs * 0.07f)
+                    lineTo(p.x, cy - zs * 0.18f)
+                    lineTo(p.x + zs * 0.05f, cy - zs * 0.07f)
+                    lineTo(p.x + zs * 0.15f, cy - zs * 0.15f)
+                    lineTo(p.x + zs * 0.14f, cy)
                     close()
                 }
                 drawPath(crown, Color(0xFFFFD700))
             }
 
-            // Alat di tangan (lebih jelas + obor bercahaya di malam hari)
+            // Alat di tangan (ikut ayunan lengan kanan + obor bercahaya di malam hari)
             if (s.equippedTool != null && z >= 11f) {
-                val handStart = Offset(p.x + z * 0.22f * scale, p.y + bob)
-                val handEnd = Offset(p.x + z * 0.48f * scale, p.y - z * 0.28f * scale + bob)
+                val handStart = rightHandPos
+                val handEnd = Offset(
+                    rightHandPos.x + zs * 0.26f,
+                    rightHandPos.y - zs * 0.30f - workSwing * 0.7f * scale
+                )
                 when (s.equippedTool) {
                     ItemType.OBOR_API -> {
-                        drawLine(Color(0xFF6D4C41), handStart, handEnd, strokeWidth = max(2f, z * 0.08f), cap = StrokeCap.Round)
-                        drawCircle(Color(0xFFFF9800), radius = max(2.2f, z * 0.11f), center = handEnd)
-                        drawCircle(Color(0xFFFFF59D), radius = max(1.2f, z * 0.06f), center = handEnd)
+                        drawLine(Color(0xFF6D4C41), handStart, handEnd, strokeWidth = max(2f, zs * 0.075f), cap = StrokeCap.Round)
+                        drawCircle(Color(0xFFFF9800), radius = max(2.2f, zs * 0.11f), center = handEnd)
+                        drawCircle(Color(0xFFFFF59D), radius = max(1.2f, zs * 0.06f), center = handEnd)
                         if (nightNow) {
                             drawCircle(
                                 brush = Brush.radialGradient(listOf(Color(0x66FF9800), Color(0x00FF9800)), center = handEnd, radius = z * 1.8f),
@@ -683,15 +819,15 @@ fun WorldCanvas(
                         }
                     }
                     ItemType.LEMBING -> {
-                        drawLine(Color(0xFF8D6E63), handStart, handEnd, strokeWidth = max(1.8f, z * 0.07f), cap = StrokeCap.Round)
-                        drawCircle(Color(0xFFE0E6EA), radius = max(1.8f, z * 0.075f), center = handEnd)
+                        drawLine(Color(0xFF8D6E63), handStart, handEnd, strokeWidth = max(1.8f, zs * 0.065f), cap = StrokeCap.Round)
+                        drawCircle(Color(0xFFE0E6EA), radius = max(1.8f, zs * 0.075f), center = handEnd)
                     }
                     ItemType.KAPAK_BATU -> {
-                        drawLine(Color(0xFF795548), handStart, handEnd, strokeWidth = max(1.8f, z * 0.08f), cap = StrokeCap.Round)
-                        drawRect(Color(0xFFB0BEC5), topLeft = Offset(handEnd.x - z * 0.09f, handEnd.y - z * 0.08f), size = Size(z * 0.18f, z * 0.13f))
+                        drawLine(Color(0xFF795548), handStart, handEnd, strokeWidth = max(1.8f, zs * 0.075f), cap = StrokeCap.Round)
+                        drawRect(Color(0xFFB0BEC5), topLeft = Offset(handEnd.x - zs * 0.09f, handEnd.y - zs * 0.08f), size = Size(zs * 0.18f, zs * 0.13f))
                     }
                     else -> {
-                        drawLine(Color(0xFFCFD8DC), handStart, handEnd, strokeWidth = max(1.8f, z * 0.075f), cap = StrokeCap.Round)
+                        drawLine(Color(0xFFCFD8DC), handStart, handEnd, strokeWidth = max(1.8f, zs * 0.07f), cap = StrokeCap.Round)
                     }
                 }
             }
@@ -699,9 +835,36 @@ fun WorldCanvas(
             // Penunjuk kritikal / cedera / mengandung
             when {
                 s.ailment != AilmentType.NONE || s.health < 40f ->
-                    drawCircle(Color(0xFFEF476F), radius = z * 0.12f, center = Offset(p.x + z * 0.25f, p.y - z * 0.48f))
+                    drawCircle(Color(0xFFEF476F), radius = max(3f, min(9f, zs * 0.10f)), center = Offset(p.x + zs * 0.25f, p.y - zs * 0.48f))
                 s.pregnancyTimer >= 0f ->
-                    drawCircle(Color(0xFFF48FB1), radius = z * 0.11f, center = Offset(p.x - z * 0.23f, p.y - z * 0.46f))
+                    drawCircle(Color(0xFFF48FB1), radius = max(3f, min(8f, zs * 0.09f)), center = Offset(p.x - zs * 0.23f, p.y - zs * 0.46f))
+            }
+
+            visibleCloseUpSettlers?.add(s to Offset(p.x, p.y - zs * 0.56f + bob))
+        }
+
+        // 5A. Tag Nama & Ikon Aksi Mini di Atas Kepala (Mod Close-Up z >= 65f)
+        if (visibleCloseUpSettlers != null && visibleCloseUpSettlers.isNotEmpty()) {
+            drawIntoCanvas { canvas ->
+                val native = canvas.nativeCanvas
+                settlerTagTextPaint.textSize = (z * 0.25f).coerceIn(22f, 30f)
+                val boxH = settlerTagTextPaint.textSize + 14f
+                for ((s, anchor) in visibleCloseUpSettlers) {
+                    val crownPrefix = if (s.isChief) "👑 " else ""
+                    val tag = "$crownPrefix${s.baseName} ${s.currentAction.icon}"
+                    val tw = settlerTagTextPaint.measureText(tag)
+                    val padX = 12f
+                    val topY = anchor.y - boxH - 6f
+                    val rect = RectF(anchor.x - tw / 2f - padX, topY, anchor.x + tw / 2f + padX, topY + boxH)
+                    settlerTagBorderPaint.color = when {
+                        s.id == selectedSettlerId -> android.graphics.Color.parseColor("#EEFFD166")
+                        s.isChief -> android.graphics.Color.parseColor("#BBFFD700")
+                        else -> android.graphics.Color.parseColor("#55FFFFFF")
+                    }
+                    native.drawRoundRect(rect, 14f, 14f, settlerTagBgPaint)
+                    native.drawRoundRect(rect, 14f, 14f, settlerTagBorderPaint)
+                    native.drawText(tag, anchor.x, topY + boxH - 10f, settlerTagTextPaint)
+                }
             }
         }
 
@@ -738,8 +901,9 @@ fun WorldCanvas(
                     val p = toScreen(fi.x, fi.y)
                     val alpha = ((fi.life / fi.maxLife).coerceIn(0f, 1f) * 255).toInt()
                     bubbleTextPaint.alpha = alpha
-                    bubbleTextPaint.textSize = (z * 1.15f).coerceIn(22f, 44f)
-                    native.drawText(fi.icon, p.x, p.y - z * 0.65f, bubbleTextPaint)
+                    bubbleTextPaint.textSize = (z * 0.7f).coerceIn(24f, 44f)
+                    val yLift = if (z >= 65f) z * 1.18f else z * 0.65f
+                    native.drawText(fi.icon, p.x, p.y - yLift, bubbleTextPaint)
                 }
             }
         }
@@ -765,7 +929,7 @@ fun WorldCanvas(
                     val textW = labelTextPaint.measureText(label)
                     val padX = 18f
                     val boxH = 44f
-                    val topY = p.y - max(32f, z * 2.1f) - boxH
+                    val topY = p.y - min(170f, max(32f, z * 1.9f)) - boxH
                     val rect = RectF(p.x - textW / 2f - padX, topY, p.x + textW / 2f + padX, topY + boxH)
                     labelBorderPaint.color = when (v.id) {
                         1 -> android.graphics.Color.parseColor("#88FFD166")

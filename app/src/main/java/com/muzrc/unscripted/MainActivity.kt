@@ -35,6 +35,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlin.math.hypot
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -355,17 +356,51 @@ class MainActivity : ComponentActivity() {
                         frameTick++
                     },
                     onZoomIn = {
-                        camera.zoom = (camera.zoom * 1.28f).coerceIn(6f, 48f)
+                        camera.zoom = (camera.zoom * 1.32f).coerceIn(6f, 140f)
                         frameTick++
                     },
                     onZoomOut = {
-                        camera.zoom = (camera.zoom / 1.28f).coerceIn(6f, 48f)
+                        camera.zoom = (camera.zoom / 1.32f).coerceIn(6f, 140f)
                         frameTick++
                     },
                     onRecenter = {
                         followSelected = false
                         centerCameraOnCamp(camera)
                         frameTick++
+                    },
+                    onDockFollow = {
+                        if (followSelected) {
+                            followSelected = false
+                        } else {
+                            val current = selectedSettler?.takeIf { it.isAlive }
+                            val target = current
+                                ?: worldEngine.settlers.firstOrNull { it.isAlive && it.isChief && it.villageId == 1 }
+                                ?: worldEngine.settlers.firstOrNull { it.isAlive && it.isChief }
+                                ?: worldEngine.settlers
+                                    .filter { it.isAlive }
+                                    .minByOrNull { hypot(it.x - camera.worldX, it.y - camera.worldY) }
+                            if (target != null) {
+                                selectedSettlerId = target.id
+                                followSelected = true
+                                camera.worldX = target.x
+                                camera.worldY = target.y
+                                if (camera.zoom < 75f) camera.zoom = 82f
+                                frameTick++
+                            }
+                        }
+                    },
+                    onFollowNext = {
+                        val living = worldEngine.settlers.filter { it.isAlive }
+                        if (living.isNotEmpty()) {
+                            val curIdx = living.indexOfFirst { it.id == selectedSettlerId }
+                            val next = living[(curIdx + 1) % living.size]
+                            selectedSettlerId = next.id
+                            followSelected = true
+                            camera.worldX = next.x
+                            camera.worldY = next.y
+                            if (camera.zoom < 75f) camera.zoom = 82f
+                            frameTick++
+                        }
                     },
                     settings = settings,
                     isCheckingUpdate = isCheckingUpdate,
@@ -376,11 +411,12 @@ class MainActivity : ComponentActivity() {
                         hudStats = worldEngine.getHudStats()
                     },
                     onToggleFollow = {
-                        if (selectedSettler != null) {
+                        if (selectedSettler != null && selectedSettler.isAlive) {
                             followSelected = !followSelected
                             if (followSelected) {
                                 camera.worldX = selectedSettler.x
                                 camera.worldY = selectedSettler.y
+                                if (camera.zoom < 75f) camera.zoom = 82f
                                 frameTick++
                             }
                         }
