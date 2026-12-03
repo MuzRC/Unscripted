@@ -43,4 +43,10 @@ class AppPreferences(context: Context) {
             .putInt("maxOfflineHours", settings.maxOfflineHours)
             .apply()
     }
+
+    fun wasInSimulation(): Boolean = prefs.getBoolean("wasInSimulation", false)
+
+    fun setWasInSimulation(active: Boolean) {
+        prefs.edit().putBoolean("wasInSimulation", active).apply()
+    }
 }

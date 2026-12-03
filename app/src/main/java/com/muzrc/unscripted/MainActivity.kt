@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
     private var offlineCatchUpEnabled = true
     private var isCatchingUpFlag = false
     private var pausedAtMs = 0L
-    private val pendingOfflineSeconds = mutableLongStateOf(0L)
+    private val pendingOfflineSignal = mutableStateOf<Pair<Long, Long>?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -96,7 +96,7 @@ class MainActivity : ComponentActivity() {
             val elapsedSec = ((System.currentTimeMillis() - pausedAtMs) / 1000L).coerceAtLeast(0L)
             pausedAtMs = 0L
             if (offlineCatchUpEnabled && worldEngine.speedMultiplier > 0 && !isCatchingUpFlag && elapsedSec >= 30L) {
-                pendingOfflineSeconds.longValue = elapsedSec
+                pendingOfflineSignal.value = System.nanoTime() to elapsedSec
             }
         }
     }
@@ -242,6 +242,7 @@ class MainActivity : ComponentActivity() {
                     if (ok) {
                         centerCameraOnCamp(camera)
                         followSelected = false
+                        appPrefs.setWasInSimulation(true)
                         isSimulating = true
                         inSimulation = true
                         Toast.makeText(this@MainActivity, "Dunia berjaya diimport!", Toast.LENGTH_SHORT).show()
@@ -252,9 +253,32 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Muat senarai slot simpanan (tiada panggilan internet automatik semasa mula buka)
+        var lastHandledOfflineId by remember { mutableLongStateOf(0L) }
+
+        // Muat senarai slot + sambung automatik dunia terakhir jika Android tutup proses latar belakang
         LaunchedEffect(Unit) {
             saveSlots = saveManager.listSlots()
+            if (appPrefs.wasInSimulation() && !isSimulating) {
+                val loaded = saveManager.loadLatestAutoSave(worldEngine)
+                if (loaded) {
+                    worldEngine.autoSaveIntervalYears = settings.autoSaveIntervalYears
+                    worldEngine.speedMultiplier = 1
+                    centerCameraOnCamp(camera)
+                    selectedSettlerId = null
+                    followSelected = false
+                    hudStats = worldEngine.getHudStats()
+                    isSimulating = true
+                    inSimulation = true
+                    if (settings.offlineCatchUp && worldEngine.lastSavedAtMs > 0L) {
+                        val awaySec = ((System.currentTimeMillis() - worldEngine.lastSavedAtMs) / 1000L).coerceAtLeast(0L)
+                        if (awaySec >= 30L) {
+                            pendingOfflineSignal.value = System.nanoTime() to awaySec
+                        }
+                    }
+                } else {
+                    appPrefs.setWasInSimulation(false)
+                }
+            }
         }
 
         LaunchedEffect(isSimulating, settings.keepScreenOn) {
@@ -262,29 +286,37 @@ class MainActivity : ComponentActivity() {
             inSimulation = isSimulating
         }
 
-        // Pemprosesan Simulasi Masa Tiada (Offline Catch-Up di thread latar belakang)
-        LaunchedEffect(pendingOfflineSeconds.longValue, isSimulating) {
-            val pendingSec = pendingOfflineSeconds.longValue
-            if (!isSimulating || pendingSec < 30L || !settings.offlineCatchUp) return@LaunchedEffect
-            pendingOfflineSeconds.longValue = 0L
+        // Pemprosesan Simulasi Masa Tiada (Offline Catch-Up — tidak membatalkan kunci LaunchedEffect)
+        LaunchedEffect(pendingOfflineSignal.value, isSimulating) {
+            val signal = pendingOfflineSignal.value ?: return@LaunchedEffect
+            val (reqId, pendingSec) = signal
+            if (!isSimulating || reqId == lastHandledOfflineId || pendingSec < 30L || !settings.offlineCatchUp) {
+                return@LaunchedEffect
+            }
+            lastHandledOfflineId = reqId
             isCatchingUp = true
             isCatchingUpFlag = true
             catchUpProgress = 0f
-            val report = withContext(Dispatchers.Default) {
-                worldEngine.runOfflineCatchUp(
-                    elapsedRealSec = pendingSec,
-                    maxHours = settings.maxOfflineHours,
-                    onProgress = { p -> catchUpProgress = p }
-                )
-            }
-            hudStats = worldEngine.getHudStats()
-            frameTick++
-            isCatchingUp = false
-            isCatchingUpFlag = false
-            catchUpReport = report
-            scope.launch {
-                saveManager.autoSave(worldEngine)
-                saveSlots = saveManager.listSlots()
+            try {
+                val report = withContext(Dispatchers.Default) {
+                    worldEngine.runOfflineCatchUp(
+                        elapsedRealSec = pendingSec,
+                        maxHours = settings.maxOfflineHours,
+                        onProgress = { p ->
+                            runOnUiThread { catchUpProgress = p }
+                        }
+                    )
+                }
+                hudStats = worldEngine.getHudStats()
+                frameTick++
+                catchUpReport = report
+                scope.launch {
+                    saveManager.autoSave(worldEngine)
+                    saveSlots = saveManager.listSlots()
+                }
+            } finally {
+                isCatchingUp = false
+                isCatchingUpFlag = false
             }
         }
 
@@ -345,6 +377,7 @@ class MainActivity : ComponentActivity() {
                     selectedSettlerId = null
                     followSelected = false
                     hudStats = worldEngine.getHudStats()
+                    appPrefs.setWasInSimulation(true)
                     isSimulating = true
                 },
                 onLoadSlot = { slotId ->
@@ -357,11 +390,12 @@ class MainActivity : ComponentActivity() {
                             selectedSettlerId = null
                             followSelected = false
                             hudStats = worldEngine.getHudStats()
+                            appPrefs.setWasInSimulation(true)
                             isSimulating = true
                             if (slotId.startsWith("autosave_") && settings.offlineCatchUp && worldEngine.lastSavedAtMs > 0L) {
                                 val awaySec = ((System.currentTimeMillis() - worldEngine.lastSavedAtMs) / 1000L).coerceAtLeast(0L)
-                                if (awaySec >= 60L) {
-                                    pendingOfflineSeconds.longValue = awaySec
+                                if (awaySec >= 30L) {
+                                    pendingOfflineSignal.value = System.nanoTime() to awaySec
                                 }
                             }
                         } else {
@@ -509,6 +543,7 @@ class MainActivity : ComponentActivity() {
                         scope.launch {
                             saveManager.autoSave(worldEngine)
                             saveSlots = saveManager.listSlots()
+                            appPrefs.setWasInSimulation(false)
                             followSelected = false
                             isSimulating = false
                         }
