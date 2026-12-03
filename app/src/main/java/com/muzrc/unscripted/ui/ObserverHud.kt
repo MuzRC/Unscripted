@@ -66,8 +66,14 @@ fun ObserverHud(
     onExitToSetup: () -> Unit
 ) {
     var activeTab by remember { mutableStateOf(SimTab.PETA) }
+    var inspectorExpanded by remember { mutableStateOf(false) }
+    var tickerExpanded by remember { mutableStateOf(true) }
     val screenCfg = LocalConfiguration.current
     val isLandscape = screenCfg.screenWidthDp > screenCfg.screenHeightDp || screenCfg.screenHeightDp < 500
+
+    LaunchedEffect(selectedSettler == null) {
+        if (selectedSettler == null) inspectorExpanded = false
+    }
 
     Column(
         modifier = Modifier
@@ -192,37 +198,55 @@ fun ObserverHud(
                         }
                     }
 
-                    // KOTAK BERITA LANGSUNG (Kiri Bawah — sorok sementara jika inspektor dibuka dalam mod Landscape)
-                    val hideTickerForInspector = isLandscape && selectedSettler != null && selectedSettler.isAlive
+                    // KOTAK BERITA LANGSUNG (Kiri Bawah — boleh lipat supaya skrin peta 100% lapang)
+                    val hideTickerForInspector = isLandscape && inspectorExpanded && selectedSettler != null && selectedSettler.isAlive
                     if (!hideTickerForInspector) Column(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .padding(start = 8.dp, bottom = 6.dp, end = 66.dp)
                             .widthIn(max = if (isLandscape) 330.dp else 285.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xC20D1612))
-                            .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(12.dp))
-                            .padding(8.dp),
+                            .background(Color(0xC60D1612))
+                            .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 9.dp, vertical = if (tickerExpanded) 8.dp else 6.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         val chiefTag = if (stats.chiefName.isNotBlank()) " • 👑 ${stats.chiefName}" else ""
-                        Text(
-                            text = "${stats.civStage.label}$chiefTag",
-                            color = Color(0xFFFFD166),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        engine.chronicle.liveTicker.take(if (isLandscape) 2 else 3).forEach { ev ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { tickerExpanded = !tickerExpanded },
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
-                                text = "T${ev.year} H${ev.day}: ${ev.text}",
-                                color = Color(0xFFD5E2D9),
-                                fontSize = 11.sp,
-                                maxLines = 2,
+                                text = "${stats.civStage.label}$chiefTag",
+                                color = Color(0xFFFFD166),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.clickable { onJumpTo(ev.x, ev.y) }
+                                modifier = Modifier.weight(1f)
                             )
+                            Text(
+                                text = if (tickerExpanded) "▾" else "▴",
+                                color = Color(0xFFFFE082),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(start = 6.dp)
+                            )
+                        }
+                        if (tickerExpanded) {
+                            engine.chronicle.liveTicker.take(if (isLandscape) 2 else 3).forEach { ev ->
+                                Text(
+                                    text = "T${ev.year} H${ev.day}: ${ev.text}",
+                                    color = Color(0xFFD5E2D9),
+                                    fontSize = 11.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.clickable { onJumpTo(ev.x, ev.y) }
+                                )
+                            }
                         }
                     }
 
@@ -272,22 +296,39 @@ fun ObserverHud(
                         ZoomDockButton("⌖", fontSizeSp = 15, onClick = onRecenter)
                     }
 
-                    // KAD INSPEKTOR SETTLER (Bila diklik atas peta)
+                    // KAD INSPEKTOR SETTLER (Default ringkas/minimize supaya watak jelas kelihatan)
                     if (selectedSettler != null && selectedSettler.isAlive) {
+                        val bottomClear = when {
+                            !inspectorExpanded -> 8.dp
+                            isLandscape -> 8.dp
+                            tickerExpanded -> 158.dp
+                            else -> 54.dp
+                        }
                         SettlerInspectorCard(
                             engine = engine,
                             settler = selectedSettler,
                             isFollowing = followSelected,
+                            expanded = inspectorExpanded,
+                            onToggleExpand = { inspectorExpanded = !inspectorExpanded },
                             onToggleFollow = onToggleFollow,
                             onSelectRelative = { rel ->
                                 onSelectSettler(rel)
                                 onJumpTo(rel.x, rel.y)
                             },
-                            onClose = { onSelectSettler(null) },
+                            onClose = {
+                                inspectorExpanded = false
+                                onSelectSettler(null)
+                            },
                             modifier = Modifier
                                 .align(Alignment.TopStart)
-                                .padding(start = 8.dp, top = 4.dp, bottom = if (isLandscape) 8.dp else 108.dp)
-                                .widthIn(max = if (isLandscape) 270.dp else 255.dp)
+                                .padding(start = 8.dp, top = 4.dp, bottom = bottomClear)
+                                .widthIn(
+                                    max = if (inspectorExpanded) {
+                                        if (isLandscape) 270.dp else 252.dp
+                                    } else {
+                                        if (isLandscape) 260.dp else 224.dp
+                                    }
+                                )
                         )
                     }
                 }
@@ -553,18 +594,100 @@ private fun SettlerInspectorCard(
     engine: WorldEngine,
     settler: Settler,
     isFollowing: Boolean,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
     onToggleFollow: () -> Unit,
     onSelectRelative: (Settler) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    if (!expanded) {
+        // KAPSUL MINI (Default — tidak menghalang watak di tengah skrin)
+        val statusIcon = when {
+            settler.ailment != AilmentType.NONE -> " ${settler.ailment.icon}"
+            settler.pregnancyTimer >= 0f -> " 🤰"
+            else -> ""
+        }
+        val hpColor = when {
+            settler.health < 45f -> Color(0xFFFF6B6B)
+            settler.health < 75f -> Color(0xFFFFD166)
+            else -> Color(0xFF66BB6A)
+        }
+        Column(
+            modifier = modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xDA0F1914))
+                .border(1.dp, if (settler.isChief) Color(0xFFFFD700) else Color(0x66FFD166), RoundedCornerShape(12.dp))
+                .clickable { onToggleExpand() }
+                .padding(horizontal = 9.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${if (settler.isChief) "👑 " else ""}${settler.baseName} (${settler.gender.symbol} • ${settler.ageYears.toInt()}t)$statusIcon",
+                    color = Color(0xFFFFD166),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(start = 4.dp)
+                ) {
+                    Text(
+                        text = "▾",
+                        color = Color(0xFFFFE082),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable { onToggleExpand() }.padding(horizontal = 2.dp)
+                    )
+                    Text(
+                        text = "✕",
+                        color = Color(0xFFD0DDD4),
+                        fontSize = 13.sp,
+                        modifier = Modifier.clickable { onClose() }.padding(horizontal = 2.dp)
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${settler.currentAction.icon} ${settler.currentAction.label}",
+                    color = Color(0xFFE0EAE4),
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "♥${settler.health.toInt()}%",
+                    color = hpColor,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 6.dp)
+                )
+            }
+        }
+        return
+    }
+
     val spouse = settler.spouseId?.let { id -> engine.settlers.firstOrNull { it.id == id && it.isAlive } }
     val livingChildren = engine.settlers.filter { it.id in settler.childrenIds && it.isAlive }
 
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xE00F1914))
+            .background(Color(0xE60F1914))
             .border(1.dp, if (settler.isChief) Color(0xFFFFD700) else Color(0x55FFD166), RoundedCornerShape(14.dp))
             .padding(10.dp)
             .verticalScroll(rememberScrollState()),
@@ -575,7 +698,7 @@ private fun SettlerInspectorCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f).clickable { onToggleExpand() }) {
                 Text(
                     text = (if (settler.isChief) "👑 " else "") + settler.fullNameWithTitle(),
                     color = Color(0xFFFFD166),
@@ -588,7 +711,13 @@ private fun SettlerInspectorCard(
                     fontSize = 10.sp
                 )
             }
-            Text("✕", color = Color.White, fontSize = 15.sp, modifier = Modifier.clickable { onClose() }.padding(4.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("▴", color = Color(0xFFFFE082), fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onToggleExpand() }.padding(4.dp))
+                Text("✕", color = Color.White, fontSize = 15.sp, modifier = Modifier.clickable { onClose() }.padding(4.dp))
+            }
         }
 
         if (settler.ailment != AilmentType.NONE) {

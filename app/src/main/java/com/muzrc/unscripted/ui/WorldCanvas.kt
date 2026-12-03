@@ -652,63 +652,106 @@ fun WorldCanvas(
                 }
             }
 
+            val isFemale = s.gender == Gender.PEREMPUAN
+            val hairColor = if (s.ageYears >= 55f) Color(0xFFE0E0E0) else Color(s.hairColorHex)
+
+            // Rambut panjang beralun di belakang bahu (khas Perempuan)
+            if (isFemale) {
+                drawRoundRect(
+                    color = hairColor,
+                    topLeft = Offset(p.x - zs * 0.255f, p.y - zs * 0.38f + bob),
+                    size = Size(zs * 0.51f, zs * 0.45f),
+                    cornerRadius = CornerRadius(zs * 0.20f, zs * 0.20f)
+                )
+            }
+
             // Lengan kiri & kanan (muncul hidup bila zoom >= 34f)
             val rightHandPos = if (z >= 34f && s.currentAction != ActionType.TIDUR) {
-                val armW = max(2f, zs * 0.085f)
-                val lShoulder = Offset(p.x - zs * 0.23f, p.y - zs * 0.04f + bob)
-                val lHand = Offset(p.x - zs * 0.31f + stride * 0.65f * scale, p.y + zs * 0.14f + bob)
-                val rShoulder = Offset(p.x + zs * 0.23f, p.y - zs * 0.04f + bob)
+                val armW = max(2f, zs * (if (isFemale) 0.075f else 0.09f))
+                val shoulderW = if (isFemale) 0.20f else 0.24f
+                val lShoulder = Offset(p.x - zs * shoulderW, p.y - zs * 0.04f + bob)
+                val lHand = Offset(p.x - zs * (shoulderW + 0.09f) + stride * 0.65f * scale, p.y + zs * 0.14f + bob)
+                val rShoulder = Offset(p.x + zs * shoulderW, p.y - zs * 0.04f + bob)
                 val rHand = Offset(
-                    p.x + zs * 0.32f - stride * 0.65f * scale,
+                    p.x + zs * (shoulderW + 0.09f) - stride * 0.65f * scale,
                     p.y + zs * 0.12f + bob - workSwing * scale
                 )
                 drawLine(Color(s.clothesColorHex), lShoulder, lHand, strokeWidth = armW, cap = StrokeCap.Round)
                 drawLine(Color(s.clothesColorHex), rShoulder, rHand, strokeWidth = armW, cap = StrokeCap.Round)
-                drawCircle(Color(s.skinColorHex), radius = zs * 0.065f, center = lHand)
-                drawCircle(Color(s.skinColorHex), radius = zs * 0.065f, center = rHand)
+                drawCircle(Color(s.skinColorHex), radius = zs * 0.062f, center = lHand)
+                drawCircle(Color(s.skinColorHex), radius = zs * 0.062f, center = rHand)
                 rHand
             } else {
                 Offset(p.x + zs * 0.23f, p.y + bob)
             }
 
-            // Badan (warna baju + gelang kampung satelit + tali pinggang bila zoom dekat)
-            drawCircle(Color(s.clothesColorHex), radius = zs * 0.28f, center = Offset(p.x, p.y + bob))
-            drawCircle(Color(0x28FFFFFF), radius = zs * 0.13f, center = Offset(p.x - zs * 0.08f, p.y - zs * 0.07f + bob))
-            if (z >= 55f) {
-                // Tali pinggang kulit & gancu emas kecil
-                drawLine(
-                    color = Color(0xFF3E2723),
-                    start = Offset(p.x - zs * 0.24f, p.y + zs * 0.09f + bob),
-                    end = Offset(p.x + zs * 0.24f, p.y + zs * 0.09f + bob),
-                    strokeWidth = max(2f, zs * 0.065f),
-                    cap = StrokeCap.Round
+            // Badan & Pakaian (Beza jelas: Kain/Tunik kembang Perempuan vs Tunik tegap Lelaki)
+            if (isFemale) {
+                val dress = Path().apply {
+                    moveTo(p.x - zs * 0.19f, p.y - zs * 0.12f + bob)
+                    lineTo(p.x + zs * 0.19f, p.y - zs * 0.12f + bob)
+                    lineTo(p.x + zs * 0.33f, p.y + zs * 0.24f + bob)
+                    lineTo(p.x - zs * 0.33f, p.y + zs * 0.24f + bob)
+                    close()
+                }
+                drawPath(dress, Color(s.clothesColorHex))
+                drawCircle(Color(s.clothesColorHex), radius = zs * 0.21f, center = Offset(p.x, p.y - zs * 0.04f + bob))
+                drawCircle(Color(0x28FFFFFF), radius = zs * 0.11f, center = Offset(p.x - zs * 0.06f, p.y - zs * 0.07f + bob))
+                // Selempang / bengkung pinggang lembut
+                if (z >= 26f) {
+                    drawLine(
+                        color = Color(0xCCFFE082),
+                        start = Offset(p.x - zs * 0.21f, p.y + zs * 0.05f + bob),
+                        end = Offset(p.x + zs * 0.21f, p.y + zs * 0.05f + bob),
+                        strokeWidth = max(1.6f, zs * 0.055f),
+                        cap = StrokeCap.Round
+                    )
+                }
+            } else {
+                drawRoundRect(
+                    color = Color(s.clothesColorHex),
+                    topLeft = Offset(p.x - zs * 0.26f, p.y - zs * 0.16f + bob),
+                    size = Size(zs * 0.52f, zs * 0.38f),
+                    cornerRadius = CornerRadius(zs * 0.14f, zs * 0.14f)
                 )
-                drawCircle(
-                    color = Color(0xFFFFD54F),
-                    radius = zs * 0.042f,
-                    center = Offset(p.x, p.y + zs * 0.09f + bob)
-                )
+                drawCircle(Color(0x28FFFFFF), radius = zs * 0.12f, center = Offset(p.x - zs * 0.09f, p.y - zs * 0.06f + bob))
+                if (z >= 45f) {
+                    // Tali pinggang kulit & gancu emas kecil
+                    drawLine(
+                        color = Color(0xFF3E2723),
+                        start = Offset(p.x - zs * 0.24f, p.y + zs * 0.09f + bob),
+                        end = Offset(p.x + zs * 0.24f, p.y + zs * 0.09f + bob),
+                        strokeWidth = max(2f, zs * 0.065f),
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(
+                        color = Color(0xFFFFD54F),
+                        radius = zs * 0.042f,
+                        center = Offset(p.x, p.y + zs * 0.09f + bob)
+                    )
+                }
             }
+
             if (s.villageId > 1) {
                 val vCol = if (s.villageId == 2) Color(0xFF4FC3F7) else Color(0xFF69F0AE)
-                drawCircle(vCol, radius = zs * 0.30f, center = Offset(p.x, p.y + bob), style = Stroke(width = max(1.3f, min(4f, z * 0.045f))))
+                drawCircle(vCol, radius = zs * 0.31f, center = Offset(p.x, p.y + bob), style = Stroke(width = max(1.3f, min(4f, z * 0.045f))))
             }
 
             // Kepala
-            val headCenter = Offset(p.x, p.y - zs * 0.24f + bob)
+            val headCenter = Offset(p.x, p.y - zs * 0.25f + bob)
             drawCircle(Color(s.skinColorHex), radius = zs * 0.21f, center = headCenter)
             if (z >= 55f) {
                 drawCircle(Color(0x28000000), radius = zs * 0.21f, center = headCenter, style = Stroke(width = max(1.2f, zs * 0.018f)))
             }
 
-            // Pipi kemerahan halus bila gembira / berpesta / mengandung
-            if (z >= 55f && (s.currentAction == ActionType.BERPESTA || s.morale >= 80f || s.pregnancyTimer >= 0f)) {
+            // Pipi kemerahan halus (semula jadi untuk perempuan di close-up, atau bila gembira/mengandung)
+            if ((isFemale && z >= 48f) || (z >= 55f && (s.currentAction == ActionType.BERPESTA || s.morale >= 80f || s.pregnancyTimer >= 0f))) {
                 val cheekY = headCenter.y + zs * 0.055f
                 drawCircle(Color(0x44FF8A80), radius = zs * 0.036f, center = Offset(headCenter.x - zs * 0.11f, cheekY))
                 drawCircle(Color(0x44FF8A80), radius = zs * 0.036f, center = Offset(headCenter.x + zs * 0.11f, cheekY))
             }
 
-            // Mata ekspresif apabila di-zoom dekat
+            // Mata ekspresif + bulu mata halus Perempuan / kening tegas Lelaki
             if (z >= 16f) {
                 val eyeY = headCenter.y + zs * 0.015f
                 val eyeR = max(1.1f, zs * 0.032f)
@@ -721,6 +764,16 @@ fun WorldCanvas(
                     val rightEye = Offset(headCenter.x + zs * 0.068f, eyeY)
                     drawCircle(Color(0xFF1F1712), radius = eyeR, center = leftEye)
                     drawCircle(Color(0xFF1F1712), radius = eyeR, center = rightEye)
+                    if (isFemale && z >= 42f) {
+                        // Lentik bulu mata kecil di sudut luar
+                        drawLine(Color(0xFF1F1712), Offset(leftEye.x - eyeR, eyeY), Offset(leftEye.x - eyeR * 2.1f, eyeY - eyeR * 1.1f), strokeWidth = max(1.2f, zs * 0.018f), cap = StrokeCap.Round)
+                        drawLine(Color(0xFF1F1712), Offset(rightEye.x + eyeR, eyeY), Offset(rightEye.x + eyeR * 2.1f, eyeY - eyeR * 1.1f), strokeWidth = max(1.2f, zs * 0.018f), cap = StrokeCap.Round)
+                    } else if (!isFemale && z >= 48f && s.ageYears >= engine.config.adultAge) {
+                        // Kening sedikit tegas untuk lelaki dewasa
+                        val browY = eyeY - zs * 0.052f
+                        drawLine(hairColor, Offset(leftEye.x - zs * 0.045f, browY), Offset(leftEye.x + zs * 0.04f, browY), strokeWidth = max(1.5f, zs * 0.024f), cap = StrokeCap.Round)
+                        drawLine(hairColor, Offset(rightEye.x - zs * 0.04f, browY), Offset(rightEye.x + zs * 0.045f, browY), strokeWidth = max(1.5f, zs * 0.024f), cap = StrokeCap.Round)
+                    }
                     if (z >= 68f) {
                         drawCircle(Color(0xEEFFFFFF), radius = eyeR * 0.36f, center = Offset(leftEye.x - eyeR * 0.28f, leftEye.y - eyeR * 0.28f))
                         drawCircle(Color(0xEEFFFFFF), radius = eyeR * 0.36f, center = Offset(rightEye.x - eyeR * 0.28f, rightEye.y - eyeR * 0.28f))
@@ -728,9 +781,40 @@ fun WorldCanvas(
                 }
             }
 
+            // Misai & Janggut halus untuk Lelaki Dewasa & Warga Emas
+            if (!isFemale && s.ageYears >= engine.config.adultAge + 2f && z >= 34f) {
+                val beardColor = if (s.ageYears >= 55f) Color(0xFFDCDCDC) else hairColor
+                if (s.ageYears >= 36f) {
+                    // Janggut penuh kemas di dagu
+                    drawArc(
+                        color = beardColor,
+                        startAngle = 15f,
+                        sweepAngle = 150f,
+                        useCenter = false,
+                        topLeft = Offset(headCenter.x - zs * 0.16f, headCenter.y - zs * 0.02f),
+                        size = Size(zs * 0.32f, zs * 0.24f),
+                        style = Stroke(width = max(2f, zs * 0.055f), cap = StrokeCap.Round)
+                    )
+                } else {
+                    // Misai & janggut nipis dewasa muda
+                    drawLine(
+                        color = beardColor,
+                        start = Offset(headCenter.x - zs * 0.06f, headCenter.y + zs * 0.068f),
+                        end = Offset(headCenter.x + zs * 0.06f, headCenter.y + zs * 0.068f),
+                        strokeWidth = max(1.5f, zs * 0.024f),
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(
+                        color = beardColor,
+                        radius = max(1.4f, zs * 0.032f),
+                        center = Offset(headCenter.x, headCenter.y + zs * 0.165f)
+                    )
+                }
+            }
+
             // Ekspresi mulut hidup pada zoom dekat (senyum / muram / mengantuk)
             if (z >= 50f) {
-                val mouthY = headCenter.y + zs * 0.088f
+                val mouthY = headCenter.y + zs * 0.092f
                 val mouthStroke = max(1.5f, zs * 0.022f)
                 val isDistressed = s.hunger >= 68f || s.thirst >= 68f || s.ailment != AilmentType.NONE || s.health < 50f
                 val isHappy = s.currentAction == ActionType.BERPESTA || (s.morale >= 60f && !isDistressed)
@@ -772,19 +856,40 @@ fun WorldCanvas(
                 }
             }
 
-            // Rambut (uban bila usia >= 55)
-            drawArc(
-                color = if (s.ageYears >= 55f) Color(0xFFE0E0E0) else Color(s.hairColorHex),
-                startAngle = 180f,
-                sweepAngle = 180f,
-                useCenter = true,
-                topLeft = Offset(p.x - zs * 0.21f, p.y - zs * 0.45f + bob),
-                size = Size(zs * 0.42f, zs * 0.35f)
-            )
+            // Gaya Rambut Atas (Sanggul & bunga kecil Perempuan vs Rambut pendek kemas Lelaki)
+            if (isFemale) {
+                // Sanggul di atas kepala
+                val bunCenter = Offset(p.x, p.y - zs * 0.47f + bob)
+                drawCircle(hairColor, radius = zs * 0.115f, center = bunCenter)
+                // Rambut depan berbelah lembut
+                drawArc(
+                    color = hairColor,
+                    startAngle = 180f,
+                    sweepAngle = 180f,
+                    useCenter = true,
+                    topLeft = Offset(p.x - zs * 0.22f, p.y - zs * 0.46f + bob),
+                    size = Size(zs * 0.44f, zs * 0.34f)
+                )
+                // Cucuk sanggul / bunga hiasan kecil
+                if (z >= 22f && !s.isChief) {
+                    val flowerAccent = if (s.id % 2 == 0) Color(0xFFFF8A80) else Color(0xFFFFD54F)
+                    drawCircle(flowerAccent, radius = max(1.8f, zs * 0.052f), center = Offset(bunCenter.x + zs * 0.08f, bunCenter.y + zs * 0.03f))
+                }
+            } else {
+                // Potongan rambut pendek kemas lelaki
+                drawArc(
+                    color = hairColor,
+                    startAngle = 188f,
+                    sweepAngle = 164f,
+                    useCenter = true,
+                    topLeft = Offset(p.x - zs * 0.21f, p.y - zs * 0.46f + bob),
+                    size = Size(zs * 0.42f, zs * 0.30f)
+                )
+            }
 
             // Mahkota emas 3 bucu untuk Tetua Kampung
             if (s.isChief) {
-                val cy = p.y - zs * 0.46f + bob
+                val cy = p.y - zs * (if (isFemale) 0.54f else 0.46f) + bob
                 val crown = Path().apply {
                     moveTo(p.x - zs * 0.14f, cy)
                     lineTo(p.x - zs * 0.15f, cy - zs * 0.15f)
@@ -840,7 +945,7 @@ fun WorldCanvas(
                     drawCircle(Color(0xFFF48FB1), radius = max(3f, min(8f, zs * 0.09f)), center = Offset(p.x - zs * 0.23f, p.y - zs * 0.46f))
             }
 
-            visibleCloseUpSettlers?.add(s to Offset(p.x, p.y - zs * 0.56f + bob))
+            visibleCloseUpSettlers?.add(s to Offset(p.x, p.y - zs * (if (isFemale || s.isChief) 0.66f else 0.56f) + bob))
         }
 
         // 5A. Tag Nama & Ikon Aksi Mini di Atas Kepala (Mod Close-Up z >= 65f)
