@@ -139,6 +139,8 @@ enum class ActionType(val label: String, val icon: String) {
     SERBU("Rampasan sumber!", "⚔️"),
     BERSOSIAL("Berbual di unggun", "💬"),
     MERANTAU("Meneroka kawasan", "🧭"),
+    JAGA_ANAK("Menjaga & menyuap anak", "🍼"),
+    LINDUNG("Melindungi dari pemangsa!", "🛡️"),
     LARI("Melarikan diri!", "⚠️")
 }
 

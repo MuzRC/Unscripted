@@ -485,7 +485,7 @@ class SocialGenetics(private val rng: SecureRandom) {
                 s.ailment == AilmentType.NONE &&
                 s.hunger < 55f &&
                 s.thirst < 55f &&
-                s.currentAction !in listOf(ActionType.KARAVAN, ActionType.HIJRAH, ActionType.SERBU, ActionType.LARI) &&
+                s.currentAction !in listOf(ActionType.KARAVAN, ActionType.HIJRAH, ActionType.SERBU, ActionType.LARI, ActionType.JAGA_ANAK, ActionType.LINDUNG) &&
                 s.inventory.values.any { it >= 2 }
         } ?: return
 

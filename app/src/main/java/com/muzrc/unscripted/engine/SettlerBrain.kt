@@ -29,31 +29,169 @@ class SettlerBrain(private val rng: SecureRandom) {
         settler.targetWildlifeId = null
         settler.targetSettlerId = null
 
-        // 0. Kanak-kanak kecil (< 8 tahun) sentiasa dekat ibu bapa / unggun api kampung
+        // 0. Kanak-kanak kecil (< 8 tahun): selamatkan diri, minum air, makan, rawat & sentiasa rapat dengan ibu bapa
         if (settler.ageYears < 8f) {
-            val parent = settler.parentIds.firstNotNullOfOrNull { pid -> world.settlers.firstOrNull { it.id == pid && it.isAlive } }
-            val fire = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.UNGGUN_API), 40f)
-            val anchorX = parent?.x ?: fire?.x ?: settler.x
-            val anchorY = parent?.y ?: fire?.y ?: settler.y
-            if (settler.hunger >= 60f) {
-                if (!eatFromBag(settler, world)) {
-                    val rack = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.JELAPANG, StructureType.RAK_SALAI), 34f)
-                    if (rack != null && rack.storedFood > 0) {
-                        settler.currentAction = ActionType.CARI_MAKAN
-                        settler.targetStructureId = rack.id
-                        settler.targetX = rack.x
-                        settler.targetY = rack.y
-                        settler.thoughtText = "Lapar, mengambil makanan di rak kem."
-                        settler.decisionCooldown = 2.5f
-                        return
-                    }
+            val parents = settler.parentIds.mapNotNull { pid -> world.settlers.firstOrNull { it.id == pid && it.isAlive } }
+            val mother = parents.firstOrNull { it.gender == Gender.PEREMPUAN }
+            val primaryParent = mother ?: parents.firstOrNull()
+            val fire = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.UNGGUN_API), 42f)
+            val shelter = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.RUMAH_BATU, StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN), 42f)
+            val anchorX = primaryParent?.x ?: shelter?.x ?: fire?.x ?: settler.x
+            val anchorY = primaryParent?.y ?: shelter?.y ?: fire?.y ?: settler.y
+
+            // 0A. Elak kebakaran padang
+            val childWildfire = world.wildfires.firstOrNull { hypot(it.x - settler.x, it.y - settler.y) < 7f }
+            if (childWildfire != null) {
+                val dx = settler.x - childWildfire.x
+                val dy = settler.y - childWildfire.y
+                val d = max(0.5f, hypot(dx, dy))
+                settler.currentAction = ActionType.LARI
+                settler.targetX = (settler.x + (dx / d) * 13f).coerceIn(3f, world.gridSize - 4f)
+                settler.targetY = (settler.y + (dy / d) * 13f).coerceIn(3f, world.gridSize - 4f)
+                settler.thoughtText = "Api marak! Lari ke tempat selamat!"
+                settler.decisionCooldown = 1.8f
+                return
+            }
+
+            // 0B. Lari dari pemangsa malam menuju ke arah ibu bapa / unggun api / rumah
+            val childPredator = world.findNearestPredator(settler.x, settler.y, 12f)
+            if (childPredator != null) {
+                val safeSpot = fire ?: shelter
+                settler.currentAction = ActionType.LARI
+                if (safeSpot != null && hypot(safeSpot.x - childPredator.x, safeSpot.y - childPredator.y) > 5f) {
+                    settler.targetX = safeSpot.x
+                    settler.targetY = safeSpot.y
+                } else {
+                    val dx = settler.x - childPredator.x
+                    val dy = settler.y - childPredator.y
+                    val d = max(0.5f, hypot(dx, dy))
+                    settler.targetX = (settler.x + (dx / d) * 15f).coerceIn(3f, world.gridSize - 4f)
+                    settler.targetY = (settler.y + (dy / d) * 15f).coerceIn(3f, world.gridSize - 4f)
+                }
+                settler.thoughtText = "Takut! Ada ${childPredator.kind.label}, lari cari perlindungan!"
+                settler.decisionCooldown = 1.6f
+                return
+            }
+
+            // 0C. Dahaga kanak-kanak (>= 50%) — minum di perigi / sungai atau minta air ibu bapa
+            if (settler.thirst >= 50f) {
+                if (primaryParent != null && hypot(primaryParent.x - settler.x, primaryParent.y - settler.y) <= 10f && primaryParent.thirst < 75f && settler.ageYears < 3f) {
+                    settler.currentAction = ActionType.BERSOSIAL
+                    settler.targetX = primaryParent.x
+                    settler.targetY = primaryParent.y
+                    settler.thoughtText = "Haus, merapat ke ${primaryParent.displayName}."
+                    settler.decisionCooldown = 1.8f
+                    return
+                }
+                val well = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.PERIGI), 40f)
+                if (well != null) {
+                    settler.currentAction = ActionType.CARI_AIR
+                    settler.targetStructureId = well.id
+                    settler.targetX = well.x
+                    settler.targetY = well.y
+                    settler.thoughtText = "Haus (${settler.thirst.toInt()}%), pergi minum di perigi."
+                    settler.decisionCooldown = 2.0f
+                    return
+                }
+                val waterPt = world.findNearestWaterTile(settler.x, settler.y)
+                settler.currentAction = ActionType.CARI_AIR
+                settler.targetX = waterPt.first
+                settler.targetY = waterPt.second
+                settler.thoughtText = "Haus (${settler.thirst.toInt()}%), minum air di tebing sungai."
+                settler.decisionCooldown = 2.0f
+                return
+            }
+
+            // 0D. Kesejukan ekstrem — dekatkan diri pada unggun api / rumah / ibu bapa
+            if (settler.bodyTemp < 32f) {
+                val warmFire = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.UNGGUN_API), 42f)?.takeIf { it.fuel > 5f }
+                val warmSpot = warmFire ?: shelter
+                if (warmSpot != null) {
+                    settler.currentAction = ActionType.PANAS_BADAN
+                    settler.targetStructureId = warmSpot.id
+                    settler.targetX = warmSpot.x + (rng.nextFloat() - 0.5f) * 1.8f
+                    settler.targetY = warmSpot.y + (rng.nextFloat() - 0.5f) * 1.8f
+                    settler.thoughtText = "Sejuk, menghangatkan badan di ${warmSpot.type.label}."
+                    settler.decisionCooldown = 2.2f
+                    return
                 }
             }
-            settler.currentAction = if (world.isNight()) ActionType.TIDUR else ActionType.BERSOSIAL
-            settler.targetX = (anchorX + (rng.nextFloat() - 0.5f) * 3.5f).coerceIn(3f, world.gridSize - 4f)
-            settler.targetY = (anchorY + (rng.nextFloat() - 0.5f) * 3.5f).coerceIn(3f, world.gridSize - 4f)
-            settler.thoughtText = if (parent != null) "Bermain & belajar dekat ${parent.displayName}." else "Duduk selamat di kawasan kem."
-            settler.decisionCooldown = 3.0f
+
+            // 0E. Sakit / cedera — pergi Rumah Tabib atau rapat ke ibu bapa
+            if (settler.ailment != AilmentType.NONE || settler.health < 68f) {
+                val clinic = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.RUMAH_UBAT), 48f)
+                if (clinic != null) {
+                    settler.currentAction = ActionType.RAWAT_DIRI
+                    settler.targetStructureId = clinic.id
+                    settler.targetX = clinic.x
+                    settler.targetY = clinic.y
+                    settler.thoughtText = "Sakit, mendapatkan rawatan di Rumah Tabib."
+                    settler.decisionCooldown = 2.5f
+                    return
+                }
+                if (primaryParent != null) {
+                    settler.currentAction = ActionType.BERSOSIAL
+                    settler.targetX = primaryParent.x
+                    settler.targetY = primaryParent.y
+                    settler.thoughtText = "Kurang sihat, merapat minta dijaga ${primaryParent.displayName}."
+                    settler.decisionCooldown = 2.0f
+                    return
+                }
+            }
+
+            // 0F. Lapar kanak-kanak (>= 54%)
+            if (settler.hunger >= 54f) {
+                if (eatFromBag(settler, world)) {
+                    settler.decisionCooldown = 2.0f
+                    return
+                }
+                val rack = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.JELAPANG, StructureType.RAK_SALAI), 38f)
+                if (rack != null && rack.storedFood > 0) {
+                    settler.currentAction = ActionType.CARI_MAKAN
+                    settler.targetStructureId = rack.id
+                    settler.targetX = rack.x
+                    settler.targetY = rack.y
+                    settler.thoughtText = "Lapar, mengambil makanan di ${rack.type.label}."
+                    settler.decisionCooldown = 2.2f
+                    return
+                }
+                val foodParent = parents.firstOrNull { it.totalFoodInBag() > 0 || (it.gender == Gender.PEREMPUAN && settler.ageYears < 3f) }
+                if (foodParent != null) {
+                    settler.currentAction = ActionType.BERSOSIAL
+                    settler.targetX = foodParent.x
+                    settler.targetY = foodParent.y
+                    settler.thoughtText = "Lapar, mendekati ${foodParent.displayName} minta makan."
+                    settler.decisionCooldown = 2.0f
+                    return
+                }
+                val berry = world.findNearestResource(settler.x, settler.y, listOf(ResourceType.SEMAK_BUAH), 48f)
+                if (berry != null) {
+                    settler.currentAction = ActionType.CARI_MAKAN
+                    settler.targetNodeId = berry.id
+                    settler.targetX = berry.x
+                    settler.targetY = berry.y
+                    settler.thoughtText = "Lapar, memetik buah liar berhampiran kem."
+                    settler.decisionCooldown = 2.2f
+                    return
+                }
+            }
+
+            // 0G. Tidur waktu malam atau letih
+            if (settler.energy <= 20f || world.isNight()) {
+                val restSpot = shelter ?: fire
+                settler.currentAction = ActionType.TIDUR
+                settler.targetX = ((restSpot?.x ?: anchorX) + (rng.nextFloat() - 0.5f) * 2.2f).coerceIn(3f, world.gridSize - 4f)
+                settler.targetY = ((restSpot?.y ?: anchorY) + (rng.nextFloat() - 0.5f) * 2.2f).coerceIn(3f, world.gridSize - 4f)
+                settler.thoughtText = if (shelter != null) "Tidur nyenyak di dalam ${shelter.type.label}." else "Tidur selamat di sisi keluarga."
+                settler.decisionCooldown = 2.8f
+                return
+            }
+
+            settler.currentAction = ActionType.BERSOSIAL
+            settler.targetX = (anchorX + (rng.nextFloat() - 0.5f) * 3.2f).coerceIn(3f, world.gridSize - 4f)
+            settler.targetY = (anchorY + (rng.nextFloat() - 0.5f) * 3.2f).coerceIn(3f, world.gridSize - 4f)
+            settler.thoughtText = if (primaryParent != null) "Bermain & belajar dekat ${primaryParent.displayName}." else "Duduk selamat di kawasan kem."
+            settler.decisionCooldown = 2.8f
             return
         }
 
@@ -71,9 +209,40 @@ class SettlerBrain(private val rng: SecureRandom) {
             return
         }
 
-        // 1B. Keselamatan kritikal: elak pemangsa terlalu dekat
-        val nearPredator = world.findNearestPredator(settler.x, settler.y, 10f)
-        if (nearPredator != null && !settler.traits.contains(Trait.BERANI)) {
+        // 1B. Pertahanan Pemangsa: Ibu bapa & penduduk bersenjata/berani halau Harimau Dahan!
+        val ownYoungKids = world.settlers.filter { it.isAlive && it.id in settler.childrenIds && it.ageYears < 12f }
+        val predatorNearKid = ownYoungKids.firstNotNullOfOrNull { kid ->
+            if (hypot(kid.x - settler.x, kid.y - settler.y) <= 32f) {
+                world.findNearestPredator(kid.x, kid.y, 15f)
+            } else null
+        }
+        val nearPredator = predatorNearKid ?: world.findNearestPredator(settler.x, settler.y, 12f)
+        if (nearPredator != null) {
+            val isArmed = settler.countItem(ItemType.LEMBING) > 0 ||
+                settler.countItem(ItemType.KAPAK_BATU) > 0 ||
+                settler.countItem(ItemType.OBOR_API) > 0 ||
+                settler.countItem(ItemType.PISAU_BATU) > 0 ||
+                settler.countItem(ItemType.TUKUL_BATU) > 0
+            val canDefend = settler.ageYears >= world.config.adultAge &&
+                settler.health >= 35f &&
+                settler.pregnancyTimer < 0f &&
+                (predatorNearKid != null || isArmed || settler.isChief || settler.traits.contains(Trait.BERANI)) &&
+                (!settler.traits.contains(Trait.PENAKUT) || predatorNearKid != null)
+
+            if (canDefend) {
+                settler.currentAction = ActionType.LINDUNG
+                settler.targetWildlifeId = nearPredator.id
+                settler.targetX = nearPredator.x
+                settler.targetY = nearPredator.y
+                settler.thoughtText = if (predatorNearKid != null) {
+                    "Melindungi anak! Menghalau ${nearPredator.kind.label}!"
+                } else {
+                    "Menghalau ${nearPredator.kind.label} demi keselamatan kampung!"
+                }
+                settler.decisionCooldown = 1.5f
+                return
+            }
+
             val dx = settler.x - nearPredator.x
             val dy = settler.y - nearPredator.y
             val dist = max(0.5f, hypot(dx, dy))
@@ -81,7 +250,7 @@ class SettlerBrain(private val rng: SecureRandom) {
             settler.targetX = (settler.x + (dx / dist) * 14f).coerceIn(3f, world.gridSize - 4f)
             settler.targetY = (settler.y + (dy / dist) * 14f).coerceIn(3f, world.gridSize - 4f)
             settler.thoughtText = "Bahaya! Ada ${nearPredator.kind.label} menghampiri!"
-            settler.decisionCooldown = 2.0f
+            settler.decisionCooldown = 1.8f
             return
         }
 
@@ -190,22 +359,116 @@ class SettlerBrain(private val rng: SecureRandom) {
             }
         }
 
-        // 5B. Naluri Menolong (Caregiver): Settler Penyayang/Pemurah/Pasangan rawat rakan cedera
-        if (settler.countItem(ItemType.HERBA) > 0 && (settler.traits.contains(Trait.PENYAYANG) || settler.traits.contains(Trait.PEMURAH) || settler.spouseId != null)) {
-            val patient = world.settlers.firstOrNull { other ->
-                other.id != settler.id &&
-                    other.isAlive &&
-                    other.villageId == settler.villageId &&
-                    (other.ailment != AilmentType.NONE || other.health < 55f) &&
-                    hypot(other.x - settler.x, other.y - settler.y) <= 28f
+        // 5A-IbuBapa. Naluri Ibu Bapa: Rawat, suap makan & beri air kepada anak kecil (< 8 tahun)
+        if (settler.childrenIds.isNotEmpty() && settler.health > 40f && settler.thirst < 80f && settler.hunger < 80f) {
+            val needyChild = world.settlers
+                .filter { it.isAlive && it.id in settler.childrenIds && it.ageYears < 8f && hypot(it.x - settler.x, it.y - settler.y) <= 42f }
+                .maxByOrNull { c ->
+                    var urgency = 0f
+                    if (c.ailment != AilmentType.NONE || c.health < 70f) urgency += 95f
+                    if (c.thirst >= 48f) urgency += c.thirst
+                    if (c.hunger >= 48f) urgency += c.hunger
+                    if (c.bodyTemp < 32f) urgency += 45f
+                    urgency
+                }
+            if (needyChild != null) {
+                val childSick = needyChild.ailment != AilmentType.NONE || needyChild.health < 70f
+                val childThirsty = needyChild.thirst >= 48f
+                val childHungry = needyChild.hunger >= 48f
+                val childCold = needyChild.bodyTemp < 32f
+
+                // 1) Anak sakit/cedera -> rawat terus dengan herba atau cari herba khas untuk anak
+                if (childSick) {
+                    if (settler.countItem(ItemType.HERBA) > 0) {
+                        settler.currentAction = ActionType.RAWAT_RAKAN
+                        settler.targetSettlerId = needyChild.id
+                        settler.targetX = needyChild.x
+                        settler.targetY = needyChild.y
+                        settler.thoughtText = "Segera merawat anak (${needyChild.baseName}) dengan Herba Hutan!"
+                        settler.decisionCooldown = 2.0f
+                        return
+                    }
+                    val herbNode = world.findNearestResource(settler.x, settler.y, listOf(ResourceType.HERBA), 55f)
+                    if (herbNode != null) {
+                        settler.currentAction = ActionType.KUTIP_SUMBER
+                        settler.targetNodeId = herbNode.id
+                        settler.targetX = herbNode.x
+                        settler.targetY = herbNode.y
+                        settler.thoughtText = "Mencari Herba Hutan untuk merawat anak (${needyChild.baseName})!"
+                        settler.decisionCooldown = 2.2f
+                        return
+                    }
+                }
+
+                // 2) Anak dahaga / lapar / kesejukan -> suap & jaga anak, atau cari makanan dulu jika beg kosong
+                if (childThirsty || childHungry || childCold) {
+                    val canFeedNow = !childHungry ||
+                        settler.totalFoodInBag() > 0 ||
+                        (settler.gender == Gender.PEREMPUAN && needyChild.ageYears < 3f)
+                    if (canFeedNow) {
+                        settler.currentAction = ActionType.JAGA_ANAK
+                        settler.targetSettlerId = needyChild.id
+                        settler.targetX = needyChild.x
+                        settler.targetY = needyChild.y
+                        settler.thoughtText = when {
+                            childThirsty -> "Memberi air minuman kepada anak (${needyChild.baseName})."
+                            childHungry -> "Menyuap makanan kepada anak (${needyChild.baseName})."
+                            else -> "Memeluk & menghangatkan anak (${needyChild.baseName})."
+                        }
+                        settler.decisionCooldown = 2.0f
+                        return
+                    } else {
+                        // Beg kosong: ibu bapa cepat ambil makanan dari stor atau petik buah untuk anak
+                        val rack = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.JELAPANG, StructureType.RAK_SALAI), 40f)
+                        if (rack != null && rack.storedFood > 0) {
+                            settler.currentAction = ActionType.CARI_MAKAN
+                            settler.targetStructureId = rack.id
+                            settler.targetX = rack.x
+                            settler.targetY = rack.y
+                            settler.thoughtText = "Mengambil bekalan di ${rack.type.label} untuk anak (${needyChild.baseName})."
+                            settler.decisionCooldown = 2.0f
+                            return
+                        }
+                        val berry = world.findNearestResource(settler.x, settler.y, listOf(ResourceType.SEMAK_BUAH), 55f)
+                        if (berry != null) {
+                            settler.currentAction = ActionType.CARI_MAKAN
+                            settler.targetNodeId = berry.id
+                            settler.targetX = berry.x
+                            settler.targetY = berry.y
+                            settler.thoughtText = "Memetik buah segar untuk anak (${needyChild.baseName})."
+                            settler.decisionCooldown = 2.0f
+                            return
+                        }
+                    }
+                }
             }
+        }
+
+        // 5B. Naluri Menolong (Caregiver): Utamakan anak sendiri, pasangan, kanak-kanak kampung, lalu rakan lain
+        if (settler.countItem(ItemType.HERBA) > 0 && (settler.childrenIds.isNotEmpty() || settler.traits.contains(Trait.PENYAYANG) || settler.traits.contains(Trait.PEMURAH) || settler.spouseId != null)) {
+            val patient = world.settlers
+                .filter { other ->
+                    other.id != settler.id &&
+                        other.isAlive &&
+                        other.villageId == settler.villageId &&
+                        (other.ailment != AilmentType.NONE || other.health < 60f) &&
+                        hypot(other.x - settler.x, other.y - settler.y) <= 32f
+                }
+                .minByOrNull { other ->
+                    when {
+                        other.id in settler.childrenIds -> 0f
+                        other.id == settler.spouseId -> 1f
+                        other.ageYears < 10f -> 2f
+                        else -> 3f
+                    } * 100f + hypot(other.x - settler.x, other.y - settler.y)
+                }
             if (patient != null) {
                 settler.currentAction = ActionType.RAWAT_RAKAN
                 settler.targetSettlerId = patient.id
                 settler.targetX = patient.x
                 settler.targetY = patient.y
                 settler.thoughtText = "Membawa Herba Hutan untuk merawat ${patient.displayName}!"
-                settler.decisionCooldown = 2.5f
+                settler.decisionCooldown = 2.2f
                 return
             }
         }
@@ -495,10 +758,11 @@ class SettlerBrain(private val rng: SecureRandom) {
             list.add(ResourceType.TANAH_LIAT)
         }
         val herbTarget = if (isAdvancedEra && settler.iq >= 62) 3 else 2
-        if (settler.countItem(ItemType.HERBA) < herbTarget && (isAdvancedEra || settler.traits.contains(Trait.PENYAYANG) || settler.traits.contains(Trait.PEMURAH))) {
+        val hasYoungKids = settler.childrenIds.isNotEmpty()
+        if (settler.countItem(ItemType.HERBA) < herbTarget && (hasYoungKids || isAdvancedEra || settler.traits.contains(Trait.PENYAYANG) || settler.traits.contains(Trait.PEMURAH))) {
             list.add(ResourceType.HERBA)
         }
-        if (settler.totalFoodInBag() < 2) list.add(ResourceType.SEMAK_BUAH)
+        if (settler.totalFoodInBag() < (if (hasYoungKids) 3 else 2)) list.add(ResourceType.SEMAK_BUAH)
         if (list.isEmpty()) {
             list.addAll(listOf(ResourceType.POKOK_BALAK, ResourceType.BATU_BULAT, ResourceType.TANAH_LIAT, ResourceType.SEMAK_BUAH, ResourceType.ROTAN))
         }

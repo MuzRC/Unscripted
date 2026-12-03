@@ -1016,12 +1016,33 @@ class WorldEngine(
             s.ageYears += yearDelta
             if (s.decisionCooldown > 0f) s.decisionCooldown = (s.decisionCooldown - dt).coerceAtLeast(0f)
 
-            // 1. Kemaskini 7 meter badan (talaan imbangan akhir v1.0)
-            val childScale = if (s.ageYears < 10f) 0.72f else 1.0f
+            // 1. Kemaskini 7 meter badan (talaan imbangan + metabolisme bayi lebih realistik)
+            val childScale = when {
+                s.ageYears < 4f -> 0.48f
+                s.ageYears < 10f -> 0.68f
+                else -> 1.0f
+            }
             val thirstRate = (if (currentWeather == WeatherType.KEMARAU_TERIK) 0.90f else 0.54f) * childScale
             val hungerRate = (if (s.currentAction == ActionType.TIDUR) 0.20f else 0.40f) * childScale
             s.thirst = (s.thirst + thirstRate * dt).coerceIn(0f, 100f)
             s.hunger = (s.hunger + hungerRate * dt).coerceIn(0f, 100f)
+
+            // Penjagaan pasif ibu bapa (susuan bayi < 3 thn & kehangatan pelukan bila dekat ibu bapa)
+            val nearbyParent = if (s.ageYears < 8f && s.parentIds.isNotEmpty()) {
+                s.parentIds.firstNotNullOfOrNull { pid ->
+                    settlers.firstOrNull { it.id == pid && it.isAlive && hypot(it.x - s.x, it.y - s.y) <= 6.5f }
+                }
+            } else null
+            if (nearbyParent != null && s.ageYears < 3f && nearbyParent.hunger < 84f && nearbyParent.thirst < 84f) {
+                if (s.thirst > 22f) {
+                    s.thirst = (s.thirst - 9.5f * dt).coerceAtLeast(10f)
+                    nearbyParent.thirst = (nearbyParent.thirst + 0.14f * dt).coerceAtMost(96f)
+                }
+                if (s.hunger > 22f) {
+                    s.hunger = (s.hunger - 8.5f * dt).coerceAtLeast(10f)
+                    nearbyParent.hunger = (nearbyParent.hunger + 0.12f * dt).coerceAtMost(96f)
+                }
+            }
 
             val nearStoneHouse = findNearestStructure(s.x, s.y, listOf(StructureType.RUMAH_BATU), 5.5f) != null
             if (s.currentAction == ActionType.TIDUR) {
@@ -1042,6 +1063,7 @@ class WorldEngine(
             val targetTemp = when {
                 nearFire -> 56f
                 nearStoneHouse -> 52f
+                nearbyParent != null && nearbyParent.bodyTemp >= 34f -> 48f
                 currentWeather == WeatherType.MALAM_DINGIN && !hasCoat -> 18f
                 currentWeather == WeatherType.HUJAN && !hasCoat -> 26f
                 currentWeather == WeatherType.KEMARAU_TERIK -> 74f
@@ -1126,7 +1148,23 @@ class WorldEngine(
                 continue
             }
 
-            // 2. Pergerakan & ukir denai tanah
+            // 2. Pergerakan & kejar sasaran dinamik (jaga anak, rawat rakan, halau pemangsa)
+            if (s.currentAction == ActionType.JAGA_ANAK || s.currentAction == ActionType.RAWAT_RAKAN) {
+                s.targetSettlerId?.let { tid ->
+                    settlers.firstOrNull { it.id == tid && it.isAlive }?.let { tgt ->
+                        s.targetX = tgt.x
+                        s.targetY = tgt.y
+                    }
+                }
+            } else if (s.currentAction == ActionType.LINDUNG) {
+                s.targetWildlifeId?.let { wid ->
+                    wildlife.firstOrNull { it.id == wid }?.let { pred ->
+                        s.targetX = pred.x
+                        s.targetY = pred.y
+                    }
+                }
+            }
+
             val dx = s.targetX - s.x
             val dy = s.targetY - s.y
             val dist = hypot(dx, dy)
@@ -1138,13 +1176,20 @@ class WorldEngine(
                 onBridge -> 4.6f
                 onWater -> 1.6f
                 s.currentAction == ActionType.LARI -> 6.8f
+                s.currentAction == ActionType.LINDUNG -> 5.9f
+                s.currentAction == ActionType.JAGA_ANAK -> 4.8f
                 s.ailment != AilmentType.NONE -> 2.4f
                 s.pregnancyTimer >= 0f -> 2.9f
                 currentWeather == WeatherType.HUJAN -> 2.8f
                 else -> 4.0f
             }
 
-            if (dist > 0.6f && s.currentAction != ActionType.TIDUR) {
+            val arrivalThreshold = when (s.currentAction) {
+                ActionType.LINDUNG -> 2.5f
+                ActionType.JAGA_ANAK, ActionType.RAWAT_RAKAN -> 2.4f
+                else -> 0.6f
+            }
+            if (dist > arrivalThreshold && s.currentAction != ActionType.TIDUR) {
                 val stepDist = min(dist, moveSpeed * dt)
                 s.x = (s.x + (dx / dist) * stepDist).coerceIn(2f, gridSize - 3f)
                 s.y = (s.y + (dy / dist) * stepDist).coerceIn(2f, gridSize - 3f)
@@ -1245,13 +1290,142 @@ class WorldEngine(
                     s.decisionCooldown = 0f
                 }
             }
+            ActionType.JAGA_ANAK -> {
+                val child = s.targetSettlerId?.let { id -> settlers.firstOrNull { it.id == id && it.isAlive } }
+                if (child != null && hypot(child.x - s.x, child.y - s.y) <= 3.2f) {
+                    var cared = false
+                    if (child.thirst >= 32f) {
+                        child.thirst = (child.thirst - 68f).coerceAtLeast(0f)
+                        spawnFloatingIcon("💧", child.x, child.y)
+                        cared = true
+                    }
+                    if (child.hunger >= 32f) {
+                        val fed = when {
+                            s.removeItem(ItemType.DAGING_SALAI, 1) -> {
+                                child.hunger = (child.hunger - 68f).coerceAtLeast(0f); true
+                            }
+                            s.removeItem(ItemType.BUAH, 1) -> {
+                                child.hunger = (child.hunger - 52f).coerceAtLeast(0f)
+                                child.thirst = (child.thirst - 14f).coerceAtLeast(0f); true
+                            }
+                            s.removeItem(ItemType.DAGING_MENTAH, 1) -> {
+                                child.hunger = (child.hunger - 48f).coerceAtLeast(0f); true
+                            }
+                            s.gender == Gender.PEREMPUAN && child.ageYears < 3f -> {
+                                child.hunger = (child.hunger - 55f).coerceAtLeast(0f)
+                                s.hunger = (s.hunger + 7f).coerceAtMost(95f); true
+                            }
+                            else -> false
+                        }
+                        if (fed) {
+                            spawnFloatingIcon("🍼", child.x, child.y)
+                            cared = true
+                        }
+                    }
+                    if ((child.ailment != AilmentType.NONE || child.health < 75f) && s.removeItem(ItemType.HERBA, 1)) {
+                        child.health = (child.health + 42f).coerceAtMost(100f)
+                        child.ailment = AilmentType.NONE
+                        child.ailmentSeverity = 0f
+                        s.healsGiven++
+                        spawnFloatingIcon("🩺", child.x, child.y)
+                        cared = true
+                    }
+                    if (child.bodyTemp < 36f) {
+                        child.bodyTemp = 48f
+                        cared = true
+                    }
+                    if (cared) {
+                        child.morale = (child.morale + 10f).coerceAtMost(100f)
+                        child.adjustAffinity(s.id, 8f)
+                        child.thoughtText = "Dijaga & diberi makan minum oleh ${s.displayName}."
+                        s.thoughtText = "Selesai menjaga & menyuap anak (${child.baseName})."
+                    }
+                    s.currentAction = ActionType.IDLE
+                    s.decisionCooldown = 1.2f
+                } else if (child != null) {
+                    s.targetX = child.x
+                    s.targetY = child.y
+                } else {
+                    s.currentAction = ActionType.IDLE
+                    s.decisionCooldown = 0f
+                }
+            }
+            ActionType.LINDUNG -> {
+                val pred = s.targetWildlifeId?.let { id -> wildlife.firstOrNull { it.id == id } }
+                if (pred != null) {
+                    val dPred = hypot(pred.x - s.x, pred.y - s.y)
+                    if (dPred <= 3.0f) {
+                        val weaponDmg = when {
+                            s.countItem(ItemType.LEMBING) > 0 -> 58f
+                            s.countItem(ItemType.KAPAK_BATU) > 0 -> 48f
+                            s.countItem(ItemType.OBOR_API) > 0 -> 46f
+                            s.countItem(ItemType.PISAU_BATU) > 0 || s.countItem(ItemType.TUKUL_BATU) > 0 -> 36f
+                            else -> 24f
+                        }
+                        val braveBonus = if (s.traits.contains(Trait.BERANI)) 12f else 0f
+                        pred.health -= (weaponDmg + braveBonus)
+
+                        // Halau pemangsa jauh dari anak & kampung
+                        val pdx = pred.x - s.x
+                        val pdy = pred.y - s.y
+                        val pd = max(0.5f, hypot(pdx, pdy))
+                        pred.targetX = (pred.x + (pdx / pd) * 24f).coerceIn(4f, gridSize - 5f)
+                        pred.targetY = (pred.y + (pdy / pd) * 24f).coerceIn(4f, gridSize - 5f)
+                        pred.aiTimer = 5.0f
+
+                        // Risiko kecil tercalar masa menghalau pemangsa
+                        val counterChance = if (s.countItem(ItemType.LEMBING) > 0 || s.countItem(ItemType.OBOR_API) > 0) 22 else 45
+                        if (cryptoRng.nextInt(100) < counterChance) {
+                            s.health = (s.health - 9f).coerceAtLeast(10f)
+                        }
+
+                        spawnFloatingIcon("🛡️", pred.x, pred.y)
+                        soundEngine?.playGatherTap()
+
+                        if (pred.health <= 0f) {
+                            wildlife.remove(pred)
+                            s.addItem(ItemType.DAGING_MENTAH, 2)
+                            s.addItem(ItemType.KULIT, 2)
+                            s.huntsCompleted++
+                            broadcastRespect(s.id, s.villageId, 12f)
+                            if (s.title.isBlank()) s.title = "Pelindung Kampung"
+                            s.addDiary("T$currentYear: Menumpaskan ${pred.kind.label} demi melindungi keluarga & kampung.")
+                            chronicle.recordHistoric(
+                                currentYear, currentDay,
+                                "Keberanian! ${s.displayName} menumpaskan ${pred.kind.label} yang mengancam penduduk!",
+                                s.x, s.y, 7
+                            )
+                            soundEngine?.playDiscoveryChime()
+                        } else {
+                            broadcastRespect(s.id, s.villageId, 5f)
+                            chronicle.recordLive(
+                                currentYear, currentDay,
+                                "${s.displayName} menghalau ${pred.kind.label} daripada menghampiri penduduk!",
+                                s.x, s.y, 6
+                            )
+                        }
+                        s.currentAction = ActionType.IDLE
+                        s.decisionCooldown = 1.2f
+                    } else {
+                        s.targetX = pred.x
+                        s.targetY = pred.y
+                    }
+                } else {
+                    s.currentAction = ActionType.IDLE
+                    s.decisionCooldown = 0f
+                }
+            }
             ActionType.RAWAT_RAKAN -> {
                 val patient = s.targetSettlerId?.let { id -> settlers.firstOrNull { it.id == id && it.isAlive } }
-                if (patient != null && hypot(patient.x - s.x, patient.y - s.y) <= 2.8f) {
+                if (patient != null && hypot(patient.x - s.x, patient.y - s.y) <= 3.0f) {
                     if (s.removeItem(ItemType.HERBA, 1)) {
-                        patient.health = (patient.health + 35f).coerceAtMost(100f)
+                        patient.health = (patient.health + 40f).coerceAtMost(100f)
                         patient.ailment = AilmentType.NONE
                         patient.ailmentSeverity = 0f
+                        // Jika yang dirawat ialah anak kecil yang juga dahaga, segarkan sekali
+                        if (patient.ageYears < 8f && patient.thirst > 45f) {
+                            patient.thirst = (patient.thirst - 45f).coerceAtLeast(0f)
+                        }
                         patient.adjustRespect(s.id, 14f)
                         patient.adjustAffinity(s.id, 15f)
                         s.healsGiven++
@@ -1289,6 +1463,13 @@ class WorldEngine(
             }
             ActionType.CARI_AIR -> {
                 s.thirst = (s.thirst - 35f * dt).coerceAtLeast(0f)
+                if (s.childrenIds.isNotEmpty()) {
+                    for (kid in settlers) {
+                        if (kid.isAlive && kid.id in s.childrenIds && kid.ageYears < 8f && hypot(kid.x - s.x, kid.y - s.y) <= 8.5f) {
+                            kid.thirst = (kid.thirst - 35f * dt).coerceAtLeast(0f)
+                        }
+                    }
+                }
                 if (s.thirst <= 10f) {
                     s.decisionCooldown = 0f
                     s.currentAction = ActionType.IDLE
@@ -1298,7 +1479,11 @@ class WorldEngine(
                 val rack = s.targetStructureId?.let { id -> structures.firstOrNull { it.id == id } }
                 if (rack != null && rack.storedFood > 0) {
                     rack.storedFood--
-                    s.hunger = (s.hunger - 50f).coerceAtLeast(0f)
+                    if (s.hunger < 45f && s.childrenIds.isNotEmpty()) {
+                        s.addItem(ItemType.DAGING_SALAI, 1)
+                    } else {
+                        s.hunger = (s.hunger - 50f).coerceAtLeast(0f)
+                    }
                     s.decisionCooldown = 0f
                     s.currentAction = ActionType.IDLE
                     return
@@ -1456,7 +1641,16 @@ class WorldEngine(
             w.aiTimer -= dt
             if (w.aiTimer <= 0f) {
                 w.aiTimer = 2f + cryptoRng.nextFloat() * 4f
-                if (w.kind.isPredator && isNight()) {
+                if (w.kind.isPredator && w.health < 55f) {
+                    val threat = settlers.minByOrNull { hypot(it.x - w.x, it.y - w.y) }
+                    if (threat != null) {
+                        val dxF = w.x - threat.x
+                        val dyF = w.y - threat.y
+                        val dF = max(0.5f, hypot(dxF, dyF))
+                        w.targetX = (w.x + (dxF / dF) * 20f).coerceIn(4f, gridSize - 5f)
+                        w.targetY = (w.y + (dyF / dF) * 20f).coerceIn(4f, gridSize - 5f)
+                    }
+                } else if (w.kind.isPredator && isNight()) {
                     // Pemangsa takut unggun api, pagar kayu pancang & Menara Kawalan
                     val loneSettler = settlers.firstOrNull { s ->
                         hypot(s.x - w.x, s.y - w.y) < 20f &&
@@ -1507,6 +1701,15 @@ class WorldEngine(
                         victim.ailmentSeverity = 65f
                     }
                     victim.causeOfDeath = "serangan ${w.kind.label}"
+                    // Kejutkan segera ibu bapa atau pengawal berdekatan untuk datang melindungi!
+                    for (ally in settlers) {
+                        if (ally.isAlive && ally.id != victim.id && ally.ageYears >= config.adultAge &&
+                            (victim.id in ally.childrenIds || ally.villageId == victim.villageId) &&
+                            hypot(ally.x - victim.x, ally.y - victim.y) <= 18f
+                        ) {
+                            ally.decisionCooldown = 0f
+                        }
+                    }
                 }
             }
         }

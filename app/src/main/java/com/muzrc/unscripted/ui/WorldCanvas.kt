@@ -798,7 +798,7 @@ fun WorldCanvas(
             val isMoving = s.currentAction != ActionType.IDLE && s.currentAction != ActionType.TIDUR
             val isWorking = s.currentAction in listOf(
                 ActionType.TEBANG_KAYU, ActionType.KUTIP_SUMBER, ActionType.MEMBURU,
-                ActionType.TANAM_TUAI, ActionType.SERBU, ActionType.CIPTA_ALAT, ActionType.BINA
+                ActionType.TANAM_TUAI, ActionType.SERBU, ActionType.LINDUNG, ActionType.CIPTA_ALAT, ActionType.BINA
             )
             val bob = if (s.currentAction == ActionType.TIDUR) 0f else sin(s.animPhase.toDouble()).toFloat() * (z * 0.065f)
             val stride = if (isMoving) sin(s.animPhase.toDouble()).toFloat() * (z * 0.13f) else 0f
