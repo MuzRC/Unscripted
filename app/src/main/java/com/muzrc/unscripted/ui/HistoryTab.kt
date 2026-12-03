@@ -30,6 +30,8 @@ import kotlin.math.max
 fun HistoryTabContent(
     engine: WorldEngine,
     onJumpToMap: (Float, Float) -> Unit,
+    onExportMarkdown: () -> Unit,
+    onExportPlainText: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var subTab by remember { mutableIntStateOf(0) } // 0=Kronik, 1=Pusara, 2=Ringkas, 3=Graf
@@ -41,18 +43,28 @@ fun HistoryTabContent(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column {
-            Text(
-                text = "Buku Tawarikh Tamadun",
-                color = Color(0xFFFFD166),
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "${engine.config.worldName} • ${engine.chronicle.currentEraTitle}",
-                color = Color(0xFF9BB2A3),
-                fontSize = 12.sp
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Buku Tawarikh Tamadun",
+                    color = Color(0xFFFFD166),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "${engine.config.worldName} • ${engine.chronicle.currentEraTitle}",
+                    color = Color(0xFF9BB2A3),
+                    fontSize = 12.sp
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                ExportChipButton("📄 .MD", onExportMarkdown)
+                ExportChipButton("📝 .TXT", onExportPlainText)
+            }
         }
 
         // 4 Sub-Tab Utama
@@ -453,5 +465,19 @@ private fun StatTile(label: String, value: String, modifier: Modifier) {
     ) {
         Text(value, color = Color(0xFFFFD166), fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
         Text(label, color = Color(0xFF9BB2A3), fontSize = 10.sp)
+    }
+}
+
+@Composable
+private fun ExportChipButton(label: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFF20332A))
+            .border(1.dp, Color(0x55FFD166), RoundedCornerShape(8.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+    ) {
+        Text(label, color = Color(0xFFFFD166), fontSize = 10.sp, fontWeight = FontWeight.Bold)
     }
 }

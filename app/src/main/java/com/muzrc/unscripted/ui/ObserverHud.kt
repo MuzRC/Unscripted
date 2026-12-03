@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,9 +56,13 @@ fun ObserverHud(
     onJumpTo: (Float, Float) -> Unit,
     onSelectSettler: (Settler?) -> Unit,
     onOpenSaveMenu: () -> Unit,
+    onExportChronicleMd: () -> Unit,
+    onExportChronicleTxt: () -> Unit,
     onExitToSetup: () -> Unit
 ) {
     var activeTab by remember { mutableStateOf(SimTab.PETA) }
+    val screenCfg = LocalConfiguration.current
+    val isLandscape = screenCfg.screenWidthDp > screenCfg.screenHeightDp || screenCfg.screenHeightDp < 500
 
     Column(
         modifier = Modifier
@@ -125,8 +130,13 @@ fun ObserverHud(
                     if (stats.activeFires > 0) {
                         Text("🔥${stats.activeFires}", color = Color(0xFFFF5722), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
-                    if (stats.autoThrottled) {
-                        Text("⚡", color = Color(0xFFFF8A65), fontSize = 11.sp)
+                    if (stats.autoThrottled || engine.speedMultiplier >= 10) {
+                        Text(
+                            text = if (stats.autoThrottled) "⚡${stats.fps}fps" else "${stats.fps}fps",
+                            color = if (stats.autoThrottled) Color(0xFFFF8A65) else Color(0xFF9BB2A3),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                     HudPill(text = "💾", active = false, onClick = onOpenSaveMenu)
                 }
@@ -149,6 +159,7 @@ fun ObserverHud(
                             MinimapOverlay(
                                 engine = engine,
                                 camera = camera,
+                                mapSizeDp = if (isLandscape) 80.dp else 100.dp,
                                 onJumpTo = onJumpTo
                             )
                         }
@@ -176,12 +187,13 @@ fun ObserverHud(
                         }
                     }
 
-                    // KOTAK BERITA LANGSUNG (Kiri Bawah)
-                    Column(
+                    // KOTAK BERITA LANGSUNG (Kiri Bawah — sorok sementara jika inspektor dibuka dalam mod Landscape)
+                    val hideTickerForInspector = isLandscape && selectedSettler != null && selectedSettler.isAlive
+                    if (!hideTickerForInspector) Column(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
-                            .padding(start = 8.dp, bottom = 8.dp, end = 8.dp)
-                            .widthIn(max = 310.dp)
+                            .padding(start = 8.dp, bottom = 6.dp, end = 8.dp)
+                            .widthIn(max = if (isLandscape) 340.dp else 310.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color(0xC20D1612))
                             .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(12.dp))
@@ -197,7 +209,7 @@ fun ObserverHud(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        engine.chronicle.liveTicker.take(3).forEach { ev ->
+                        engine.chronicle.liveTicker.take(if (isLandscape) 2 else 3).forEach { ev ->
                             Text(
                                 text = "T${ev.year} H${ev.day}: ${ev.text}",
                                 color = Color(0xFFD5E2D9),
@@ -223,8 +235,8 @@ fun ObserverHud(
                             onClose = { onSelectSettler(null) },
                             modifier = Modifier
                                 .align(Alignment.TopStart)
-                                .padding(start = 8.dp, top = 4.dp, bottom = 108.dp)
-                                .widthIn(max = 255.dp)
+                                .padding(start = 8.dp, top = 4.dp, bottom = if (isLandscape) 8.dp else 108.dp)
+                                .widthIn(max = if (isLandscape) 270.dp else 255.dp)
                         )
                     }
                 }
@@ -240,7 +252,9 @@ fun ObserverHud(
                             onJumpToMap = { x, y ->
                                 onJumpTo(x, y)
                                 activeTab = SimTab.PETA
-                            }
+                            },
+                            onExportMarkdown = onExportChronicleMd,
+                            onExportPlainText = onExportChronicleTxt
                         )
                     }
                 }
@@ -394,9 +408,10 @@ private fun MinimapOverlay(
     engine: WorldEngine,
     camera: CameraState,
     onJumpTo: (Float, Float) -> Unit,
+    mapSizeDp: androidx.compose.ui.unit.Dp = 100.dp,
     modifier: Modifier = Modifier
 ) {
-    val mapDp = 100.dp
+    val mapDp = mapSizeDp
     Box(
         modifier = modifier
             .size(mapDp)

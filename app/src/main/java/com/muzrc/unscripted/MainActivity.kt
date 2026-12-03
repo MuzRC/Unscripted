@@ -175,6 +175,38 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        val exportChronicleMdLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("text/markdown")
+        ) { uri ->
+            if (uri != null) {
+                scope.launch {
+                    val text = worldEngine.chronicle.exportMarkdown(worldEngine)
+                    val ok = saveManager.exportTextToUri(text, uri)
+                    Toast.makeText(
+                        this@MainActivity,
+                        if (ok) "Buku Tawarikh (.md) berjaya dieksport!" else "Gagal eksport tawarikh.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+
+        val exportChronicleTxtLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("text/plain")
+        ) { uri ->
+            if (uri != null) {
+                scope.launch {
+                    val text = worldEngine.chronicle.exportPlainText(worldEngine)
+                    val ok = saveManager.exportTextToUri(text, uri)
+                    Toast.makeText(
+                        this@MainActivity,
+                        if (ok) "Buku Tawarikh (.txt) berjaya dieksport!" else "Gagal eksport tawarikh.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+
         val importLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.OpenDocument()
         ) { uri ->
@@ -357,6 +389,14 @@ class MainActivity : ComponentActivity() {
                     onSelectSettler = { s ->
                         selectedSettlerId = s?.id
                         if (s == null) followSelected = false
+                    },
+                    onExportChronicleMd = {
+                        val safeName = worldEngine.config.worldName.replace(Regex("[^A-Za-z0-9_-]"), "_")
+                        exportChronicleMdLauncher.launch("Tawarikh_${safeName}_T${worldEngine.currentYear}.md")
+                    },
+                    onExportChronicleTxt = {
+                        val safeName = worldEngine.config.worldName.replace(Regex("[^A-Za-z0-9_-]"), "_")
+                        exportChronicleTxtLauncher.launch("Tawarikh_${safeName}_T${worldEngine.currentYear}.txt")
                     },
                     onOpenSaveMenu = {
                         scope.launch {

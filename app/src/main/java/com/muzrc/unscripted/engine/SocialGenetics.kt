@@ -159,7 +159,7 @@ class SocialGenetics(private val rng: SecureRandom) {
                 val spouse = world.settlers.firstOrNull { it.id == s.spouseId && it.isAlive }
                 val hasHut = world.findNearestStructure(s.x, s.y, listOf(StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN), 35f) != null
                 if (spouse != null && hypot(spouse.x - s.x, spouse.y - s.y) < 16f) {
-                    val chancePerSec = if (hasHut) 0.0014f else 0.00055f
+                    val chancePerSec = if (hasHut) 0.0018f else 0.00075f
                     if (rng.nextFloat() < chancePerSec * dt) {
                         s.pregnancyTimer = (world.config.daysPerYear * 60f) * 0.65f
                         s.thoughtText = "Sedang mengandungkan zuriat baharu..."
@@ -250,9 +250,10 @@ class SocialGenetics(private val rng: SecureRandom) {
      */
     private fun evaluateVillageChiefs(world: WorldEngine) {
         for (s in world.settlers) s.isChief = false
+        val byVillage = world.settlers.filter { it.isAlive }.groupBy { it.villageId }
 
         for (village in world.villages) {
-            val members = world.settlers.filter { it.isAlive && it.villageId == village.id }
+            val members = byVillage[village.id].orEmpty()
             if (members.size < 6) {
                 village.chiefId = null
                 continue
@@ -574,18 +575,19 @@ class SocialGenetics(private val rng: SecureRandom) {
      * 9. Penularan Penyakit Di Kawasan Sesak (Crowded Contagion)
      */
     private fun evaluateDiseaseContagion(world: WorldEngine) {
+        if (world.currentYear < 2) return
         val infectedList = world.settlers.filter { it.isAlive && it.ailment == AilmentType.JANGKITAN }
         if (infectedList.isEmpty()) return
 
-        for (carrier in infectedList) {
+        for (carrier in infectedList.take(8)) {
             val crowd = world.settlers.filter {
-                it.isAlive && it.id != carrier.id && hypot(it.x - carrier.x, it.y - carrier.y) <= 4.5f
+                it.isAlive && it.id != carrier.id && it.villageId == carrier.villageId && hypot(it.x - carrier.x, it.y - carrier.y) <= 4.2f
             }
             // Hanya merebak jika sekurang-kurangnya 3 orang lain bersesak dekat pembawa
             if (crowd.size < 3) continue
 
             val victim = crowd.firstOrNull { it.ailment == AilmentType.NONE && it.countItem(ItemType.HERBA) == 0 } ?: continue
-            val spreadChance = if (victim.health < 75f || victim.hunger > 60f) 18 else 8
+            val spreadChance = if (victim.health < 75f || victim.hunger > 60f) 14 else 6
             if (rng.nextInt(100) < spreadChance) {
                 victim.ailment = AilmentType.JANGKITAN
                 victim.ailmentSeverity = 45f

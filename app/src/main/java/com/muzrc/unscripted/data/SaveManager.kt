@@ -87,6 +87,15 @@ class SaveManager(private val context: Context) {
         }.getOrDefault(false)
     }
 
+    suspend fun exportTextToUri(content: String, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(content.toByteArray(Charsets.UTF_8))
+            } ?: return@runCatching false
+            true
+        }.getOrDefault(false)
+    }
+
     suspend fun importFromUri(engine: WorldEngine, uri: Uri): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@runCatching false

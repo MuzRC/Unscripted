@@ -222,6 +222,29 @@ fun SettingsTabContent(
             }
         }
 
+        // 6. Tentang Aplikasi & Kredit
+        SettingsCard(title = "Tentang Unscripted") {
+            Text(
+                text = "Unscripted — Simulasi Tamadun Tanpa Skrip (Edisi Stabil)",
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = "Dibangunkan oleh Musa Bin Sarudin (MuzRC)",
+                color = Color(0xFFFFD166),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = "100% simulasi organik luar talian (AI autonomi, genetik, barter, budaya kampung & tawarikh hidup).",
+                color = Color(0xFF9BB2A3),
+                fontSize = 11.sp
+            )
+        }
+
         Spacer(Modifier.height(12.dp))
     }
 }

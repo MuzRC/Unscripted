@@ -418,11 +418,14 @@ class WorldEngine(
 
         updateVisualEffects(realDeltaSec.coerceAtMost(0.1f))
 
+        val instantFps = if (realDeltaSec > 0.001f) (1f / realDeltaSec).toInt().coerceIn(5, 60) else 60
+        currentFps = ((currentFps * 4 + instantFps) / 5).coerceIn(5, 60)
+
         val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
         if (elapsedMs > 28.0 && speedMultiplier > 3) {
             speedMultiplier = if (speedMultiplier >= 20) 10 else 3
             autoThrottled = true
-        } else if (elapsedMs < 10.0) {
+        } else if (elapsedMs < 11.0) {
             autoThrottled = false
         }
 
@@ -573,8 +576,8 @@ class WorldEngine(
         }
         temperatureC = if (isNight()) baseTemp - 6 else baseTemp
 
-        // Risiko Kebakaran Padang (Wildfire) masa Kemarau Terik
-        if (currentWeather == WeatherType.KEMARAU_TERIK && wildfires.size < 4 && cryptoRng.nextInt(100) < 16) {
+        // Risiko Kebakaran Padang (Wildfire) masa Kemarau Terik (aktif bermula Tahun 3)
+        if (currentYear >= 3 && currentWeather == WeatherType.KEMARAU_TERIK && wildfires.size < 4 && cryptoRng.nextInt(100) < 13) {
             val drySpot = resources.filter { it.type == ResourceType.RUMPUT_KERING || it.type == ResourceType.POKOK_BALAK }.randomOrNull()
             if (drySpot != null) {
                 wildfires.add(FireSpot(nextEntityId++, drySpot.x, drySpot.y, 100f, 34f))
@@ -586,8 +589,6 @@ class WorldEngine(
             }
         } else if (currentWeather == WeatherType.HUJAN && wildfires.isNotEmpty()) {
             wildfires.clear()
-        floatingIcons.clear()
-        particles.clear()
             chronicle.recordLive(currentYear, currentDay, "Hujan lebat memadamkan kebakaran padang.", gridSize / 2f, gridSize / 2f, 5)
         }
     }
@@ -664,7 +665,7 @@ class WorldEngine(
     private fun updateSettlers(dt: Float) {
         if (settlers.isEmpty()) return
 
-        val thinkBudget = min(12, settlers.size)
+        val thinkBudget = min(if (settlers.size > 90) 16 else 12, settlers.size)
         for (k in 0 until thinkBudget) {
             if (brainCursor >= settlers.size) brainCursor = 0
             val s = settlers[brainCursor]
@@ -676,6 +677,8 @@ class WorldEngine(
 
         val deadList = mutableListOf<Settler>()
         val yearDelta = dt / (60f * config.daysPerYear)
+        // Pre-compute lokasi Tetua sekali per tick untuk elak gelung O(N^2) pada 150+ penduduk
+        val chiefs = settlers.filter { it.isAlive && it.isChief }
 
         for (s in settlers) {
             if (!s.isAlive) continue
@@ -683,9 +686,10 @@ class WorldEngine(
             s.ageYears += yearDelta
             if (s.decisionCooldown > 0f) s.decisionCooldown = (s.decisionCooldown - dt).coerceAtLeast(0f)
 
-            // 1. Kemaskini 7 meter badan
-            val thirstRate = if (currentWeather == WeatherType.KEMARAU_TERIK) 1.05f else 0.62f
-            val hungerRate = if (s.currentAction == ActionType.TIDUR) 0.22f else 0.45f
+            // 1. Kemaskini 7 meter badan (talaan imbangan akhir v1.0)
+            val childScale = if (s.ageYears < 10f) 0.72f else 1.0f
+            val thirstRate = (if (currentWeather == WeatherType.KEMARAU_TERIK) 0.90f else 0.54f) * childScale
+            val hungerRate = (if (s.currentAction == ActionType.TIDUR) 0.20f else 0.40f) * childScale
             s.thirst = (s.thirst + thirstRate * dt).coerceIn(0f, 100f)
             s.hunger = (s.hunger + hungerRate * dt).coerceIn(0f, 100f)
 
@@ -708,8 +712,8 @@ class WorldEngine(
             }
             s.bodyTemp += (targetTemp - s.bodyTemp) * 0.08f * dt
 
-            // Aura Penenang Tetua / Ketua Kampung
-            val chiefNearby = settlers.any { c -> c.isChief && c.villageId == s.villageId && c.id != s.id && hypot(c.x - s.x, c.y - s.y) <= 14f }
+            // Aura Penenang Tetua / Ketua Kampung (O(V) bukan O(N))
+            val chiefNearby = chiefs.any { c -> c.villageId == s.villageId && c.id != s.id && hypot(c.x - s.x, c.y - s.y) <= 14f }
             if (chiefNearby) {
                 s.morale = (s.morale + 0.45f * dt).coerceAtMost(100f)
             }
@@ -749,8 +753,8 @@ class WorldEngine(
 
             if (healthDrain > 0f) {
                 s.health = (s.health - healthDrain * dt).coerceAtLeast(0f)
-            } else if (s.thirst < 50f && s.hunger < 50f && s.bodyTemp in 32f..70f) {
-                s.health = (s.health + 0.45f * dt).coerceAtMost(100f)
+            } else if (s.thirst < 55f && s.hunger < 55f && s.bodyTemp in 30f..72f) {
+                s.health = (s.health + 0.58f * dt).coerceAtMost(100f)
             }
 
             // Morale & Curiosity
@@ -1143,7 +1147,7 @@ class WorldEngine(
     }
 
     private fun updateResources(dt: Float) {
-        val regrowRate = if (currentSeason == Season.KEMARAU) 0.008f else 0.03f
+        val regrowRate = if (currentSeason == Season.KEMARAU) 0.011f else 0.038f
         for (node in resources) {
             if (node.amount < node.maxAmount) {
                 node.regrowTimer += regrowRate * dt
