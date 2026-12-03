@@ -381,7 +381,7 @@ class SocialGenetics(private val rng: SecureRandom) {
         val spouse = members.firstOrNull { it.id == leader.spouseId && it.isAlive } ?: return
 
         val minShift = world.gridSize * (if (world.villages.size == 1) 0.36f else 0.28f)
-        val newSpot = world.findFertileMigrationSpotAwayFromAll(minShift) ?: return
+        val newSpot = world.findFertileMigrationSpotAwayFromAll(minShift, sourceVillage.centerX, sourceVillage.centerY) ?: return
 
         val newVillageId = (world.villages.maxOfOrNull { it.id } ?: 1) + 1
         val newVillageName = when (newVillageId) {
@@ -475,6 +475,7 @@ class SocialGenetics(private val rng: SecureRandom) {
         val fromMembers = world.settlers.filter { it.isAlive && it.villageId == fromV.id }
         if (fromMembers.isEmpty()) return
 
+        if (!world.canReach(fromV.centerX, fromV.centerY, toV.centerX, toV.centerY)) return
         val avgAff = computeInterVillageRelation(fromV.id, toV.id, world)
         if (avgAff < -15f) return
 
@@ -625,6 +626,7 @@ class SocialGenetics(private val rng: SecureRandom) {
     }
 
     private fun checkVillageDesperationRaid(attackerVillage: VillageInfo, targetVillage: VillageInfo, world: WorldEngine) {
+        if (!world.canReach(attackerVillage.centerX, attackerVillage.centerY, targetVillage.centerX, targetVillage.centerY)) return
         val ownFood = world.structures.filter {
             it.villageId == attackerVillage.id && (it.type == StructureType.RAK_SALAI || it.type == StructureType.JELAPANG)
         }.sumOf { it.storedFood }

@@ -498,14 +498,76 @@ fun WorldCanvas(
                         drawCircle(Color(0xFFA1887F), radius = z * 0.06f, center = Offset(p.x + z * px - z * 0.03f, p.y - z * 0.03f))
                     }
                 }
-                StructureType.JAMBATAN_KAYU -> {
-                    drawRect(Color(0x44000000), topLeft = Offset(p.x - z * 0.9f, p.y - z * 0.38f), size = Size(z * 1.85f, z * 1.08f))
-                    drawRect(Color(0xFF7D5A47), topLeft = Offset(p.x - z * 0.92f, p.y - z * 0.52f), size = Size(z * 1.84f, z * 1.04f))
-                    for (px in listOf(-0.65f, -0.22f, 0.22f, 0.65f)) {
-                        drawLine(Color(0xFF4E342E), Offset(p.x + z * px, p.y - z * 0.52f), Offset(p.x + z * px, p.y + z * 0.52f), strokeWidth = max(1.5f, z * 0.08f))
+                StructureType.SEMAIAN_POKOK -> {
+                    // Tumbuh berperingkat: Tunas kecil (0-33%) -> Anak pokok (34-69%) -> Pokok muda (70-99%)
+                    val prog = (st.cropProgress / 100f).coerceIn(0f, 1f)
+                    val saplingSway = sin((tickRead * 0.06 + st.id * 0.9)).toFloat() * (z * (0.03f + prog * 0.04f))
+                    // Busut tanah semaian
+                    drawOval(Color(0xFF5D4037), Offset(p.x - z * 0.26f, p.y + z * 0.05f), Size(z * 0.52f, z * 0.22f))
+                    when {
+                        prog < 0.34f -> {
+                            // Peringkat 1: Tunas kecil dengan 2 helai daun muda
+                            val stemH = z * (0.14f + prog * 0.25f)
+                            drawLine(
+                                Color(0xFF66BB6A),
+                                Offset(p.x, p.y + z * 0.12f),
+                                Offset(p.x + saplingSway, p.y + z * 0.12f - stemH),
+                                strokeWidth = max(1.6f, z * 0.07f),
+                                cap = StrokeCap.Round
+                            )
+                            drawCircle(Color(0xFF81C784), radius = max(1.8f, z * 0.10f), center = Offset(p.x - z * 0.08f + saplingSway, p.y + z * 0.12f - stemH))
+                            drawCircle(Color(0xFFA5D6A7), radius = max(1.6f, z * 0.09f), center = Offset(p.x + z * 0.08f + saplingSway, p.y + z * 0.14f - stemH))
+                        }
+                        prog < 0.70f -> {
+                            // Peringkat 2: Anak pokok berbatang halus & rimbunan kecil
+                            val t = (prog - 0.34f) / 0.36f
+                            val stemH = z * (0.24f + t * 0.14f)
+                            val crownR = z * (0.18f + t * 0.11f)
+                            drawLine(
+                                Color(0xFF6D4C41),
+                                Offset(p.x, p.y + z * 0.14f),
+                                Offset(p.x + saplingSway * 0.5f, p.y + z * 0.14f - stemH),
+                                strokeWidth = max(2f, z * (0.09f + t * 0.05f)),
+                                cap = StrokeCap.Round
+                            )
+                            drawCircle(Color(0xFF2E7D32), radius = crownR, center = Offset(p.x + saplingSway, p.y + z * 0.08f - stemH))
+                            drawCircle(Color(0xFF66BB6A), radius = crownR * 0.65f, center = Offset(p.x + saplingSway - crownR * 0.25f, p.y + z * 0.04f - stemH))
+                        }
+                        else -> {
+                            // Peringkat 3: Pokok muda hampir matang (2 lapis daun)
+                            val t = (prog - 0.70f) / 0.30f
+                            val stemH = z * (0.36f + t * 0.10f)
+                            val crownR = z * (0.30f + t * 0.14f)
+                            drawOval(Color(0x2C000000), Offset(p.x - crownR, p.y + z * 0.06f), Size(crownR * 2f, crownR * 0.9f))
+                            drawLine(
+                                Color(0xFF5D4037),
+                                Offset(p.x, p.y + z * 0.18f),
+                                Offset(p.x + saplingSway * 0.4f, p.y + z * 0.18f - stemH),
+                                strokeWidth = max(2.2f, z * (0.14f + t * 0.06f)),
+                                cap = StrokeCap.Round
+                            )
+                            drawCircle(Color(0xFF255930), radius = crownR, center = Offset(p.x + saplingSway, p.y + z * 0.10f - stemH))
+                            drawCircle(Color(0xFF43A047), radius = crownR * 0.72f, center = Offset(p.x + saplingSway - crownR * 0.2f, p.y + z * 0.02f - stemH))
+                        }
                     }
-                    drawLine(Color(0xFFBCAAA4), Offset(p.x - z * 0.92f, p.y - z * 0.52f), Offset(p.x + z * 0.92f, p.y - z * 0.52f), strokeWidth = max(2f, z * 0.1f))
-                    drawLine(Color(0xFFBCAAA4), Offset(p.x - z * 0.92f, p.y + z * 0.52f), Offset(p.x + z * 0.92f, p.y + z * 0.52f), strokeWidth = max(2f, z * 0.1f))
+                }
+                StructureType.JAMBATAN_KAYU -> {
+                    // Segmen jambatan merentas sungai secara menegak (Utara <-> Selatan)
+                    val isComplete = st.id in engine.completedBridgeSegmentIds
+                    val deckCol = if (isComplete) Color(0xFF8B634B) else Color(0xCC5E4638)
+                    val railCol = if (isComplete) Color(0xFFD7CCC8) else Color(0xAAFFB74D)
+                    drawRect(Color(0x40000000), topLeft = Offset(p.x - z * 0.62f, p.y - z * 0.76f), size = Size(z * 1.32f, z * 1.62f))
+                    drawRect(deckCol, topLeft = Offset(p.x - z * 0.58f, p.y - z * 0.80f), size = Size(z * 1.16f, z * 1.60f))
+                    for (py in listOf(-0.58f, -0.20f, 0.20f, 0.58f)) {
+                        drawLine(Color(0xFF4E342E), Offset(p.x - z * 0.58f, p.y + z * py), Offset(p.x + z * 0.58f, p.y + z * py), strokeWidth = max(1.4f, z * 0.08f))
+                    }
+                    // Susur kayu kiri & kanan
+                    drawLine(railCol, Offset(p.x - z * 0.58f, p.y - z * 0.80f), Offset(p.x - z * 0.58f, p.y + z * 0.80f), strokeWidth = max(2f, z * 0.10f))
+                    drawLine(railCol, Offset(p.x + z * 0.58f, p.y - z * 0.80f), Offset(p.x + z * 0.58f, p.y + z * 0.80f), strokeWidth = max(2f, z * 0.10f))
+                    if (!isComplete) {
+                        // Tanda pembinaan dalam proses (belum bersambung penuh ke tebing seberang)
+                        drawCircle(Color(0xDDFFB74D), radius = max(1.8f, z * 0.10f), center = p)
+                    }
                 }
                 StructureType.BENGKEL_TUKANG -> {
                     drawOval(Color(0x38000000), Offset(p.x - z * 0.8f, p.y + z * 0.24f), Size(z * 1.65f, z * 0.5f))

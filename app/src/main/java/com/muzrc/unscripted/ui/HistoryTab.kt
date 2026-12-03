@@ -683,6 +683,8 @@ private fun StatDetailDialog(
                                     StructureType.JELAPANG, StructureType.RAK_SALAI -> " • Stok: ${list.sumOf { it.storedFood }}"
                                     StructureType.UNGGUN_API -> " • Menyala: ${list.count { it.fuel > 5f }}/${list.size}"
                                     StructureType.PETAK_TANAMAN -> " • Matang: ${list.count { it.cropProgress >= 95f }}/${list.size}"
+                                    StructureType.SEMAIAN_POKOK -> " • Purata tumbuh: ${list.map { it.cropProgress }.average().toInt()}%"
+                                    StructureType.JAMBATAN_KAYU -> " • Jambatan lengkap: ${engine.completedBridgeCrossings.size}"
                                     else -> ""
                                 }
                                 ClickableDetailItem(

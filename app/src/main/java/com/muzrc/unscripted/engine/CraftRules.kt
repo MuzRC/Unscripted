@@ -150,10 +150,16 @@ object CraftRules {
             discoveryNote = "memacakkan Pagar Pancang kayu untuk melindungi kampung daripada pemangsa malam"
         ),
         StructureLaw(
-            output = StructureType.JAMBATAN_KAYU,
-            ingredients = mapOf(ItemType.KAYU to 3, ItemType.ROTAN to 2),
+            output = StructureType.SEMAIAN_POKOK,
+            ingredients = mapOf(ItemType.ANAK_POKOK to 1),
             minIq = 52,
-            discoveryNote = "menyusun batang balak merentas sungai hingga terbina Jambatan Kayu pertama"
+            discoveryNote = "mendapat ilham menanam semula anak pokok balak di tanah lapang demi kelangsungan hutan"
+        ),
+        StructureLaw(
+            output = StructureType.JAMBATAN_KAYU,
+            ingredients = mapOf(ItemType.KAYU to 2, ItemType.ROTAN to 1),
+            minIq = 48,
+            discoveryNote = "mula menyusun segmen Jambatan Kayu merentas sungai untuk menghubungkan kedua-dua tebing"
         ),
         StructureLaw(
             output = StructureType.BENGKEL_TUKANG,
