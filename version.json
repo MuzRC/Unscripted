@@ -1,10 +1,10 @@
 {
-  "versionCode": 17,
-  "versionName": "1.0.17",
-  "latestVersion": "1.0.17",
-  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.17/Unscripted-v1.0.17-signed.apk",
-  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.17/Unscripted-v1.0.17-signed.apk",
+  "versionCode": 19,
+  "versionName": "1.0.19",
+  "latestVersion": "1.0.19",
+  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.19/Unscripted-v1.0.19-signed.apk",
+  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.19/Unscripted-v1.0.19-signed.apk",
   "size": 1206478,
-  "releaseNotes": "- Naikkan had zoom ke 140x, tambah mod close-up karakter & butang follow settler di dok tepi",
+  "releaseNotes": "- Mod minimize kad inspektor & kotak berita, serta perbezaan visual jelas lelaki dan perempuan",
   "updatedAt": "2026-12-03"
 }
