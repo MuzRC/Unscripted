@@ -1,10 +1,10 @@
 {
-  "versionCode": 32,
-  "versionName": "1.0.32",
-  "latestVersion": "1.0.32",
-  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.32/Unscripted-v1.0.32-signed.apk",
-  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.32/Unscripted-v1.0.32-signed.apk",
+  "versionCode": 34,
+  "versionName": "1.0.34",
+  "latestVersion": "1.0.34",
+  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.34/Unscripted-v1.0.34-signed.apk",
+  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.34/Unscripted-v1.0.34-signed.apk",
   "size": 1255630,
-  "releaseNotes": "- Baiki ralat sintaks aksara baris baharu pada HistoryTab.kt\n- Jadikan kad statistik Ringkas (Jiwa Hidup, Generasi, IQ, Kelahiran, Kematian, Penemuan & Binaan) boleh ditekan",
+  "releaseNotes": "- Tambah halangan sungai tanpa jambatan penuh, larangan bina dalam sungai, sumber makanan/kayu terhad & semaian anak pokok",
   "updatedAt": "2026-12-03"
 }
