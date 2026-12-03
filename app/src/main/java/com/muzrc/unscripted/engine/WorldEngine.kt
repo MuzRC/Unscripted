@@ -614,7 +614,7 @@ class WorldEngine(
             }
             // Rosakkan pondok/struktur berdekatan
             for (st in structures) {
-                if (st.type != StructureType.UNGGUN_API && st.type != StructureType.PERIGI && st.type != StructureType.BATU_NISAN) {
+                if (st.type !in listOf(StructureType.UNGGUN_API, StructureType.PERIGI, StructureType.BATU_NISAN, StructureType.RUMAH_BATU, StructureType.MENARA_KAWAL, StructureType.BALAI_AGUNG)) {
                     if (hypot(st.x - fire.x, st.y - fire.y) < 3.5f) {
                         st.durability -= 12f * dt
                     }
@@ -679,6 +679,8 @@ class WorldEngine(
         val yearDelta = dt / (60f * config.daysPerYear)
         // Pre-compute lokasi Tetua sekali per tick untuk elak gelung O(N^2) pada 150+ penduduk
         val chiefs = settlers.filter { it.isAlive && it.isChief }
+        val grandHalls = structures.filter { it.type == StructureType.BALAI_AGUNG }
+        val clinics = structures.filter { it.type == StructureType.RUMAH_UBAT }
 
         for (s in settlers) {
             if (!s.isAlive) continue
@@ -693,18 +695,25 @@ class WorldEngine(
             s.thirst = (s.thirst + thirstRate * dt).coerceIn(0f, 100f)
             s.hunger = (s.hunger + hungerRate * dt).coerceIn(0f, 100f)
 
+            val nearStoneHouse = findNearestStructure(s.x, s.y, listOf(StructureType.RUMAH_BATU), 5.5f) != null
             if (s.currentAction == ActionType.TIDUR) {
-                val nearShelter = findNearestStructure(s.x, s.y, listOf(StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN), 5f) != null
-                s.energy = (s.energy + (if (nearShelter) 4.2f else 2.6f) * dt).coerceAtMost(100f)
+                val nearShelter = nearStoneHouse || findNearestStructure(s.x, s.y, listOf(StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN), 5f) != null
+                val restGain = when {
+                    nearStoneHouse -> 5.5f
+                    nearShelter -> 4.2f
+                    else -> 2.6f
+                }
+                s.energy = (s.energy + restGain * dt).coerceAtMost(100f)
             } else {
                 s.energy = (s.energy - 0.35f * dt).coerceAtLeast(0f)
             }
 
-            // Suhu badan
+            // Suhu badan (Rumah Batu melindungi daripada kesejukan malam & hujan)
             val nearFire = findNearestStructure(s.x, s.y, listOf(StructureType.UNGGUN_API), 8f)?.let { it.fuel > 5f } == true
             val hasCoat = s.countItem(ItemType.PAKAIAN_KULIT) > 0
             val targetTemp = when {
                 nearFire -> 56f
+                nearStoneHouse -> 52f
                 currentWeather == WeatherType.MALAM_DINGIN && !hasCoat -> 18f
                 currentWeather == WeatherType.HUJAN && !hasCoat -> 26f
                 currentWeather == WeatherType.KEMARAU_TERIK -> 74f
@@ -712,10 +721,28 @@ class WorldEngine(
             }
             s.bodyTemp += (targetTemp - s.bodyTemp) * 0.08f * dt
 
-            // Aura Penenang Tetua / Ketua Kampung (O(V) bukan O(N))
+            // Aura Penenang Tetua & Balai Persekutuan (O(V) bukan O(N))
             val chiefNearby = chiefs.any { c -> c.villageId == s.villageId && c.id != s.id && hypot(c.x - s.x, c.y - s.y) <= 14f }
             if (chiefNearby) {
                 s.morale = (s.morale + 0.45f * dt).coerceAtMost(100f)
+            }
+            val nearGrandHall = grandHalls.any { gh -> hypot(gh.x - s.x, gh.y - s.y) <= 24f }
+            if (nearGrandHall) {
+                s.morale = (s.morale + 0.55f * dt).coerceAtMost(100f)
+            }
+            val inClinic = clinics.any { cl -> hypot(cl.x - s.x, cl.y - s.y) <= 5.5f }
+            if (inClinic && (s.ailment != AilmentType.NONE || s.health < 95f)) {
+                s.health = (s.health + 2.4f * dt).coerceAtMost(100f)
+                if (s.ailment != AilmentType.NONE) {
+                    s.ailmentSeverity -= 6.5f * dt
+                    if (s.ailmentSeverity <= 0f) {
+                        val curedLabel = s.ailment.label
+                        s.ailment = AilmentType.NONE
+                        s.ailmentSeverity = 0f
+                        spawnFloatingIcon("🩺", s.x, s.y)
+                        chronicle.recordLive(currentYear, currentDay, "${s.displayName} sembuh daripada $curedLabel di Rumah Tabib.", s.x, s.y, 4)
+                    }
+                }
             }
 
             // Kesan Penyakit / Kecederaan (Ailments)
@@ -969,6 +996,15 @@ class WorldEngine(
                 }
             }
             ActionType.TEBANG_KAYU, ActionType.KUTIP_SUMBER, ActionType.RAWAT_DIRI -> {
+                val targetStruct = s.targetStructureId?.let { id -> structures.firstOrNull { it.id == id } }
+                if (s.currentAction == ActionType.RAWAT_DIRI && targetStruct != null && targetStruct.type == StructureType.RUMAH_UBAT) {
+                    if (s.ailment == AilmentType.NONE && s.health >= 90f) {
+                        s.thoughtText = "Badan kembali segar selepas dirawat di Rumah Tabib."
+                        s.decisionCooldown = 0f
+                        s.currentAction = ActionType.IDLE
+                    }
+                    return
+                }
                 val node = s.targetNodeId?.let { id -> resources.firstOrNull { it.id == id } }
                 if (node != null && node.amount > 0) {
                     val hasAxe = s.countItem(ItemType.KAPAK_BATU) > 0
@@ -1056,8 +1092,9 @@ class WorldEngine(
                     if (other.id != s.id && hypot(other.x - s.x, other.y - s.y) < 5.5f) {
                         // 1. Cuba Barter barang keperluan/lebihan
                         socialGenetics.tryBarter(s, other, this)
-                        // 2. Peniruan ilmu secara sosial
-                        if (other.knownCrafts.isNotEmpty() && cryptoRng.nextInt(100) < 12) {
+                        // 2. Peniruan ilmu secara sosial (2x lebih pantas di Balai Persekutuan)
+                        val learnChance = if (fire?.type == StructureType.BALAI_AGUNG) 28 else 12
+                        if (other.knownCrafts.isNotEmpty() && cryptoRng.nextInt(100) < learnChance) {
                             val learned = other.knownCrafts.firstOrNull { it !in s.knownCrafts }
                             if (learned != null) {
                                 s.knownCrafts.add(learned)
@@ -1065,15 +1102,15 @@ class WorldEngine(
                                 s.addDiary("T$currentYear: Belajar cara buat ${learned.label} daripada ${other.displayName}.")
                             }
                         }
-                        // 3. Simpan lebihan daging/buah ke Rak Salai
-                        val rack = findNearestStructure(s.x, s.y, listOf(StructureType.RAK_SALAI), 12f)
-                        if (rack != null && s.countItem(ItemType.DAGING_MENTAH) > 1) {
+                        // 3. Simpan lebihan daging/buah ke Jelapang Besar atau Rak Salai
+                        val storage = findNearestStructure(s.x, s.y, listOf(StructureType.JELAPANG, StructureType.RAK_SALAI), 16f)
+                        if (storage != null && s.countItem(ItemType.DAGING_MENTAH) > 1) {
                             s.removeItem(ItemType.DAGING_MENTAH, 1)
-                            rack.storedFood += 2
+                            storage.storedFood += if (storage.type == StructureType.JELAPANG) 3 else 2
                             broadcastRespect(s.id, s.villageId, 3f)
-                        } else if (rack != null && s.countItem(ItemType.BUAH) > 3) {
+                        } else if (storage != null && s.countItem(ItemType.BUAH) > 3) {
                             s.removeItem(ItemType.BUAH, 2)
-                            rack.storedFood += 2
+                            storage.storedFood += if (storage.type == StructureType.JELAPANG) 3 else 2
                         }
                         break
                     }
@@ -1092,10 +1129,11 @@ class WorldEngine(
             if (w.aiTimer <= 0f) {
                 w.aiTimer = 2f + cryptoRng.nextFloat() * 4f
                 if (w.kind.isPredator && isNight()) {
-                    // Pemangsa takut unggun api & pagar kayu pancang
+                    // Pemangsa takut unggun api, pagar kayu pancang & Menara Kawalan
                     val loneSettler = settlers.firstOrNull { s ->
                         hypot(s.x - w.x, s.y - w.y) < 20f &&
-                            findNearestStructure(s.x, s.y, listOf(StructureType.UNGGUN_API, StructureType.PAGAR_KAYU), 10f) == null
+                            findNearestStructure(s.x, s.y, listOf(StructureType.UNGGUN_API, StructureType.PAGAR_KAYU), 10f) == null &&
+                            findNearestStructure(s.x, s.y, listOf(StructureType.MENARA_KAWAL), 18f) == null
                     }
                     if (loneSettler != null) {
                         w.targetX = loneSettler.x
@@ -1126,7 +1164,7 @@ class WorldEngine(
                 val step = min(dist, spd * dt)
                 val nx = (w.x + (dx / dist) * step).coerceIn(2f, gridSize - 3f)
                 val ny = (w.y + (dy / dist) * step).coerceIn(2f, gridSize - 3f)
-                val blockedByFence = w.kind.isPredator && findNearestStructure(nx, ny, listOf(StructureType.PAGAR_KAYU), 3.2f) != null
+                val blockedByFence = w.kind.isPredator && (findNearestStructure(nx, ny, listOf(StructureType.PAGAR_KAYU), 3.2f) != null || findNearestStructure(nx, ny, listOf(StructureType.MENARA_KAWAL), 6.0f) != null)
                 if (terrain[ny.toInt() * gridSize + nx.toInt()] != 1.toByte() && !blockedByFence) {
                     w.x = nx
                     w.y = ny
@@ -1188,8 +1226,16 @@ class WorldEngine(
         broadcastRespect(builder.id, builder.villageId, 5f)
         val key = "STRUCT_${type.name}"
         if (chronicle.firstDiscoveries.add(key)) {
-            if (type == StructureType.UNGGUN_API && builder.title.isBlank()) {
-                builder.title = "Si Pemula Api"
+            if (builder.title.isBlank()) {
+                builder.title = when (type) {
+                    StructureType.UNGGUN_API -> "Si Pemula Api"
+                    StructureType.RUMAH_BATU -> "Tukang Batu Ulung"
+                    StructureType.RUMAH_UBAT -> "Tabib Agung"
+                    StructureType.PASAR_BARTER -> "Saudagar Perintis"
+                    StructureType.MENARA_KAWAL -> "Benteng Sempadan"
+                    StructureType.BALAI_AGUNG -> "Arkitek Persekutuan"
+                    else -> ""
+                }
             }
             val law = CraftRules.structureLaws.firstOrNull { it.output == type }
             val desc = law?.discoveryNote ?: "membina ${type.label}"
@@ -1205,10 +1251,10 @@ class WorldEngine(
         val hasPermanentHut = structures.any { it.type == StructureType.PONDOK_KEKAL }
         val maxGen = settlers.maxOfOrNull { it.generation } ?: 1
         val nextStage = when {
-            villages.size >= 2 || pop >= 80 -> CivStage.PERSEKUTUAN
-            pop >= 40 && maxGen >= 3 -> CivStage.PEKAN
-            pop >= 20 && chronicle.firstDiscoveries.size >= 4 -> CivStage.TUKANG
-            pop >= 12 || hasPermanentHut -> CivStage.KAMPUNG
+            villages.size >= 2 || pop >= 70 -> CivStage.PERSEKUTUAN
+            (pop >= 28 && maxGen >= 2) || (pop >= 22 && structures.size >= 10) -> CivStage.PEKAN
+            pop >= 16 && chronicle.firstDiscoveries.size >= 4 -> CivStage.TUKANG
+            pop >= 11 || hasPermanentHut -> CivStage.KAMPUNG
             else -> CivStage.NOMAD
         }
         if (nextStage != civStage) {

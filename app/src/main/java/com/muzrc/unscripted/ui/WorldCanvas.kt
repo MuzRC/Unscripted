@@ -518,6 +518,200 @@ fun WorldCanvas(
                     )
                     drawLine(Color(0xFF607D8B), Offset(p.x - z * 0.08f, p.y - z * 0.08f), Offset(p.x + z * 0.08f, p.y - z * 0.08f), strokeWidth = max(1f, z * 0.05f))
                 }
+                StructureType.RUMAH_BATU -> {
+                    // Rumah Batu Era Pekan: Dinding batu kukuh, genting terakota, cerobong & tingkap berlampu
+                    drawOval(Color(0x44000000), Offset(p.x - z * 0.92f, p.y + z * 0.30f), Size(z * 1.90f, z * 0.62f))
+                    // Dinding batu kelabu-krim
+                    drawRoundRect(
+                        color = Color(0xFFB0A89E),
+                        topLeft = Offset(p.x - z * 0.78f, p.y - z * 0.42f),
+                        size = Size(z * 1.56f, z * 1.06f),
+                        cornerRadius = CornerRadius(z * 0.08f, z * 0.08f)
+                    )
+                    drawRoundRect(
+                        color = Color(0xFF6D655E),
+                        topLeft = Offset(p.x - z * 0.78f, p.y - z * 0.42f),
+                        size = Size(z * 1.56f, z * 1.06f),
+                        cornerRadius = CornerRadius(z * 0.08f, z * 0.08f),
+                        style = Stroke(width = max(1.3f, z * 0.055f))
+                    )
+                    // Cerobong batu di kanan atas
+                    drawRect(Color(0xFF7D746B), topLeft = Offset(p.x + z * 0.34f, p.y - z * 0.94f), size = Size(z * 0.24f, z * 0.42f))
+                    // Bumbung genting merah-terakota
+                    val roof = Path().apply {
+                        moveTo(p.x, p.y - z * 1.02f)
+                        lineTo(p.x - z * 0.92f, p.y - z * 0.30f)
+                        lineTo(p.x + z * 0.92f, p.y - z * 0.30f)
+                        close()
+                    }
+                    drawPath(roof, Color(0xFFC15338))
+                    drawPath(roof, Color(0xFF752F1E), style = Stroke(width = max(1.5f, z * 0.07f)))
+                    // Pintu kayu gerbang + 2 tingkap kaca bercahaya malam
+                    drawRoundRect(Color(0xFF4E342E), Offset(p.x - z * 0.18f, p.y + z * 0.12f), Size(z * 0.36f, z * 0.52f), CornerRadius(z * 0.12f, z * 0.12f))
+                    val winCol = if (nightNow) Color(0xFFFFD54F) else Color(0xFF546E7A)
+                    drawRect(winCol, topLeft = Offset(p.x - z * 0.58f, p.y - z * 0.10f), size = Size(z * 0.26f, z * 0.26f))
+                    drawRect(winCol, topLeft = Offset(p.x + z * 0.32f, p.y - z * 0.10f), size = Size(z * 0.26f, z * 0.26f))
+                    if (nightNow) {
+                        drawCircle(
+                            brush = Brush.radialGradient(listOf(Color(0x66FFD54F), Color(0x00FFD54F)), center = Offset(p.x, p.y + z * 0.05f), radius = z * 2.1f),
+                            radius = z * 2.1f,
+                            center = Offset(p.x, p.y + z * 0.05f)
+                        )
+                    }
+                }
+                StructureType.JELAPANG -> {
+                    // Jelapang Besar Nusantara bertiang batu & bumbung melengkung tinggi
+                    drawOval(Color(0x40000000), Offset(p.x - z * 0.84f, p.y + z * 0.30f), Size(z * 1.74f, z * 0.52f))
+                    // Tiang batu penyokong
+                    for (px in listOf(-0.56f, 0f, 0.56f)) {
+                        drawRect(Color(0xFF78828A), topLeft = Offset(p.x + z * px - z * 0.08f, p.y + z * 0.18f), size = Size(z * 0.16f, z * 0.36f))
+                    }
+                    // Badan lumbung kayu gelap
+                    drawRoundRect(Color(0xFF8C5E3C), Offset(p.x - z * 0.68f, p.y - z * 0.34f), Size(z * 1.36f, z * 0.64f), CornerRadius(z * 0.08f, z * 0.08f))
+                    // Bumbung tajam melengkung
+                    val gRoof = Path().apply {
+                        moveTo(p.x, p.y - z * 1.05f)
+                        lineTo(p.x - z * 0.88f, p.y - z * 0.22f)
+                        lineTo(p.x + z * 0.88f, p.y - z * 0.22f)
+                        close()
+                    }
+                    drawPath(gRoof, Color(0xFF4E3629))
+                    drawPath(gRoof, Color(0xFFD4A359), style = Stroke(width = max(1.4f, z * 0.06f)))
+                    // Penunjuk stok makanan emas
+                    if (st.storedFood > 0) {
+                        val bundles = min(4, (st.storedFood + 1) / 2)
+                        for (b in 0 until bundles) {
+                            val bx = p.x + (b - (bundles - 1) / 2f) * z * 0.24f
+                            drawCircle(Color(0xFFFFCA3A), radius = max(1.8f, z * 0.10f), center = Offset(bx, p.y + z * 0.02f))
+                        }
+                    }
+                }
+                StructureType.RUMAH_UBAT -> {
+                    // Rumah Tabib: Dinding cerah bersih, bumbung hijau zamrud & simbol palang herba
+                    drawOval(Color(0x3D000000), Offset(p.x - z * 0.82f, p.y + z * 0.26f), Size(z * 1.68f, z * 0.56f))
+                    drawRoundRect(Color(0xFFE6E0D4), Offset(p.x - z * 0.68f, p.y - z * 0.36f), Size(z * 1.36f, z * 0.94f), CornerRadius(z * 0.10f, z * 0.10f))
+                    val cRoof = Path().apply {
+                        moveTo(p.x, p.y - z * 0.92f)
+                        lineTo(p.x - z * 0.82f, p.y - z * 0.26f)
+                        lineTo(p.x + z * 0.82f, p.y - z * 0.26f)
+                        close()
+                    }
+                    drawPath(cRoof, Color(0xFF2B7A58))
+                    drawPath(cRoof, Color(0xFF1A4F38), style = Stroke(width = max(1.4f, z * 0.06f)))
+                    // Palang hijau herba jelas pada bumbung
+                    drawLine(Color(0xFFA7FFEB), Offset(p.x, p.y - z * 0.68f), Offset(p.x, p.y - z * 0.38f), strokeWidth = max(2f, z * 0.11f), cap = StrokeCap.Round)
+                    drawLine(Color(0xFFA7FFEB), Offset(p.x - z * 0.15f, p.y - z * 0.53f), Offset(p.x + z * 0.15f, p.y - z * 0.53f), strokeWidth = max(2f, z * 0.11f), cap = StrokeCap.Round)
+                    // Pintu & pasu herba kecil
+                    drawRect(Color(0xFF5D4037), topLeft = Offset(p.x - z * 0.15f, p.y + z * 0.14f), size = Size(z * 0.30f, z * 0.44f))
+                    drawCircle(Color(0xFF00E676), radius = max(1.8f, z * 0.11f), center = Offset(p.x - z * 0.42f, p.y + z * 0.42f))
+                    drawCircle(Color(0xFF00E676), radius = max(1.8f, z * 0.11f), center = Offset(p.x + z * 0.42f, p.y + z * 0.42f))
+                }
+                StructureType.PASAR_BARTER -> {
+                    // Pasar Pekan: Kanopi berjalur merah-krim-emas, meja dagangan & tanglung malam
+                    drawOval(Color(0x38000000), Offset(p.x - z * 0.96f, p.y + z * 0.26f), Size(z * 1.96f, z * 0.56f))
+                    // Meja kayu dagangan
+                    drawRoundRect(Color(0xFF795548), Offset(p.x - z * 0.82f, p.y + z * 0.06f), Size(z * 1.64f, z * 0.42f), CornerRadius(z * 0.06f, z * 0.06f))
+                    // Barang dagangan berwarna-warni di atas meja
+                    drawCircle(Color(0xFFFF7043), radius = z * 0.11f, center = Offset(p.x - z * 0.46f, p.y + z * 0.24f))
+                    drawCircle(Color(0xFF4FC3F7), radius = z * 0.11f, center = Offset(p.x, p.y + z * 0.24f))
+                    drawCircle(Color(0xFFFFCA3A), radius = z * 0.11f, center = Offset(p.x + z * 0.46f, p.y + z * 0.24f))
+                    // Kanopi berjalur
+                    val stripeW = (z * 1.80f) / 5f
+                    for (k in 0 until 5) {
+                        val scol = if (k % 2 == 0) Color(0xFFD6453A) else Color(0xFFFFF3D6)
+                        drawRect(scol, topLeft = Offset(p.x - z * 0.90f + k * stripeW, p.y - z * 0.58f), size = Size(stripeW + 0.5f, z * 0.62f))
+                    }
+                    drawRect(Color(0xFFFFD166), topLeft = Offset(p.x - z * 0.90f, p.y - z * 0.58f), size = Size(z * 1.80f, z * 0.62f), style = Stroke(width = max(1.4f, z * 0.06f)))
+                    // Tanglung bercahaya pada waktu malam
+                    if (nightNow) {
+                        drawCircle(
+                            brush = Brush.radialGradient(listOf(Color(0x77FFB74D), Color(0x00FFB74D)), center = p, radius = z * 2.5f),
+                            radius = z * 2.5f,
+                            center = p
+                        )
+                        drawCircle(Color(0xFFFFE082), radius = max(2f, z * 0.09f), center = Offset(p.x - z * 0.72f, p.y + z * 0.04f))
+                        drawCircle(Color(0xFFFFE082), radius = max(2f, z * 0.09f), center = Offset(p.x + z * 0.72f, p.y + z * 0.04f))
+                    }
+                }
+                StructureType.MENARA_KAWAL -> {
+                    // Menara Kawalan Era Persekutuan: Tapak batu, menara tinggi, obor suar & panji kampung
+                    drawOval(Color(0x48000000), Offset(p.x - z * 0.68f, p.y + z * 0.24f), Size(z * 1.44f, z * 0.48f))
+                    // Tapak batu & tiang menara
+                    drawRoundRect(Color(0xFF7D858B), Offset(p.x - z * 0.48f, p.y - z * 0.05f), Size(z * 0.96f, z * 0.56f), CornerRadius(z * 0.08f, z * 0.08f))
+                    drawRect(Color(0xFF6D4C41), topLeft = Offset(p.x - z * 0.34f, p.y - z * 0.95f), size = Size(z * 0.68f, z * 0.95f))
+                    // Pelantar tinjau atas
+                    drawRoundRect(Color(0xFF4E342E), Offset(p.x - z * 0.54f, p.y - z * 1.15f), Size(z * 1.08f, z * 0.30f), CornerRadius(z * 0.06f, z * 0.06f))
+                    // Panji warna kampung
+                    val flagCol = when (st.villageId) { 1 -> Color(0xFFFFD166); 2 -> Color(0xFF4FC3F7); else -> Color(0xFF69F0AE) }
+                    val flag = Path().apply {
+                        moveTo(p.x - z * 0.42f, p.y - z * 1.15f)
+                        lineTo(p.x - z * 0.42f, p.y - z * 1.52f)
+                        lineTo(p.x - z * 0.05f, p.y - z * 1.36f)
+                        lineTo(p.x - z * 0.42f, p.y - z * 1.22f)
+                        close()
+                    }
+                    drawPath(flag, flagCol)
+                    // Obor suar di puncak (cahaya jauh pada waktu malam)
+                    val beaconCenter = Offset(p.x + z * 0.24f, p.y - z * 1.28f)
+                    val flicker = 1f + sin(tickRead * 0.35 + st.id).toFloat() * 0.14f
+                    if (nightNow) {
+                        drawCircle(
+                            brush = Brush.radialGradient(listOf(Color(0x88FF9800), Color(0x00FF9800)), center = beaconCenter, radius = z * 4.2f * flicker),
+                            radius = z * 4.2f * flicker,
+                            center = beaconCenter
+                        )
+                    }
+                    drawCircle(Color(0xFFFF6D00), radius = max(2.2f, z * 0.16f * flicker), center = beaconCenter)
+                    drawCircle(Color(0xFFFFF59D), radius = max(1.2f, z * 0.08f * flicker), center = beaconCenter)
+                }
+                StructureType.BALAI_AGUNG -> {
+                    // Balai Persekutuan: Mercu tanda megah bumbung bertingkat Nusantara & obor berkembar
+                    drawOval(Color(0x4C000000), Offset(p.x - z * 1.42f, p.y + z * 0.36f), Size(z * 2.90f, z * 0.76f))
+                    // Lantai teras batu
+                    drawRoundRect(Color(0xFF8C9499), Offset(p.x - z * 1.30f, p.y - z * 0.16f), Size(z * 2.60f, z * 0.96f), CornerRadius(z * 0.12f, z * 0.12f))
+                    // Dinding dewan kayu berukir
+                    drawRoundRect(Color(0xFF6B3F26), Offset(p.x - z * 1.12f, p.y - z * 0.56f), Size(z * 2.24f, z * 1.18f), CornerRadius(z * 0.10f, z * 0.10f))
+                    // Bumbung tingkat bawah
+                    val lowerRoof = Path().apply {
+                        moveTo(p.x - z * 1.36f, p.y - z * 0.36f)
+                        lineTo(p.x - z * 0.96f, p.y - z * 0.96f)
+                        lineTo(p.x + z * 0.96f, p.y - z * 0.96f)
+                        lineTo(p.x + z * 1.36f, p.y - z * 0.36f)
+                        close()
+                    }
+                    drawPath(lowerRoof, Color(0xFF9E3623))
+                    drawPath(lowerRoof, Color(0xFFFFD166), style = Stroke(width = max(1.5f, z * 0.06f)))
+                    // Bumbung tingkat atas (mahkota emas Nusantara)
+                    val upperRoof = Path().apply {
+                        moveTo(p.x, p.y - z * 1.48f)
+                        lineTo(p.x - z * 0.86f, p.y - z * 0.84f)
+                        lineTo(p.x + z * 0.86f, p.y - z * 0.84f)
+                        close()
+                    }
+                    drawPath(upperRoof, Color(0xFFB8432A))
+                    drawPath(upperRoof, Color(0xFFFFD700), style = Stroke(width = max(1.8f, z * 0.075f)))
+                    // Puncak kubah emas
+                    drawCircle(Color(0xFFFFD700), radius = max(2.2f, z * 0.13f), center = Offset(p.x, p.y - z * 1.50f))
+                    // Gerbang pintu utama + 2 tingkap emas
+                    drawRoundRect(Color(0xFF2E1A12), Offset(p.x - z * 0.26f, p.y + z * 0.08f), Size(z * 0.52f, z * 0.58f), CornerRadius(z * 0.16f, z * 0.16f))
+                    val hallWin = if (nightNow) Color(0xFFFFE082) else Color(0xFFD7A86E)
+                    drawRect(hallWin, topLeft = Offset(p.x - z * 0.84f, p.y - z * 0.12f), size = Size(z * 0.32f, z * 0.28f))
+                    drawRect(hallWin, topLeft = Offset(p.x + z * 0.52f, p.y - z * 0.12f), size = Size(z * 0.32f, z * 0.28f))
+                    // Obor berkembar di kiri kanan tangga
+                    for (side in listOf(-0.98f, 0.98f)) {
+                        val tx = p.x + z * side
+                        val ty = p.y + z * 0.42f
+                        drawCircle(Color(0xFFFF9800), radius = max(2f, z * 0.12f), center = Offset(tx, ty))
+                        drawCircle(Color(0xFFFFF59D), radius = max(1.2f, z * 0.06f), center = Offset(tx, ty))
+                    }
+                    if (nightNow) {
+                        drawCircle(
+                            brush = Brush.radialGradient(listOf(Color(0x77FFD166), Color(0x00FFD166)), center = p, radius = z * 4.4f),
+                            radius = z * 4.4f,
+                            center = p
+                        )
+                    }
+                }
             }
         }
 
@@ -1177,7 +1371,7 @@ private fun DrawScope.drawHeatmapOverlay(
                 }
             }
             for (st in engine.structures) {
-                if (st.type == StructureType.PETAK_TANAMAN || st.type == StructureType.PERIGI) {
+                if (st.type in listOf(StructureType.PETAK_TANAMAN, StructureType.PERIGI, StructureType.JELAPANG, StructureType.RUMAH_UBAT)) {
                     val p = toScreen(st.x, st.y)
                     drawCircle(Color(0x77FFD54F), radius = z * 1.6f, center = p)
                 }

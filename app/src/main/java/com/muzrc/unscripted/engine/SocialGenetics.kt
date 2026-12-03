@@ -157,7 +157,7 @@ class SocialGenetics(private val rng: SecureRandom) {
                 s.childrenIds.size < 6
             ) {
                 val spouse = world.settlers.firstOrNull { it.id == s.spouseId && it.isAlive }
-                val hasHut = world.findNearestStructure(s.x, s.y, listOf(StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN), 35f) != null
+                val hasHut = world.findNearestStructure(s.x, s.y, listOf(StructureType.RUMAH_BATU, StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN), 35f) != null
                 if (spouse != null && hypot(spouse.x - s.x, spouse.y - s.y) < 16f) {
                     val chancePerSec = if (hasHut) 0.0018f else 0.00075f
                     if (rng.nextFloat() < chancePerSec * dt) {
@@ -179,11 +179,12 @@ class SocialGenetics(private val rng: SecureRandom) {
         val gen = max(mother.generation, father?.generation ?: mother.generation) + 1
 
         val avgIq = ((mother.iq + (father?.iq ?: mother.iq)) / 2)
-        val mutatedIq = if (rng.nextInt(100) < 3) {
+        val hallEduBonus = if (world.findNearestStructure(mother.x, mother.y, listOf(StructureType.BALAI_AGUNG), 30f) != null) 4 else 0
+        val mutatedIq = (if (rng.nextInt(100) < 3) {
             if (rng.nextBoolean()) (avgIq + 22 + rng.nextInt(12)) else (avgIq - 18)
         } else {
             avgIq + rng.nextInt(25) - 12
-        }.coerceIn(15, 99)
+        } + hallEduBonus).coerceIn(15, 99)
 
         val geneticPool = (mother.traits + (father?.traits ?: emptySet())).toList()
         val initialTraits = mutableSetOf<Trait>()
@@ -429,14 +430,16 @@ class SocialGenetics(private val rng: SecureRandom) {
 
     fun startVillageFestival(village: VillageInfo, reason: String, durationSec: Float, world: WorldEngine) {
         if (village.festivalTimer > 5f) return
-        val hasFire = world.findNearestStructure(village.centerX, village.centerY, listOf(StructureType.UNGGUN_API), 35f) != null
-        if (!hasFire) return
+        val grandHall = world.findNearestStructure(village.centerX, village.centerY, listOf(StructureType.BALAI_AGUNG), 38f)
+        val hasVenue = grandHall != null || world.findNearestStructure(village.centerX, village.centerY, listOf(StructureType.UNGGUN_API), 35f) != null
+        if (!hasVenue) return
         village.festivalTimer = durationSec
         village.festivalReason = reason
         world.spawnFloatingIcon("🎉", village.centerX, village.centerY)
+        val venueTitle = if (grandHall != null) "Pesta Agung di Balai ${village.name}" else "Pesta Unggun Api di ${village.name}"
         world.chronicle.recordHistoric(
             world.currentYear, world.currentDay,
-            "Pesta Unggun Api di ${village.name}! Penduduk berkumpul meraikan $reason.",
+            "$venueTitle! Penduduk berkumpul meraikan $reason.",
             village.centerX, village.centerY, 6
         )
     }
@@ -486,10 +489,11 @@ class SocialGenetics(private val rng: SecureRandom) {
                 s.inventory.values.any { it >= 2 }
         } ?: return
 
+        val targetMarket = world.findNearestStructure(toV.centerX, toV.centerY, listOf(StructureType.PASAR_BARTER, StructureType.BALAI_AGUNG), 38f)
         trader.currentAction = ActionType.KARAVAN
         trader.caravanTargetVillageId = toV.id
-        trader.targetX = toV.centerX
-        trader.targetY = toV.centerY
+        trader.targetX = targetMarket?.x ?: toV.centerX
+        trader.targetY = targetMarket?.y ?: toV.centerY
         trader.thoughtText = "Membawa lebihan barang berdagang ke ${toV.name}."
         trader.decisionCooldown = 6f
         world.spawnFloatingIcon("🎒", trader.x, trader.y)
@@ -513,9 +517,11 @@ class SocialGenetics(private val rng: SecureRandom) {
             }
         }
         // Walaupun tiada barter langsung, ziarah aman eratkan persahabatan dua kampung
+        val atMarket = world.findNearestStructure(trader.x, trader.y, listOf(StructureType.PASAR_BARTER, StructureType.BALAI_AGUNG), 16f) != null
+        val dipGain = if (atMarket) 14f else 8f
         locals.firstOrNull()?.let { host ->
-            trader.adjustAffinity(host.id, 8f)
-            host.adjustAffinity(trader.id, 8f)
+            trader.adjustAffinity(host.id, dipGain)
+            host.adjustAffinity(trader.id, dipGain)
             if (!traded) {
                 world.spawnFloatingIcon("🤝", trader.x, trader.y)
             }
@@ -587,7 +593,9 @@ class SocialGenetics(private val rng: SecureRandom) {
             if (crowd.size < 3) continue
 
             val victim = crowd.firstOrNull { it.ailment == AilmentType.NONE && it.countItem(ItemType.HERBA) == 0 } ?: continue
-            val spreadChance = if (victim.health < 75f || victim.hunger > 60f) 14 else 6
+            val hasClinic = world.structures.any { it.type == StructureType.RUMAH_UBAT && it.villageId == carrier.villageId }
+            val baseSpread = if (victim.health < 75f || victim.hunger > 60f) 14 else 6
+            val spreadChance = if (hasClinic) (baseSpread / 2).coerceAtLeast(2) else baseSpread
             if (rng.nextInt(100) < spreadChance) {
                 victim.ailment = AilmentType.JANGKITAN
                 victim.ailmentSeverity = 45f
@@ -617,11 +625,13 @@ class SocialGenetics(private val rng: SecureRandom) {
     }
 
     private fun checkVillageDesperationRaid(attackerVillage: VillageInfo, targetVillage: VillageInfo, world: WorldEngine) {
-        val ownFood = world.structures.filter { it.villageId == attackerVillage.id && it.type == StructureType.RAK_SALAI }.sumOf { it.storedFood }
+        val ownFood = world.structures.filter {
+            it.villageId == attackerVillage.id && (it.type == StructureType.RAK_SALAI || it.type == StructureType.JELAPANG)
+        }.sumOf { it.storedFood }
         if (ownFood > 0) return
 
         val targetRack = world.structures.firstOrNull {
-            it.villageId == targetVillage.id && it.type == StructureType.RAK_SALAI && it.storedFood > 0
+            it.villageId == targetVillage.id && (it.type == StructureType.JELAPANG || it.type == StructureType.RAK_SALAI) && it.storedFood > 0
         } ?: return
 
         val desperateRaiders = world.settlers.filter { s ->
@@ -667,8 +677,9 @@ class SocialGenetics(private val rng: SecureRandom) {
             val raiderArmed = raider.countItem(ItemType.LEMBING) > 0 || raider.countItem(ItemType.KAPAK_BATU) > 0
             val defArmed = defender.countItem(ItemType.LEMBING) > 0 || defender.countItem(ItemType.KAPAK_BATU) > 0
 
-            val dmgToRaider = if (defArmed) 32f else 18f
-            val dmgToDef = if (raiderArmed) 28f else 14f
+            val hasWatchtower = world.findNearestStructure(targetRack.x, targetRack.y, listOf(StructureType.MENARA_KAWAL), 24f) != null
+            val dmgToRaider = (if (defArmed) 32f else 18f) + (if (hasWatchtower) 16f else 0f)
+            val dmgToDef = (if (raiderArmed) 28f else 14f) * (if (hasWatchtower) 0.55f else 1.0f)
 
             raider.health = (raider.health - dmgToRaider).coerceAtLeast(0f)
             raider.ailment = AilmentType.LUKA_BERDARAH

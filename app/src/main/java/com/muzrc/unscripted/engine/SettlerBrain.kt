@@ -37,7 +37,7 @@ class SettlerBrain(private val rng: SecureRandom) {
             val anchorY = parent?.y ?: fire?.y ?: settler.y
             if (settler.hunger >= 60f) {
                 if (!eatFromBag(settler, world)) {
-                    val rack = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.RAK_SALAI), 30f)
+                    val rack = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.JELAPANG, StructureType.RAK_SALAI), 34f)
                     if (rack != null && rack.storedFood > 0) {
                         settler.currentAction = ActionType.CARI_MAKAN
                         settler.targetStructureId = rack.id
@@ -87,7 +87,7 @@ class SettlerBrain(private val rng: SecureRandom) {
 
         // 2. Pengsan tenaga kosong atau malam tenang
         if (settler.energy <= 12f || (world.isNight() && settler.energy < 65f && settler.thirst < 75f && settler.hunger < 75f)) {
-            val shelter = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN), 35f)
+            val shelter = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.RUMAH_BATU, StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN), 38f)
             val fire = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.UNGGUN_API), 35f)
             val restSpot = shelter ?: fire
             settler.currentAction = ActionType.TIDUR
@@ -144,7 +144,7 @@ class SettlerBrain(private val rng: SecureRandom) {
                 return
             }
             val fireLaw = CraftRules.structureLaws.first { it.output == StructureType.UNGGUN_API }
-            if (CraftRules.canBuild(settler, fireLaw)) {
+            if (CraftRules.canBuild(settler, fireLaw, world.civStage)) {
                 settler.currentAction = ActionType.BINA
                 settler.targetX = settler.x
                 settler.targetY = settler.y
@@ -166,6 +166,16 @@ class SettlerBrain(private val rng: SecureRandom) {
                 settler.ailmentSeverity = 0f
                 settler.thoughtText = if (cured != AilmentType.NONE) "Merawat ${cured.label} dengan Herba Hutan." else "Menggunakan Herba Hutan untuk pulihkan tenaga."
                 settler.decisionCooldown = 2.5f
+                return
+            }
+            val clinic = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.RUMAH_UBAT), 45f)
+            if (clinic != null) {
+                settler.currentAction = ActionType.RAWAT_DIRI
+                settler.targetStructureId = clinic.id
+                settler.targetX = clinic.x + (rng.nextFloat() - 0.5f) * 1.6f
+                settler.targetY = clinic.y + (rng.nextFloat() - 0.5f) * 1.6f
+                settler.thoughtText = "Mendapatkan rawatan herba di Rumah Tabib."
+                settler.decisionCooldown = 2.8f
                 return
             }
             val herbNode = world.findNearestResource(settler.x, settler.y, listOf(ResourceType.HERBA), 60f)
@@ -219,13 +229,13 @@ class SettlerBrain(private val rng: SecureRandom) {
                 settler.decisionCooldown = 2.5f
                 return
             }
-            val rack = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.RAK_SALAI), 40f)
+            val rack = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.JELAPANG, StructureType.RAK_SALAI), 44f)
             if (rack != null && rack.storedFood > 0) {
                 settler.currentAction = ActionType.CARI_MAKAN
                 settler.targetStructureId = rack.id
                 settler.targetX = rack.x
                 settler.targetY = rack.y
-                settler.thoughtText = "Lapar (${settler.hunger.toInt()}%), ambil makanan dari Rak Salai."
+                settler.thoughtText = "Lapar (${settler.hunger.toInt()}%), ambil bekalan dari ${rack.type.label}."
                 settler.decisionCooldown = 2.5f
                 return
             }
@@ -257,13 +267,13 @@ class SettlerBrain(private val rng: SecureRandom) {
         // 6B. Tradisi Pesta Unggun Api (Jika kampung sedang meraikan sesuatu & tidak kebuluran)
         val homeVillage = world.villages.firstOrNull { it.id == settler.villageId }
         if (homeVillage != null && homeVillage.festivalTimer > 0f && settler.hunger < 72f && settler.thirst < 72f) {
-            val fire = world.findNearestStructure(homeVillage.centerX, homeVillage.centerY, listOf(StructureType.UNGGUN_API), 35f)
-            if (fire != null) {
+            val venue = world.findNearestStructure(homeVillage.centerX, homeVillage.centerY, listOf(StructureType.BALAI_AGUNG, StructureType.UNGGUN_API), 38f)
+            if (venue != null) {
                 settler.currentAction = ActionType.BERPESTA
-                settler.targetStructureId = fire.id
-                settler.targetX = fire.x + (rng.nextFloat() - 0.5f) * 4.5f
-                settler.targetY = fire.y + (rng.nextFloat() - 0.5f) * 4.5f
-                settler.thoughtText = "Meraikan ${homeVillage.festivalReason} di unggun api!"
+                settler.targetStructureId = venue.id
+                settler.targetX = venue.x + (rng.nextFloat() - 0.5f) * 4.8f
+                settler.targetY = venue.y + (rng.nextFloat() - 0.5f) * 4.8f
+                settler.thoughtText = "Meraikan ${homeVillage.festivalReason} di ${venue.type.label}!"
                 settler.decisionCooldown = 3.5f
                 return
             }
@@ -292,24 +302,33 @@ class SettlerBrain(private val rng: SecureRandom) {
             })
         }
 
-        // B. Bina struktur penting (termasuk Jambatan Kayu & Bengkel Tukang)
+        // B. Bina struktur penting (termasuk bangunan Era Pekan & Persekutuan)
         val buildable = CraftRules.structureLaws.filter { law ->
-            CraftRules.canBuild(settler, law) &&
-                world.countStructuresNear(settler.x, settler.y, law.output, 24f) < when (law.output) {
+            CraftRules.canBuild(settler, law, world.civStage) &&
+                world.countStructuresNear(settler.x, settler.y, law.output, 26f) < when (law.output) {
                     StructureType.UNGGUN_API -> 1
                     StructureType.RAK_SALAI -> 1
                     StructureType.PERIGI -> 1
                     StructureType.BENGKEL_TUKANG -> 1
+                    StructureType.JELAPANG -> 1
+                    StructureType.RUMAH_UBAT -> 1
+                    StructureType.PASAR_BARTER -> 1
+                    StructureType.BALAI_AGUNG -> 1
+                    StructureType.MENARA_KAWAL -> 2
                     StructureType.JAMBATAN_KAYU -> 2
                     StructureType.PETAK_TANAMAN -> 3
                     StructureType.PAGAR_KAYU -> 3
+                    StructureType.RUMAH_BATU -> 4
                     else -> 4
                 }
         }
         if (buildable.isNotEmpty()) {
-            val weight = (36 + settler.iq / 2).coerceAtLeast(15)
-            candidates.add(weight to {
-                val chosen = buildable[rng.nextInt(buildable.size)]
+            val hasTierUpgrade = buildable.any { it.minStage.stageNumber >= 4 }
+            val weight = (if (hasTierUpgrade) 48 else 36) + settler.iq / 2
+            candidates.add(weight.coerceAtLeast(15) to {
+                val tierPriority = buildable.filter { it.minStage.stageNumber >= 4 }
+                val pool = if (tierPriority.isNotEmpty() && rng.nextInt(100) < 65) tierPriority else buildable
+                val chosen = pool[rng.nextInt(pool.size)]
                 settler.currentAction = ActionType.BINA
                 if (chosen.output == StructureType.JAMBATAN_KAYU) {
                     val waterPt = world.findNearestWaterTile(settler.x, settler.y)
@@ -342,7 +361,7 @@ class SettlerBrain(private val rng: SecureRandom) {
         // D. Kumpul bahan alam
         val gatherWeight = if (settler.traits.contains(Trait.RAJIN)) 50 else if (settler.traits.contains(Trait.PEMALAS)) 15 else 34
         candidates.add(gatherWeight to {
-            val desiredTypes = pickDesiredResources(settler)
+            val desiredTypes = pickDesiredResources(settler, world)
             val node = world.findNearestResource(settler.x, settler.y, desiredTypes, 60f)
             if (node != null) {
                 settler.currentAction = if (node.type == ResourceType.POKOK_BALAK) ActionType.TEBANG_KAYU else ActionType.KUTIP_SUMBER
@@ -356,16 +375,27 @@ class SettlerBrain(private val rng: SecureRandom) {
             settler.decisionCooldown = 2.5f
         })
 
-        // E. Bersosial & Berbarter di unggun api
-        val fire = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.UNGGUN_API), 45f)
-        if (fire != null) {
-            val socialWeight = if (settler.traits.contains(Trait.PEMURAH) || settler.traits.contains(Trait.PENYAYANG) || settler.isChief) 38 else 22
+        // E. Bersosial & Berbarter di Pasar Pekan, Balai Persekutuan atau Unggun Api
+        val hub = world.findNearestStructure(
+            settler.x, settler.y,
+            listOf(StructureType.PASAR_BARTER, StructureType.BALAI_AGUNG, StructureType.UNGGUN_API),
+            48f
+        )
+        if (hub != null) {
+            val hubBonus = if (hub.type == StructureType.PASAR_BARTER || hub.type == StructureType.BALAI_AGUNG) 8 else 0
+            val socialWeight = (if (settler.traits.contains(Trait.PEMURAH) || settler.traits.contains(Trait.PENYAYANG) || settler.isChief) 38 else 22) + hubBonus
             candidates.add(socialWeight to {
-                settler.currentAction = ActionType.BERSOSIAL
-                settler.targetStructureId = fire.id
-                settler.targetX = fire.x + (rng.nextFloat() - 0.5f) * 4f
-                settler.targetY = fire.y + (rng.nextFloat() - 0.5f) * 4f
-                settler.thoughtText = if (settler.isChief) "Memantau keharmonian penduduk di unggun api." else "Berehat, berbual & berbarter di unggun api."
+                settler.currentAction = if (hub.type == StructureType.PASAR_BARTER) ActionType.BARTER else ActionType.BERSOSIAL
+                settler.targetStructureId = hub.id
+                settler.targetX = hub.x + (rng.nextFloat() - 0.5f) * 4.2f
+                settler.targetY = hub.y + (rng.nextFloat() - 0.5f) * 4.2f
+                settler.thoughtText = when {
+                    settler.isChief && hub.type == StructureType.BALAI_AGUNG -> "Mempengerusikan muafakat di Balai Persekutuan."
+                    settler.isChief -> "Memantau keharmonian penduduk di ${hub.type.label}."
+                    hub.type == StructureType.PASAR_BARTER -> "Menuju ke Pasar Pekan untuk berdagang & berbarter."
+                    hub.type == StructureType.BALAI_AGUNG -> "Berkumpul menimba ilmu di Balai Persekutuan."
+                    else -> "Berehat, berbual & berbarter di unggun api."
+                }
                 settler.decisionCooldown = 3.0f
             })
         }
@@ -447,19 +477,30 @@ class SettlerBrain(private val rng: SecureRandom) {
         }
     }
 
-    private fun pickDesiredResources(settler: Settler): List<ResourceType> {
+    private fun pickDesiredResources(settler: Settler, world: WorldEngine): List<ResourceType> {
         val list = mutableListOf<ResourceType>()
+        val isAdvancedEra = world.civStage.stageNumber >= CivStage.PEKAN.stageNumber
+        val woodTarget = if (isAdvancedEra) 6 else 3
+        val clayTarget = if (isAdvancedEra) 4 else 2
+        val stoneTarget = if (isAdvancedEra) 4 else if (world.civStage.stageNumber >= CivStage.TUKANG.stageNumber) 3 else 0
+
         if (settler.countItem(ItemType.BATU_TAJAM) < 2) list.add(ResourceType.BATU_TAJAM)
         if (settler.countItem(ItemType.RANTING) < 3) list.add(ResourceType.RANTING)
         if (settler.countItem(ItemType.ROTAN) < 2) list.add(ResourceType.ROTAN)
-        if (settler.countItem(ItemType.KAYU) < 3) list.add(ResourceType.POKOK_BALAK)
-        if (settler.countItem(ItemType.TANAH_LIAT) < 2 && settler.iq >= 50) list.add(ResourceType.TANAH_LIAT)
-        if (settler.countItem(ItemType.HERBA) < 2 && (settler.traits.contains(Trait.PENYAYANG) || settler.traits.contains(Trait.PEMURAH))) {
+        if (settler.countItem(ItemType.KAYU) < woodTarget) list.add(ResourceType.POKOK_BALAK)
+        if (stoneTarget > 0 && settler.countItem(ItemType.BATU_BULAT) < stoneTarget && settler.iq >= 52) {
+            list.add(ResourceType.BATU_BULAT)
+        }
+        if (settler.countItem(ItemType.TANAH_LIAT) < clayTarget && settler.iq >= 50) {
+            list.add(ResourceType.TANAH_LIAT)
+        }
+        val herbTarget = if (isAdvancedEra && settler.iq >= 62) 3 else 2
+        if (settler.countItem(ItemType.HERBA) < herbTarget && (isAdvancedEra || settler.traits.contains(Trait.PENYAYANG) || settler.traits.contains(Trait.PEMURAH))) {
             list.add(ResourceType.HERBA)
         }
         if (settler.totalFoodInBag() < 2) list.add(ResourceType.SEMAK_BUAH)
         if (list.isEmpty()) {
-            list.addAll(listOf(ResourceType.POKOK_BALAK, ResourceType.SEMAK_BUAH, ResourceType.BATU_TAJAM, ResourceType.ROTAN))
+            list.addAll(listOf(ResourceType.POKOK_BALAK, ResourceType.BATU_BULAT, ResourceType.TANAH_LIAT, ResourceType.SEMAK_BUAH, ResourceType.ROTAN))
         }
         return list
     }

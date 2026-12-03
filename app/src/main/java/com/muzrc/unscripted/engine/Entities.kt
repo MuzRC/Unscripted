@@ -106,7 +106,15 @@ enum class StructureType(val label: String) {
     PAGAR_KAYU("Pagar Pancang"),
     JAMBATAN_KAYU("Jambatan Kayu"),
     BENGKEL_TUKANG("Bengkel Tukang"),
-    BATU_NISAN("Pusara")
+    BATU_NISAN("Pusara"),
+    // Bangunan Era Pekan Makmur (Tahap 4+)
+    RUMAH_BATU("Rumah Batu"),
+    JELAPANG("Jelapang Besar"),
+    RUMAH_UBAT("Rumah Tabib"),
+    PASAR_BARTER("Pasar Pekan"),
+    // Bangunan Era Persekutuan Penempatan (Tahap 5)
+    MENARA_KAWAL("Menara Kawalan"),
+    BALAI_AGUNG("Balai Persekutuan")
 }
 
 enum class ActionType(val label: String, val icon: String) {

@@ -26,7 +26,8 @@ data class StructureLaw(
     val output: StructureType,
     val ingredients: Map<ItemType, Int>,
     val minIq: Int,
-    val discoveryNote: String
+    val discoveryNote: String,
+    val minStage: CivStage = CivStage.NOMAD
 )
 
 object CraftRules {
@@ -165,6 +166,50 @@ object CraftRules {
             ingredients = mapOf(ItemType.BATU_BULAT to 3, ItemType.TANAH_LIAT to 2),
             minIq = 68,
             discoveryNote = "menggali Takungan Perigi batu sebagai penyelamat air musim kering"
+        ),
+        // --- ERA PEKAN MAKMUR (TAHAP 4+) ---
+        StructureLaw(
+            output = StructureType.JELAPANG,
+            ingredients = mapOf(ItemType.KAYU to 5, ItemType.TANAH_LIAT to 3, ItemType.ROTAN to 2),
+            minIq = 60,
+            discoveryNote = "mendirikan Jelapang Besar bertiang batu untuk menyimpan bekalan makanan pekan",
+            minStage = CivStage.PEKAN
+        ),
+        StructureLaw(
+            output = StructureType.RUMAH_BATU,
+            ingredients = mapOf(ItemType.BATU_BULAT to 4, ItemType.TANAH_LIAT to 3, ItemType.KAYU to 3),
+            minIq = 62,
+            discoveryNote = "menyusun batu dan tanah liat membina Rumah Batu yang kalis api dan ribut",
+            minStage = CivStage.PEKAN
+        ),
+        StructureLaw(
+            output = StructureType.PASAR_BARTER,
+            ingredients = mapOf(ItemType.KAYU to 4, ItemType.DEDAUN to 2, ItemType.ROTAN to 2),
+            minIq = 64,
+            discoveryNote = "membuka Pasar Pekan berkanopi sebagai pusat barter dan pertemuan karavan dagang",
+            minStage = CivStage.PEKAN
+        ),
+        StructureLaw(
+            output = StructureType.RUMAH_UBAT,
+            ingredients = mapOf(ItemType.KAYU to 3, ItemType.TANAH_LIAT to 2, ItemType.HERBA to 3),
+            minIq = 66,
+            discoveryNote = "menubuhkan Rumah Tabib herba untuk merawat penduduk cedera dan mengekang wabak",
+            minStage = CivStage.PEKAN
+        ),
+        // --- ERA PERSEKUTUAN PENEMPATAN (TAHAP 5) ---
+        StructureLaw(
+            output = StructureType.MENARA_KAWAL,
+            ingredients = mapOf(ItemType.KAYU to 5, ItemType.BATU_BULAT to 3, ItemType.ROTAN to 2),
+            minIq = 68,
+            discoveryNote = "mendirikan Menara Kawalan bersuar tinggi bagi melindungi sempadan persekutuan",
+            minStage = CivStage.PERSEKUTUAN
+        ),
+        StructureLaw(
+            output = StructureType.BALAI_AGUNG,
+            ingredients = mapOf(ItemType.KAYU to 6, ItemType.BATU_BULAT to 4, ItemType.TANAH_LIAT to 4),
+            minIq = 75,
+            discoveryNote = "menyiapkan Balai Persekutuan yang megah sebagai pusat ilmu, muafakat dan perayaan",
+            minStage = CivStage.PERSEKUTUAN
         )
     )
 
@@ -174,7 +219,8 @@ object CraftRules {
         return law.ingredients.all { (item, qty) -> settler.countItem(item) >= qty }
     }
 
-    fun canBuild(settler: Settler, law: StructureLaw): Boolean {
+    fun canBuild(settler: Settler, law: StructureLaw, currentStage: CivStage = CivStage.PERSEKUTUAN): Boolean {
+        if (currentStage.stageNumber < law.minStage.stageNumber) return false
         if (settler.iq < law.minIq && !settler.knownStructures.contains(law.output)) return false
         return law.ingredients.all { (item, qty) -> settler.countItem(item) >= qty }
     }
