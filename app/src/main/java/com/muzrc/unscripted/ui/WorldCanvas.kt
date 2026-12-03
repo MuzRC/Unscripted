@@ -59,6 +59,12 @@ fun WorldCanvas(
             style = Paint.Style.FILL
         }
     }
+    val bubbleTextPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 34f
+            textAlign = Paint.Align.CENTER
+        }
+    }
     val labelBorderPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#88FFD166")
@@ -126,7 +132,19 @@ fun WorldCanvas(
                 val t = engine.terrain[idx].toInt()
                 val pos = toScreen(gx.toFloat(), gy.toFloat())
                 when (t) {
-                    1 -> drawRect(waterColor, topLeft = pos, size = Size(tileDrawSize, tileDrawSize))
+                    1 -> {
+                        drawRect(waterColor, topLeft = pos, size = Size(tileDrawSize, tileDrawSize))
+                        if (z >= 11f && ((gx + gy * 3) % 7 == 0)) {
+                            val drift = ((tickRead * 0.04f + gx * 0.7f) % 1f) * z * 0.65f
+                            drawLine(
+                                color = Color(0x44AEE4F5),
+                                start = Offset(pos.x + drift, pos.y + z * 0.45f),
+                                end = Offset(pos.x + drift + z * 0.35f, pos.y + z * 0.45f),
+                                strokeWidth = max(1.2f, z * 0.06f),
+                                cap = StrokeCap.Round
+                            )
+                        }
+                    }
                     2 -> drawRect(bankColor, topLeft = pos, size = Size(tileDrawSize, tileDrawSize))
                     3 -> drawRect(rockTileColor, topLeft = pos, size = Size(tileDrawSize, tileDrawSize))
                     else -> {
@@ -363,6 +381,45 @@ fun WorldCanvas(
                     drawCircle(Color(0xFFEF476F), radius = z * 0.12f, center = Offset(p.x + z * 0.24f, p.y - z * 0.48f))
                 s.pregnancyTimer >= 0f ->
                     drawCircle(Color(0xFFF48FB1), radius = z * 0.11f, center = Offset(p.x - z * 0.22f, p.y - z * 0.46f))
+            }
+        }
+
+        // 5B. Kesan Persekitaran: Asap Unggun & Habuk Kayu
+        for (pt in engine.particles) {
+            if (pt.x < minGx - 2 || pt.x > maxGx + 2 || pt.y < minGy - 2 || pt.y > maxGy + 2) continue
+            val p = toScreen(pt.x, pt.y)
+            val ratio = (pt.life / pt.maxLife).coerceIn(0f, 1f)
+            when (pt.type) {
+                ParticleType.SMOKE -> {
+                    val radius = z * (0.18f + (1f - ratio) * 0.34f)
+                    drawCircle(
+                        color = Color(0xFFCFD8DC).copy(alpha = ratio * 0.38f),
+                        radius = radius,
+                        center = p
+                    )
+                }
+                ParticleType.WOODCHIP -> {
+                    drawCircle(
+                        color = Color(0xFFD7A86E).copy(alpha = ratio * 0.9f),
+                        radius = max(2f, z * 0.08f),
+                        center = p
+                    )
+                }
+            }
+        }
+
+        // 5C. Buih Aksi Mini Terapung (❤️ 💡 🤝 ⚔️ 🩺 🎒)
+        if (engine.floatingIcons.isNotEmpty()) {
+            drawIntoCanvas { canvas ->
+                val native = canvas.nativeCanvas
+                for (fi in engine.floatingIcons) {
+                    if (fi.x < minGx - 3 || fi.x > maxGx + 3 || fi.y < minGy - 3 || fi.y > maxGy + 3) continue
+                    val p = toScreen(fi.x, fi.y)
+                    val alpha = ((fi.life / fi.maxLife).coerceIn(0f, 1f) * 255).toInt()
+                    bubbleTextPaint.alpha = alpha
+                    bubbleTextPaint.textSize = (z * 1.15f).coerceIn(22f, 44f)
+                    native.drawText(fi.icon, p.x, p.y - z * 0.65f, bubbleTextPaint)
+                }
             }
         }
 

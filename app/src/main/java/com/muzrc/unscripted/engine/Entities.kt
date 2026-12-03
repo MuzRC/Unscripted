@@ -115,6 +115,7 @@ enum class ActionType(val label: String, val icon: String) {
     RAWAT_RAKAN("Merawat penduduk", "🩺"),
     TANAM_TUAI("Menjaga kebun", "🌱"),
     BARTER("Bertukar barang", "🤝"),
+    KARAVAN("Karavan dagang", "🎒"),
     HIJRAH("Membuka kampung baharu", "🏕️"),
     SERBU("Rampasan sumber!", "⚔️"),
     BERSOSIAL("Berbual di unggun", "💬"),
@@ -127,6 +128,52 @@ enum class WildlifeKind(val label: String, val isPredator: Boolean) {
     RUSA("Rusa", false),
     BABI_HUTAN("Babi Hutan", false),
     PEMANGSA_MALAM("Harimau Dahan", true)
+}
+
+enum class ParticleType {
+    SMOKE,
+    WOODCHIP
+}
+
+data class WorldParticle(
+    val type: ParticleType,
+    var x: Float,
+    var y: Float,
+    var vx: Float,
+    var vy: Float,
+    var life: Float,
+    val maxLife: Float
+)
+
+data class FloatingIcon(
+    val icon: String,
+    var x: Float,
+    var y: Float,
+    var life: Float = 2.6f,
+    val maxLife: Float = 2.6f
+)
+
+data class YearlySnapshot(
+    val year: Int,
+    val population: Int,
+    val totalFood: Int,
+    val avgIq: Int
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("year", year)
+        put("population", population)
+        put("totalFood", totalFood)
+        put("avgIq", avgIq)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): YearlySnapshot = YearlySnapshot(
+            year = obj.optInt("year", 1),
+            population = obj.optInt("population", 0),
+            totalFood = obj.optInt("totalFood", 0),
+            avgIq = obj.optInt("avgIq", 50)
+        )
+    }
 }
 
 data class VillageInfo(
@@ -339,6 +386,7 @@ data class Settler(
     var isChief: Boolean = false,
     var migrationTargetX: Float = -1f,
     var migrationTargetY: Float = -1f,
+    var caravanTargetVillageId: Int? = null,
 
     // State & Brain Guards
     var currentAction: ActionType = ActionType.IDLE,

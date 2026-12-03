@@ -48,6 +48,8 @@ class WorldEngine(
     val wildlife = mutableListOf<Wildlife>()
     val villages = mutableListOf<VillageInfo>()
     val wildfires = mutableListOf<FireSpot>()
+    val floatingIcons = mutableListOf<FloatingIcon>()
+    val particles = mutableListOf<WorldParticle>()
     val chronicle = ChronicleEngine()
 
     private val cryptoRng = SecureRandom()
@@ -77,6 +79,7 @@ class WorldEngine(
     private var recentDeathsThisDecade: Int = 0
     private var socialPulseAccum: Float = 0f
     private var rainTickSoundAccum: Float = 0f
+    private var smokeEmitAccum: Float = 0f
 
     // Name banks
     private val borneoMale = listOf("Awang", "Lajim", "Kinsung", "Matusin", "Anding", "Bansuang", "Majimbun", "Tinus", "Gundohing", "Jaimon", "Raimin", "Saiman", "Daud", "Haris", "Rizal", "Jali")
@@ -91,6 +94,27 @@ class WorldEngine(
     }
 
     fun allocateId(): Int = nextEntityId++
+
+    fun spawnFloatingIcon(icon: String, x: Float, y: Float) {
+        if (floatingIcons.size >= 40) floatingIcons.removeAt(0)
+        floatingIcons.add(FloatingIcon(icon = icon, x = x, y = y))
+    }
+
+    fun spawnParticles(type: ParticleType, x: Float, y: Float, count: Int) {
+        repeat(count) {
+            if (particles.size >= 90) particles.removeAt(0)
+            val vx = when (type) {
+                ParticleType.SMOKE -> (cryptoRng.nextFloat() - 0.5f) * 0.45f
+                ParticleType.WOODCHIP -> (cryptoRng.nextFloat() - 0.5f) * 2.2f
+            }
+            val vy = when (type) {
+                ParticleType.SMOKE -> -(0.55f + cryptoRng.nextFloat() * 0.65f)
+                ParticleType.WOODCHIP -> (cryptoRng.nextFloat() - 0.5f) * 2.2f
+            }
+            val life = if (type == ParticleType.SMOKE) 2.2f else 0.7f
+            particles.add(WorldParticle(type, x, y, vx, vy, life, life))
+        }
+    }
 
     fun generateNextPersonName(gender: Gender): String = pickName(gender, nextEntityId)
 
@@ -117,6 +141,8 @@ class WorldEngine(
         wildlife.clear()
         villages.clear()
         wildfires.clear()
+        floatingIcons.clear()
+        particles.clear()
         chronicle.reset()
 
         totalSimSeconds = 15.0
@@ -286,6 +312,7 @@ class WorldEngine(
             "${config.pioneerCount} perintis melangkah ke ${config.terrainPreset.label} $toolDesc. Kisah tamadun bermula.",
             centerX, spawnY, 9
         )
+        recordCurrentYearMetrics()
     }
 
     private fun spawnNodes(type: ResourceType, count: Int, maxAmt: Int, rng: Random, preferBank: Boolean) {
@@ -388,6 +415,8 @@ class WorldEngine(
             }
         }
 
+        updateVisualEffects(realDeltaSec.coerceAtMost(0.1f))
+
         val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
         if (elapsedMs > 28.0 && speedMultiplier > 3) {
             speedMultiplier = if (speedMultiplier >= 20) 10 else 3
@@ -433,6 +462,7 @@ class WorldEngine(
 
     private fun onNewYear() {
         updateCivilizationStageAndNames()
+        recordCurrentYearMetrics()
         chronicle.evaluateEraName(
             year = currentYear,
             population = settlers.size,
@@ -451,6 +481,47 @@ class WorldEngine(
         if (currentYear - lastAutoSaveYear >= autoSaveIntervalYears.coerceAtLeast(1)) {
             lastAutoSaveYear = currentYear
             needsAutoSave = true
+        }
+    }
+
+    private fun recordCurrentYearMetrics() {
+        val food = settlers.sumOf { it.totalFoodInBag() } + structures.sumOf { it.storedFood }
+        val avgIq = if (settlers.isEmpty()) 0 else settlers.map { it.iq }.average().toInt()
+        chronicle.recordYearSnapshot(currentYear, settlers.size, food, avgIq)
+    }
+
+    private fun updateVisualEffects(realDt: Float) {
+        // Kemaskini buih aksi terapung
+        val iconIt = floatingIcons.iterator()
+        while (iconIt.hasNext()) {
+            val fi = iconIt.next()
+            fi.life -= realDt
+            fi.y -= 0.45f * realDt
+            if (fi.life <= 0f) iconIt.remove()
+        }
+
+        // Kemaskini zarah asap & habuk kayu
+        val pIt = particles.iterator()
+        while (pIt.hasNext()) {
+            val p = pIt.next()
+            p.life -= realDt
+            p.x += p.vx * realDt
+            p.y += p.vy * realDt
+            if (p.life <= 0f) pIt.remove()
+        }
+
+        // Jana asap halus daripada unggun api yang menyala & kebakaran padang
+        smokeEmitAccum += realDt
+        if (smokeEmitAccum >= 0.45f) {
+            smokeEmitAccum = 0f
+            for (st in structures) {
+                if (st.type == StructureType.UNGGUN_API && st.fuel > 5f) {
+                    spawnParticles(ParticleType.SMOKE, st.x, st.y - 0.25f, 1)
+                }
+            }
+            for (wf in wildfires) {
+                spawnParticles(ParticleType.SMOKE, wf.x, wf.y - 0.3f, 1)
+            }
         }
     }
 
@@ -494,6 +565,8 @@ class WorldEngine(
             }
         } else if (currentWeather == WeatherType.HUJAN && wildfires.isNotEmpty()) {
             wildfires.clear()
+        floatingIcons.clear()
+        particles.clear()
             chronicle.recordLive(currentYear, currentDay, "Hujan lebat memadamkan kebakaran padang.", gridSize / 2f, gridSize / 2f, 5)
         }
     }
@@ -707,6 +780,7 @@ class WorldEngine(
         // Pruning kematian segera + kekosongan kuasa jika Tetua meninggal
         for (dead in deadList) {
             settlers.remove(dead)
+            socialGenetics.handleInheritance(dead, this)
             recentDeathsThisDecade++
             if (dead.isChief) {
                 for (m in settlers.filter { it.villageId == dead.villageId }) {
@@ -747,6 +821,9 @@ class WorldEngine(
                 s.currentAction = ActionType.IDLE
                 s.decisionCooldown = 0f
             }
+            ActionType.KARAVAN -> {
+                socialGenetics.handleCaravanArrival(s, this)
+            }
             ActionType.SERBU -> {
                 val rack = s.targetStructureId?.let { id -> structures.firstOrNull { it.id == id } }
                 if (rack != null) {
@@ -766,6 +843,7 @@ class WorldEngine(
                         patient.adjustRespect(s.id, 14f)
                         patient.adjustAffinity(s.id, 15f)
                         s.healsGiven++
+                        spawnFloatingIcon("🩺", patient.x, patient.y)
                         broadcastRespect(s.id, s.villageId, 4f)
                         chronicle.recordLive(currentYear, currentDay, "${s.displayName} merawat ${patient.displayName} dengan Herba Hutan.", s.x, s.y, 5)
                     }
@@ -844,6 +922,7 @@ class WorldEngine(
                             ResourceType.POKOK_BALAK -> {
                                 s.addItem(ItemType.DEDAUN, 1)
                                 soundEngine?.playGatherTap()
+                                spawnParticles(ParticleType.WOODCHIP, node.x, node.y, 4)
                                 ItemType.KAYU
                             }
                             ResourceType.RANTING -> ItemType.RANTING
@@ -1025,6 +1104,7 @@ class WorldEngine(
 
     fun onCraftDiscovered(settler: Settler, law: CraftLaw) {
         soundEngine?.playDiscoveryChime()
+        spawnFloatingIcon("💡", settler.x, settler.y)
         broadcastRespect(settler.id, settler.villageId, 7f)
         val key = "CRAFT_${law.output.name}"
         if (chronicle.firstDiscoveries.add(key)) {
@@ -1047,6 +1127,7 @@ class WorldEngine(
     fun spawnStructure(type: StructureType, x: Float, y: Float, builder: Settler) {
         structures.add(Structure(nextEntityId++, type, x, y, ownerId = builder.id, villageId = builder.villageId))
         soundEngine?.playDiscoveryChime()
+        spawnFloatingIcon("💡", x, y)
         broadcastRespect(builder.id, builder.villageId, 5f)
         val key = "STRUCT_${type.name}"
         if (chronicle.firstDiscoveries.add(key)) {
@@ -1268,10 +1349,13 @@ class WorldEngine(
             }
         }
         wildfires.clear()
+        floatingIcons.clear()
+        particles.clear()
         root.optJSONArray("wildfires")?.let { arr ->
             for (i in 0 until arr.length()) wildfires.add(FireSpot.fromJson(arr.getJSONObject(i)))
         }
         root.optJSONObject("chronicle")?.let { chronicle.loadFromJson(it) }
+        if (chronicle.yearlyHistory.isEmpty()) recordCurrentYearMetrics()
 
         footpaths.fill(0)
         root.optJSONArray("footpathsSparse")?.let { arr ->

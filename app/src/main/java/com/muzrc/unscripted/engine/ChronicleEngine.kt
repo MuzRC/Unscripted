@@ -95,6 +95,7 @@ class ChronicleEngine {
     val permanentBook = mutableListOf<ChronicleEntry>()
     val tombstones = mutableListOf<TombstoneRecord>()
     val firstDiscoveries = mutableSetOf<String>()
+    val yearlyHistory = mutableListOf<YearlySnapshot>()
     var currentEraTitle: String = "Bab I: Zaman Perintis"
     var totalBirths: Int = 0
     var totalDeaths: Int = 0
@@ -104,9 +105,21 @@ class ChronicleEngine {
         permanentBook.clear()
         tombstones.clear()
         firstDiscoveries.clear()
+        yearlyHistory.clear()
         currentEraTitle = "Bab I: Zaman Perintis"
         totalBirths = 0
         totalDeaths = 0
+    }
+
+    fun recordYearSnapshot(year: Int, population: Int, totalFood: Int, avgIq: Int) {
+        if (yearlyHistory.isNotEmpty() && yearlyHistory.last().year == year) {
+            yearlyHistory[yearlyHistory.lastIndex] = YearlySnapshot(year, population, totalFood, avgIq)
+        } else {
+            yearlyHistory.add(YearlySnapshot(year, population, totalFood, avgIq))
+            if (yearlyHistory.size > 240) {
+                yearlyHistory.removeAt(0)
+            }
+        }
     }
 
     fun recordLive(year: Int, day: Int, text: String, x: Float, y: Float, importance: Int = 3) {
@@ -201,6 +214,7 @@ class ChronicleEngine {
         put("liveTicker", JSONArray(liveTicker.map { it.toJson() }))
         put("permanentBook", JSONArray(permanentBook.map { it.toJson() }))
         put("tombstones", JSONArray(tombstones.map { it.toJson() }))
+        put("yearlyHistory", JSONArray(yearlyHistory.map { it.toJson() }))
     }
 
     fun loadFromJson(obj: JSONObject) {
@@ -219,6 +233,9 @@ class ChronicleEngine {
         }
         obj.optJSONArray("tombstones")?.let { arr ->
             for (i in 0 until arr.length()) tombstones.add(TombstoneRecord.fromJson(arr.getJSONObject(i)))
+        }
+        obj.optJSONArray("yearlyHistory")?.let { arr ->
+            for (i in 0 until arr.length()) yearlyHistory.add(YearlySnapshot.fromJson(arr.getJSONObject(i)))
         }
         if (totalDeaths == 0 && tombstones.isNotEmpty()) {
             totalDeaths = tombstones.size

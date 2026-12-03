@@ -19,6 +19,9 @@ class SettlerBrain(private val rng: SecureRandom) {
         if (settler.currentAction == ActionType.SERBU && settler.targetStructureId != null) {
             return
         }
+        if (settler.currentAction == ActionType.KARAVAN && settler.caravanTargetVillageId != null && settler.hunger < 85f && settler.thirst < 85f) {
+            return
+        }
 
         // Reset target lama bila buat keputusan baharu
         settler.targetNodeId = null
@@ -405,7 +408,7 @@ class SettlerBrain(private val rng: SecureRandom) {
         if (settler.countItem(ItemType.ROTAN) < 2) list.add(ResourceType.ROTAN)
         if (settler.countItem(ItemType.KAYU) < 3) list.add(ResourceType.POKOK_BALAK)
         if (settler.countItem(ItemType.TANAH_LIAT) < 2 && settler.iq >= 50) list.add(ResourceType.TANAH_LIAT)
-        if (settler.countItem(ItemType.HERBA) < 1 && (settler.traits.contains(Trait.PENYAYANG) || settler.traits.contains(Trait.PEMURAH))) {
+        if (settler.countItem(ItemType.HERBA) < 2 && (settler.traits.contains(Trait.PENYAYANG) || settler.traits.contains(Trait.PEMURAH))) {
             list.add(ResourceType.HERBA)
         }
         if (settler.totalFoodInBag() < 2) list.add(ResourceType.SEMAK_BUAH)

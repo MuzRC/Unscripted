@@ -17,11 +17,13 @@ class SocialGenetics(private val rng: SecureRandom) {
         evaluateCourtshipAndMarriage(world)
         evaluateVillageChiefs(world)
         evaluateSatelliteMigration(world)
+        evaluateCaravanTrade(world)
         evaluateInterVillageConflict(world)
+        evaluateDiseaseContagion(world)
     }
 
     /**
-     * 1. Perkahwinan Organik: Skor keserasian 0-100 + Hidden Spark + Penapis Pertalian Darah
+     * 1. Perkahwinan Organik + Kahwin Rentas Kampung (Pendamaian Generasi)
      */
     private fun evaluateCourtshipAndMarriage(world: WorldEngine) {
         val singles = world.settlers.filter {
@@ -33,15 +35,19 @@ class SocialGenetics(private val rng: SecureRandom) {
         for (a in singles) {
             if (a.id in pairedThisTick || a.gender != Gender.LELAKI) continue
             val candidate = singles.firstOrNull { b ->
+                val sameVillage = b.villageId == a.villageId
+                val dist = hypot(a.x - b.x, a.y - b.y)
                 b.id !in pairedThisTick &&
                     b.gender == Gender.PEREMPUAN &&
-                    b.villageId == a.villageId &&
-                    hypot(a.x - b.x, a.y - b.y) <= 18f &&
-                    !areBloodRelatives(a, b)
+                    !areBloodRelatives(a, b) &&
+                    ((sameVillage && dist <= 18f) || (!sameVillage && dist <= 22f && (a.affinityMap[b.id] ?: 10f) > -35f))
             } ?: continue
 
+            val crossVillage = a.villageId != candidate.villageId
             val compat = computeCompatibility(a, candidate)
-            if (compat >= 62f && rng.nextInt(100) < 35) {
+            val threshold = if (crossVillage) 64f else 62f
+
+            if (compat >= threshold && rng.nextInt(100) < 35) {
                 a.spouseId = candidate.id
                 candidate.spouseId = a.id
                 a.adjustAffinity(candidate.id, 45f)
@@ -51,10 +57,30 @@ class SocialGenetics(private val rng: SecureRandom) {
                 pairedThisTick.add(a.id)
                 pairedThisTick.add(candidate.id)
 
-                val msg = "${a.displayName} dan ${candidate.displayName} mengikat kasih sebagai pasangan hidup."
-                a.addDiary("T${world.currentYear}: Berkahwin dengan ${candidate.displayName}.")
-                candidate.addDiary("T${world.currentYear}: Berkahwin dengan ${a.displayName}.")
-                world.chronicle.recordHistoric(world.currentYear, world.currentDay, msg, a.x, a.y, 6)
+                world.spawnFloatingIcon("❤️", (a.x + candidate.x) / 2f, (a.y + candidate.y) / 2f)
+
+                if (crossVillage) {
+                    val oldVillageName = world.getVillageName(candidate.villageId)
+                    val newVillageName = world.getVillageName(a.villageId)
+                    // Pendamaian organik: tingkatkan hubungan penduduk kedua-dua kampung
+                    for (m1 in world.settlers.filter { it.isAlive && it.villageId == a.villageId }) {
+                        for (m2 in world.settlers.filter { it.isAlive && it.villageId == candidate.villageId }) {
+                            m1.adjustAffinity(m2.id, 18f)
+                            m2.adjustAffinity(m1.id, 18f)
+                        }
+                    }
+                    candidate.villageId = a.villageId
+                    if (a.title.isBlank()) a.title = "Pendamai"
+                    val msg = "Perkahwinan rentas kampung! ${a.displayName} ($newVillageName) dan ${candidate.displayName} ($oldVillageName) bersatu, meredakan ketegangan dua penempatan."
+                    a.addDiary("T${world.currentYear}: Berkahwin rentas kampung dengan ${candidate.displayName}.")
+                    candidate.addDiary("T${world.currentYear}: Berhijrah ke $newVillageName selepas berkahwin dengan ${a.displayName}.")
+                    world.chronicle.recordHistoric(world.currentYear, world.currentDay, msg, a.x, a.y, 8)
+                } else {
+                    val msg = "${a.displayName} dan ${candidate.displayName} mengikat kasih sebagai pasangan hidup."
+                    a.addDiary("T${world.currentYear}: Berkahwin dengan ${candidate.displayName}.")
+                    candidate.addDiary("T${world.currentYear}: Berkahwin dengan ${a.displayName}.")
+                    world.chronicle.recordHistoric(world.currentYear, world.currentDay, msg, a.x, a.y, 6)
+                }
             }
         }
     }
@@ -71,19 +97,15 @@ class SocialGenetics(private val rng: SecureRandom) {
 
     private fun computeCompatibility(a: Settler, b: Settler): Float {
         var score = 38f
-        // Kesamaan sifat & toleransi
         val shared = a.traits.intersect(b.traits).size
         score += shared * 12f
         if (a.traits.contains(Trait.PENYAYANG) || b.traits.contains(Trait.PENYAYANG)) score += 10f
         if (a.traits.contains(Trait.AGRESIF) && b.traits.contains(Trait.PENAKUT)) score -= 14f
-        // Jarak IQ & umur
         val iqDiff = abs(a.iq - b.iq)
         score += (18f - iqDiff * 0.25f).coerceIn(-10f, 18f)
         val ageDiff = abs(a.ageYears - b.ageYears)
         if (ageDiff > 16f) score -= 18f
-        // Affinity semasa
         score += ((a.affinityMap[b.id] ?: 10f) * 0.25f)
-        // Hidden Spark deterministik untuk pasangan (0..22)
         val pairHash = abs((min(a.id, b.id) * 73856093) xor (max(a.id, b.id) * 19349663)) % 23
         score += pairHash.toFloat()
         return score.coerceIn(0f, 100f)
@@ -113,6 +135,7 @@ class SocialGenetics(private val rng: SecureRandom) {
                     world.chronicle.totalBirths++
                     s.childrenIds.add(baby.id)
                     father?.childrenIds?.add(baby.id)
+                    world.spawnFloatingIcon("❤️", s.x, s.y)
 
                     val msg = "Kelahiran baharu! ${s.displayName} melahirkan ${baby.displayName} (Generasi ${baby.generation}, IQ ${baby.iq})."
                     s.addDiary("T${world.currentYear}: Melahirkan ${baby.displayName}.")
@@ -122,7 +145,6 @@ class SocialGenetics(private val rng: SecureRandom) {
                     if (s.childrenIds.size >= 5 && s.title.isBlank()) {
                         s.title = "Ibu Kampung"
                     }
-                    // Hormat naik kepada ibu
                     world.broadcastRespect(s.id, s.villageId, 4f)
                 }
             } else if (
@@ -137,10 +159,8 @@ class SocialGenetics(private val rng: SecureRandom) {
                 val spouse = world.settlers.firstOrNull { it.id == s.spouseId && it.isAlive }
                 val hasHut = world.findNearestStructure(s.x, s.y, listOf(StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN), 35f) != null
                 if (spouse != null && hypot(spouse.x - s.x, spouse.y - s.y) < 16f) {
-                    // Peluang mengandung semula jadi setiap saat simulasi (lebih tinggi jika ada pondok)
                     val chancePerSec = if (hasHut) 0.0014f else 0.00055f
                     if (rng.nextFloat() < chancePerSec * dt) {
-                        // ~0.65 tahun simulasi (sekitar 15 hari untuk nisbah 1:24)
                         s.pregnancyTimer = (world.config.daysPerYear * 60f) * 0.65f
                         s.thoughtText = "Sedang mengandungkan zuriat baharu..."
                     }
@@ -158,7 +178,6 @@ class SocialGenetics(private val rng: SecureRandom) {
         val clan = father?.clanName ?: mother.clanName
         val gen = max(mother.generation, father?.generation ?: mother.generation) + 1
 
-        // Pewarisan IQ: purata ibu bapa ±12 + 3% lompatan gen (mutasi genius/unik)
         val avgIq = ((mother.iq + (father?.iq ?: mother.iq)) / 2)
         val mutatedIq = if (rng.nextInt(100) < 3) {
             if (rng.nextBoolean()) (avgIq + 22 + rng.nextInt(12)) else (avgIq - 18)
@@ -166,7 +185,6 @@ class SocialGenetics(private val rng: SecureRandom) {
             avgIq + rng.nextInt(25) - 12
         }.coerceIn(15, 99)
 
-        // 30% genetik: warisi 1 sifat awal dari ibu atau bapa; 70% lagi dikunci semasa membesar (didikan)
         val geneticPool = (mother.traits + (father?.traits ?: emptySet())).toList()
         val initialTraits = mutableSetOf<Trait>()
         if (geneticPool.isNotEmpty() && rng.nextInt(100) < 75) {
@@ -201,13 +219,12 @@ class SocialGenetics(private val rng: SecureRandom) {
     }
 
     /**
-     * 3. Pembentukan Sifat 70% Didikan Persekitaran ketika Kanak-Kanak -> Remaja (umur 12)
+     * 3. Pembentukan Sifat 70% Didikan Persekitaran (Kanak-Kanak -> Remaja 12 Tahun)
      */
     private fun updateChildhoodMaturation(world: WorldEngine, dt: Float) {
         for (s in world.settlers) {
             if (!s.isAlive || s.traitsLocked) continue
 
-            // Pantau suasana membesar: lapar/stres vs tenang/selamat
             val envDelta = when {
                 s.morale >= 65f && s.hunger < 55f -> 0.4f
                 s.hunger > 75f || s.morale < 35f -> -0.6f
@@ -229,7 +246,7 @@ class SocialGenetics(private val rng: SecureRandom) {
     }
 
     /**
-     * 4. Ketua Kampung Semula Jadi (Social Gravity & Respect Graph)
+     * 4. Ketua Kampung Semula Jadi (Respect Graph)
      */
     private fun evaluateVillageChiefs(world: WorldEngine) {
         for (s in world.settlers) s.isChief = false
@@ -288,7 +305,7 @@ class SocialGenetics(private val rng: SecureRandom) {
      */
     fun tryBarter(a: Settler, b: Settler, world: WorldEngine): Boolean {
         if (a.id == b.id || !a.isAlive || !b.isAlive) return false
-        if ((a.affinityMap[b.id] ?: 10f) < -25f) return false // Bermusuhan -> enggan berdagang
+        if ((a.affinityMap[b.id] ?: 10f) < -25f) return false
 
         val tradeables = listOf(
             ItemType.DAGING_SALAI, ItemType.BUAH, ItemType.HERBA,
@@ -296,8 +313,8 @@ class SocialGenetics(private val rng: SecureRandom) {
             ItemType.PAKAIAN_KULIT, ItemType.KENDI_AIR
         )
 
-        val aOffers = tradeables.filter { a.countItem(it) >= 2 || (it == ItemType.LEMBING && a.countItem(it) >= 2) }
-        val bOffers = tradeables.filter { b.countItem(it) >= 2 || (it == ItemType.LEMBING && b.countItem(it) >= 2) }
+        val aOffers = tradeables.filter { a.countItem(it) >= 2 }
+        val bOffers = tradeables.filter { b.countItem(it) >= 2 }
         if (aOffers.isEmpty() || bOffers.isEmpty()) return false
 
         for (itemA in aOffers) {
@@ -308,7 +325,6 @@ class SocialGenetics(private val rng: SecureRandom) {
                 val bValGive = CraftRules.subjectiveItemValue(b, itemB, isOwnedBySettler = true)
                 val bValGet = CraftRules.subjectiveItemValue(b, itemA, isOwnedBySettler = false)
 
-                // Menang-menang untuk kedua-dua pihak
                 if (aValGet > aValGive * 1.15f && bValGet > bValGive * 1.15f) {
                     if (a.removeItem(itemA, 1) && b.removeItem(itemB, 1)) {
                         a.addItem(itemB, 1)
@@ -321,6 +337,7 @@ class SocialGenetics(private val rng: SecureRandom) {
                         b.currentAction = ActionType.BARTER
                         a.thoughtText = "Tukar ${itemA.label} dengan ${itemB.label} milik ${b.displayName}."
                         b.thoughtText = "Tukar ${itemB.label} dengan ${itemA.label} milik ${a.displayName}."
+                        world.spawnFloatingIcon("🤝", (a.x + b.x) / 2f, (a.y + b.y) / 2f)
                         world.chronicle.recordLive(
                             world.currentYear, world.currentDay,
                             "${a.displayName} berbarter ${itemA.label} dengan ${itemB.label} bersama ${b.displayName}.",
@@ -335,7 +352,7 @@ class SocialGenetics(private val rng: SecureRandom) {
     }
 
     /**
-     * 6. Pembukaan Kampung Satelit Kedua (Push-Pull Migration Math)
+     * 6. Pembukaan Kampung Satelit Kedua
      */
     private fun evaluateSatelliteMigration(world: WorldEngine) {
         if (world.villages.size >= 2) return
@@ -344,7 +361,6 @@ class SocialGenetics(private val rng: SecureRandom) {
         val crowdingThreshold = if (world.config.mapSize == MapSizePreset.SEDERHANA) 18 else 28
         if (v1Members.size < crowdingThreshold) return
 
-        // Cari pasangan muda sihat yang ada sifat peneroka / cukup berani
         val leader = v1Members.firstOrNull { s ->
             s.spouseId != null &&
                 !s.isChief &&
@@ -354,7 +370,6 @@ class SocialGenetics(private val rng: SecureRandom) {
         } ?: return
         val spouse = v1Members.firstOrNull { it.id == leader.spouseId && it.isAlive } ?: return
 
-        // Cari zon subur jauh dari Kampung 1 (sekurang-kurangnya 38% lebar peta)
         val minShift = world.gridSize * 0.36f
         val newSpot = world.findFertileMigrationSpot(v1.centerX, v1.centerY, minShift) ?: return
 
@@ -372,7 +387,6 @@ class SocialGenetics(private val rng: SecureRandom) {
         )
 
         val pioneers = mutableListOf(leader, spouse)
-        // Ajak anak-anak mereka + sehingga 2 orang muda bujang yang rapat
         pioneers.addAll(v1Members.filter { it.id in leader.childrenIds || it.id in spouse.childrenIds })
         pioneers.addAll(
             v1Members.filter { it !in pioneers && it.spouseId == null && it.ageYears >= world.config.adultAge && !it.isChief }
@@ -399,14 +413,160 @@ class SocialGenetics(private val rng: SecureRandom) {
     }
 
     /**
-     * 7. Konflik & Rampasan Sumber Antara Kampung (Tanpa Skrip - Desperation Math)
+     * 7. Karavan Barter Antara Kampung (Jika Aman)
+     */
+    private fun evaluateCaravanTrade(world: WorldEngine) {
+        if (world.villages.size < 2 || world.isNight()) return
+        if (world.settlers.count { it.currentAction == ActionType.KARAVAN } >= 2) return
+        if (rng.nextInt(100) >= 24) return
+
+        val fromIdx = rng.nextInt(world.villages.size)
+        val fromV = world.villages[fromIdx]
+        val toV = world.villages.firstOrNull { it.id != fromV.id } ?: return
+
+        val fromMembers = world.settlers.filter { it.isAlive && it.villageId == fromV.id }
+        val toMembers = world.settlers.filter { it.isAlive && it.villageId == toV.id }
+        if (fromMembers.isEmpty() || toMembers.isEmpty()) return
+
+        // Semak sama ada dua kampung tidak bermusuhan teruk
+        val avgAff = fromMembers.take(5).flatMap { m -> toMembers.take(5).map { o -> m.affinityMap[o.id] ?: 10f } }
+            .ifEmpty { listOf(10f) }.average().toFloat()
+        if (avgAff < -15f) return
+
+        val trader = fromMembers.firstOrNull { s ->
+            s.ageYears >= world.config.adultAge &&
+                !s.isChief &&
+                s.pregnancyTimer < 0f &&
+                s.ailment == AilmentType.NONE &&
+                s.hunger < 55f &&
+                s.thirst < 55f &&
+                s.currentAction !in listOf(ActionType.KARAVAN, ActionType.HIJRAH, ActionType.SERBU, ActionType.LARI) &&
+                s.inventory.values.any { it >= 2 }
+        } ?: return
+
+        trader.currentAction = ActionType.KARAVAN
+        trader.caravanTargetVillageId = toV.id
+        trader.targetX = toV.centerX
+        trader.targetY = toV.centerY
+        trader.thoughtText = "Membawa lebihan barang berdagang ke ${toV.name}."
+        trader.decisionCooldown = 6f
+        world.spawnFloatingIcon("🎒", trader.x, trader.y)
+        world.chronicle.recordLive(
+            world.currentYear, world.currentDay,
+            "${trader.displayName} memulakan karavan dagang menuju ke ${toV.name}.",
+            trader.x, trader.y, 4
+        )
+    }
+
+    fun handleCaravanArrival(trader: Settler, world: WorldEngine) {
+        val targetVid = trader.caravanTargetVillageId
+        val locals = world.settlers.filter {
+            it.isAlive && it.villageId == targetVid && hypot(it.x - trader.x, it.y - trader.y) <= 18f
+        }
+        var traded = false
+        for (local in locals.take(4)) {
+            if (tryBarter(trader, local, world)) {
+                traded = true
+                break
+            }
+        }
+        // Walaupun tiada barter langsung, ziarah aman eratkan persahabatan dua kampung
+        locals.firstOrNull()?.let { host ->
+            trader.adjustAffinity(host.id, 8f)
+            host.adjustAffinity(trader.id, 8f)
+            if (!traded) {
+                world.spawnFloatingIcon("🤝", trader.x, trader.y)
+            }
+        }
+        trader.caravanTargetVillageId = null
+        val home = world.villages.firstOrNull { it.id == trader.villageId }
+        trader.currentAction = ActionType.MERANTAU
+        trader.targetX = home?.centerX ?: (world.gridSize / 2f)
+        trader.targetY = home?.centerY ?: (world.gridSize / 2f)
+        trader.thoughtText = if (traded) "Selesai berdagang di kampung sebelah, pulang ke kem." else "Selesai menziarahi kampung sebelah, berjalan pulang."
+        trader.decisionCooldown = 4f
+    }
+
+    /**
+     * 8. Pewarisan Harta & Alatan Apabila Penduduk Meninggal Dunia (Inheritance)
+     */
+    fun handleInheritance(dead: Settler, world: WorldEngine) {
+        val valuableTypes = setOf(
+            ItemType.KAPAK_BATU, ItemType.LEMBING, ItemType.PISAU_BATU,
+            ItemType.TUKUL_BATU, ItemType.CANGKUL, ItemType.OBOR_API,
+            ItemType.PERIUK_TANAH, ItemType.KENDI_AIR, ItemType.PAKAIAN_KULIT,
+            ItemType.DAGING_SALAI, ItemType.HERBA
+        )
+        val heirloom = dead.inventory.filter { (k, v) -> k in valuableTypes && v > 0 }
+        if (heirloom.isEmpty()) return
+
+        // Keutamaan pewaris: 1) Pasangan hidup, 2) Anak sulung hidup, 3) Ahli klan terdekat di kampung sama
+        val spouse = dead.spouseId?.let { sid -> world.settlers.firstOrNull { it.id == sid && it.isAlive } }
+        val oldestChild = world.settlers.filter { it.id in dead.childrenIds && it.isAlive }.maxByOrNull { it.ageYears }
+        val clanMember = world.settlers
+            .filter { it.id != dead.id && it.isAlive && it.villageId == dead.villageId && it.clanName == dead.clanName }
+            .minByOrNull { hypot(it.x - dead.x, it.y - dead.y) }
+
+        val heir = spouse ?: oldestChild ?: clanMember ?: return
+
+        val inheritedLabels = mutableListOf<String>()
+        for ((item, qty) in heirloom) {
+            heir.addItem(item, qty)
+            inheritedLabels.add(item.label)
+        }
+        // Wariskan satu ilmu crafting jika pewaris belum tahu
+        dead.knownCrafts.firstOrNull { it !in heir.knownCrafts }?.let { craft ->
+            heir.knownCrafts.add(craft)
+        }
+
+        val summary = inheritedLabels.take(2).joinToString(" & ")
+        heir.addDiary("T${world.currentYear}: Mewarisi $summary peninggalan ${dead.displayName}.")
+        world.spawnFloatingIcon("💡", heir.x, heir.y)
+        world.chronicle.recordLive(
+            world.currentYear, world.currentDay,
+            "${heir.displayName} mewarisi $summary peninggalan arwah ${dead.displayName}.",
+            heir.x, heir.y, 5
+        )
+    }
+
+    /**
+     * 9. Penularan Penyakit Di Kawasan Sesak (Crowded Contagion)
+     */
+    private fun evaluateDiseaseContagion(world: WorldEngine) {
+        val infectedList = world.settlers.filter { it.isAlive && it.ailment == AilmentType.JANGKITAN }
+        if (infectedList.isEmpty()) return
+
+        for (carrier in infectedList) {
+            val crowd = world.settlers.filter {
+                it.isAlive && it.id != carrier.id && hypot(it.x - carrier.x, it.y - carrier.y) <= 4.5f
+            }
+            // Hanya merebak jika sekurang-kurangnya 3 orang lain bersesak dekat pembawa
+            if (crowd.size < 3) continue
+
+            val victim = crowd.firstOrNull { it.ailment == AilmentType.NONE && it.countItem(ItemType.HERBA) == 0 } ?: continue
+            val spreadChance = if (victim.health < 75f || victim.hunger > 60f) 18 else 8
+            if (rng.nextInt(100) < spreadChance) {
+                victim.ailment = AilmentType.JANGKITAN
+                victim.ailmentSeverity = 45f
+                victim.thoughtText = "Terjangkit demam daripada penduduk yang bersesak di kem!"
+                world.spawnFloatingIcon("🦠", victim.x, victim.y)
+                world.chronicle.recordLive(
+                    world.currentYear, world.currentDay,
+                    "Wabak kecil! ${victim.displayName} terjangkit demam di kawasan sesak ${world.getVillageName(victim.villageId)}.",
+                    victim.x, victim.y, 6
+                )
+            }
+        }
+    }
+
+    /**
+     * 10. Konflik & Rampasan Sumber Antara Kampung (Desperation Math)
      */
     private fun evaluateInterVillageConflict(world: WorldEngine) {
         if (world.villages.size < 2) return
         val v1 = world.villages[0]
         val v2 = world.villages[1]
 
-        // Semak kedua-dua arah: kampung yang kebuluran serbu kampung yang masih ada stok makanan
         checkVillageDesperationRaid(v1, v2, world)
         checkVillageDesperationRaid(v2, v1, world)
     }
@@ -437,6 +597,7 @@ class SocialGenetics(private val rng: SecureRandom) {
             r.targetY = targetRack.y
             r.thoughtText = "Stok kem habis & terlalu lapar! Cuba merampas makanan dari ${targetVillage.name}."
             r.decisionCooldown = 5f
+            world.spawnFloatingIcon("⚔️", r.x, r.y)
         }
         world.chronicle.recordHistoric(
             world.currentYear, world.currentDay,
@@ -458,7 +619,6 @@ class SocialGenetics(private val rng: SecureRandom) {
 
         if (defenders.isNotEmpty()) {
             val defender = defenders.first()
-            // Pertembungan: kedua-dua pihak berisiko cedera
             val raiderArmed = raider.countItem(ItemType.LEMBING) > 0 || raider.countItem(ItemType.KAPAK_BATU) > 0
             val defArmed = defender.countItem(ItemType.LEMBING) > 0 || defender.countItem(ItemType.KAPAK_BATU) > 0
 
@@ -475,7 +635,8 @@ class SocialGenetics(private val rng: SecureRandom) {
             defender.ailmentSeverity = 45f
             defender.causeOfDeath = "mempertahankan stok kampung"
 
-            // Social Gossip: seluruh kampung sasaran mencatat permusuhan terhadap penceroboh
+            world.spawnFloatingIcon("⚔️", targetRack.x, targetRack.y)
+
             for (m in world.settlers.filter { it.villageId == targetRack.villageId }) {
                 m.adjustAffinity(raider.id, -55f)
             }
@@ -497,7 +658,6 @@ class SocialGenetics(private val rng: SecureRandom) {
             )
         }
 
-        // Lari balik ke kampung asal
         val home = world.villages.firstOrNull { it.id == raider.villageId }
         raider.currentAction = ActionType.LARI
         raider.targetX = home?.centerX ?: (world.gridSize / 2f)
