@@ -1,10 +1,10 @@
 {
-  "versionCode": 6,
-  "versionName": "1.0.6",
-  "latestVersion": "1.0.6",
-  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.6/Unscripted-v1.0.6-signed.apk",
-  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.6/Unscripted-v1.0.6-signed.apk",
-  "size": 6676982,
-  "releaseNotes": "- Kemas kini UI tab bersepadu, tetapan, sejarah 3 sub-tab, update manual, camera follow & label kampung",
+  "versionCode": 8,
+  "versionName": "1.0.8",
+  "latestVersion": "1.0.8",
+  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.8/Unscripted-v1.0.8-signed.apk",
+  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.8/Unscripted-v1.0.8-signed.apk",
+  "size": 6693366,
+  "releaseNotes": "- Fasa 4 Unscripted: buih aksi, asap & riak sungai, graf sejarah, pewarisan harta, karavan barter, kahwin rentas kampung & wabak",
   "updatedAt": "2026-12-03"
 }
