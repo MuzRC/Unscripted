@@ -386,6 +386,11 @@ fun ObserverHud(
                                 onJumpTo(x, y)
                                 activeTab = SimTab.PETA
                             },
+                            onFocusSettler = { s ->
+                                onSelectSettler(s)
+                                onJumpTo(s.x, s.y)
+                                activeTab = SimTab.PETA
+                            },
                             onExportMarkdown = onExportChronicleMd,
                             onExportPlainText = onExportChronicleTxt
                         )

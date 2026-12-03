@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,20 +24,31 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.muzrc.unscripted.engine.WorldEngine
-import com.muzrc.unscripted.engine.YearlySnapshot
+import com.muzrc.unscripted.engine.*
 import kotlin.math.max
+
+private enum class StatDetailType(val title: String, val icon: String) {
+    JIWA_HIDUP("Senarai Jiwa Hidup", "👥"),
+    GENERASI("Pecahan Generasi & Klan", "🧬"),
+    PURATA_IQ("Kedudukan IQ Penduduk", "🧠"),
+    KELAHIRAN("Rekod Kelahiran & Zuriat", "👶"),
+    KEMATIAN("Rekod Kematian & Pusara", "🪦"),
+    PENEMUAN("Ilmu & Penemuan Tamadun", "💡"),
+    BINAAN("Senarai Binaan Aktif", "🏗️")
+}
 
 @Composable
 fun HistoryTabContent(
     engine: WorldEngine,
     onJumpToMap: (Float, Float) -> Unit,
+    onFocusSettler: (Settler) -> Unit = { s -> onJumpToMap(s.x, s.y) },
     onExportMarkdown: () -> Unit,
     onExportPlainText: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var subTab by remember { mutableIntStateOf(0) } // 0=Kronik, 1=Pusara, 2=Ringkas, 3=Graf
     var majorOnly by remember { mutableStateOf(false) }
+    var activeStatDetail by remember { mutableStateOf<StatDetailType?>(null) }
 
     Column(
         modifier = modifier
@@ -187,14 +200,26 @@ fun HistoryTabContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        StatTile("Jiwa Hidup", "${engine.settlers.size}", Modifier.weight(1f))
-                        StatTile("Generasi", "Gen $maxGen", Modifier.weight(1f))
-                        StatTile("Purata IQ", "$avgIq", Modifier.weight(1f))
+                        StatTile("Jiwa Hidup", "${engine.settlers.size}", Modifier.weight(1f)) {
+                            activeStatDetail = StatDetailType.JIWA_HIDUP
+                        }
+                        StatTile("Generasi", "Gen $maxGen", Modifier.weight(1f)) {
+                            activeStatDetail = StatDetailType.GENERASI
+                        }
+                        StatTile("Purata IQ", "$avgIq", Modifier.weight(1f)) {
+                            activeStatDetail = StatDetailType.PURATA_IQ
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        StatTile("Kelahiran", "${engine.chronicle.totalBirths}", Modifier.weight(1f))
-                        StatTile("Kematian", "${engine.chronicle.totalDeaths}", Modifier.weight(1f))
-                        StatTile("Penemuan", "${engine.chronicle.firstDiscoveries.size}", Modifier.weight(1f))
+                        StatTile("Kelahiran", "${engine.chronicle.totalBirths}", Modifier.weight(1f)) {
+                            activeStatDetail = StatDetailType.KELAHIRAN
+                        }
+                        StatTile("Kematian", "${engine.chronicle.totalDeaths}", Modifier.weight(1f)) {
+                            activeStatDetail = StatDetailType.KEMATIAN
+                        }
+                        StatTile("Penemuan", "${engine.chronicle.firstDiscoveries.size}", Modifier.weight(1f)) {
+                            activeStatDetail = StatDetailType.PENEMUAN
+                        }
                     }
 
                     Column(
@@ -244,12 +269,21 @@ fun HistoryTabContent(
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color(0xCC131F19))
                             .border(1.dp, Color(0x2AFFFFFF), RoundedCornerShape(12.dp))
+                            .clickable { activeStatDetail = StatDetailType.BINAAN }
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text("Tahap Tamadun & Ilmu", color = Color(0xFFFFD166), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Tahap Tamadun & Ilmu", color = Color(0xFFFFD166), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text("Butiran ▸", color = Color(0xFF81C784), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        }
                         Text("Tahap Semasa: ${engine.civStage.label}", color = Color.White, fontSize = 12.sp)
-                        Text("Binaan Aktif: ${engine.structures.size} struktur", color = Color(0xFFB5C7BC), fontSize = 11.sp)
+                        val activeBuildCount = engine.structures.count { it.type != StructureType.BATU_NISAN }
+                        Text("Binaan Aktif: $activeBuildCount struktur (klik untuk pecahan)", color = Color(0xFFB5C7BC), fontSize = 11.sp)
                         val discText = if (engine.chronicle.firstDiscoveries.isEmpty()) {
                             "Belum ada penemuan baharu."
                         } else {
@@ -302,6 +336,437 @@ fun HistoryTabContent(
             }
         }
     }
+
+    // Dialog Butiran Interaktif untuk Setiap Kad Statistik
+    activeStatDetail?.let { detailType ->
+        StatDetailDialog(
+            type = detailType,
+            engine = engine,
+            onFocusSettler = { s ->
+                activeStatDetail = null
+                onFocusSettler(s)
+            },
+            onJumpToMap = { x, y ->
+                activeStatDetail = null
+                onJumpToMap(x, y)
+            },
+            onOpenTombstonesTab = {
+                activeStatDetail = null
+                subTab = 1
+            },
+            onDismiss = { activeStatDetail = null }
+        )
+    }
+}
+
+@Composable
+private fun StatDetailDialog(
+    type: StatDetailType,
+    engine: WorldEngine,
+    onFocusSettler: (Settler) -> Unit,
+    onJumpToMap: (Float, Float) -> Unit,
+    onOpenTombstonesTab: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val living = remember(engine.settlers.size, engine.currentDay, engine.currentYear, type) {
+        engine.settlers.filter { it.isAlive }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF111C16),
+        titleContentColor = Color(0xFFFFD166),
+        textContentColor = Color(0xFFE0EAE4),
+        title = {
+            Text(
+                text = "${type.icon} ${type.title}",
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 400.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                when (type) {
+                    StatDetailType.JIWA_HIDUP -> {
+                        val maleCount = living.count { it.gender == Gender.LELAKI }
+                        val femaleCount = living.count { it.gender == Gender.PEREMPUAN }
+                        val childCount = living.count { it.ageYears < engine.config.adultAge }
+                        val elderCount = living.count { it.ageYears >= 55f }
+                        val adultCount = living.size - childCount - elderCount
+                        val pregnantCount = living.count { it.pregnancyTimer >= 0f }
+                        val sickCount = living.count { it.ailment != AilmentType.NONE }
+
+                        DetailSummaryBox {
+                            DetailRow("Jumlah Hidup", "${living.size} jiwa (♂ $maleCount • ♀ $femaleCount)", Color(0xFF81C784))
+                            DetailRow("Pecahan Umur", "Kanak $childCount • Dewasa $adultCount • Emas $elderCount", Color(0xFFE0EAE4))
+                            if (pregnantCount > 0 || sickCount > 0) {
+                                DetailRow("Status Khas", "🤰 Hamil: $pregnantCount  •  🩹 Sakit: $sickCount", Color(0xFFFFE082))
+                            }
+                        }
+
+                        if (living.isEmpty()) {
+                            Text("Tiada penduduk yang masih hidup.", color = Color(0xFF9BB2A3), fontSize = 12.sp)
+                        } else {
+                            Text("Ketik mana-mana penduduk untuk fokus di peta:", color = Color(0xFF9BB2A3), fontSize = 10.sp)
+                            living.sortedWith(compareByDescending<Settler> { it.isChief }.thenByDescending { it.ageYears }).forEach { s ->
+                                val gTag = if (s.gender == Gender.LELAKI) "♂" else "♀"
+                                val crown = if (s.isChief) "👑 " else ""
+                                val statusExtra = when {
+                                    s.ailment != AilmentType.NONE -> " • ${s.ailment.icon} ${s.ailment.label}"
+                                    s.pregnancyTimer >= 0f -> " • 🤰 Hamil"
+                                    else -> ""
+                                }
+                                ClickableDetailItem(
+                                    title = "$crown${s.displayName} ($gTag, ${s.ageYears.toInt()} thn)",
+                                    subtitle = "${s.currentAction.icon} ${s.currentAction.label} • ❤️${s.health.toInt()}% • ${engine.getVillageName(s.villageId)}$statusExtra",
+                                    badge = "Gen ${s.generation}",
+                                    onClick = { onFocusSettler(s) }
+                                )
+                            }
+                        }
+                    }
+
+                    StatDetailType.GENERASI -> {
+                        val byGen = living.groupBy { it.generation }.toSortedMap()
+                        val byClan = living.groupBy { it.clanName }.entries.sortedByDescending { it.value.size }
+
+                        DetailSummaryBox {
+                            DetailRow("Generasi Tertinggi", "Gen ${byGen.keys.maxOrNull() ?: 1}", Color(0xFFFFD166))
+                            DetailRow("Jumlah Klan Aktif", "${byClan.size} klan", Color(0xFF4FC3F7))
+                            if (byClan.isNotEmpty()) {
+                                val clanText = byClan.take(5).joinToString(", ") { "${it.key} (${it.value.size})" }
+                                Text("Klan Utama: $clanText", color = Color(0xFFB5C7BC), fontSize = 11.sp)
+                            }
+                        }
+
+                        if (byGen.isEmpty()) {
+                            Text("Tiada rekod generasi aktif.", color = Color(0xFF9BB2A3), fontSize = 12.sp)
+                        } else {
+                            byGen.forEach { (gen, members) ->
+                                val gIq = members.map { it.iq }.average().toInt()
+                                Text(
+                                    text = "Generasi $gen (${members.size} jiwa • Purata IQ $gIq)",
+                                    color = Color(0xFFFFD166),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                                members.sortedByDescending { it.ageYears }.forEach { s ->
+                                    val gTag = if (s.gender == Gender.LELAKI) "♂" else "♀"
+                                    val kidsTag = if (s.childrenIds.isNotEmpty()) " • ${s.childrenIds.size} zuriat" else ""
+                                    ClickableDetailItem(
+                                        title = "${s.displayName} ($gTag, ${s.ageYears.toInt()} thn)",
+                                        subtitle = "Klan ${s.clanName} • IQ ${s.iq}$kidsTag",
+                                        badge = "📍 Fokus",
+                                        onClick = { onFocusSettler(s) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    StatDetailType.PURATA_IQ -> {
+                        val avgIq = if (living.isEmpty()) 0 else living.map { it.iq }.average().toInt()
+                        val maxIq = living.maxOfOrNull { it.iq } ?: 0
+                        val minIq = living.minOfOrNull { it.iq } ?: 0
+                        val geniusCount = living.count { it.iq >= 75 }
+
+                        DetailSummaryBox {
+                            DetailRow("Purata IQ Semasa", "$avgIq", Color(0xFF4FC3F7))
+                            DetailRow("Julat IQ", "Tertinggi $maxIq  •  Terendah $minIq", Color(0xFFE0EAE4))
+                            DetailRow("Golongan Cendekia (≥75)", "$geniusCount jiwa", Color(0xFFFFD166))
+                        }
+
+                        if (living.isEmpty()) {
+                            Text("Tiada penduduk aktif.", color = Color(0xFF9BB2A3), fontSize = 12.sp)
+                        } else {
+                            living.sortedByDescending { it.iq }.forEachIndexed { idx, s ->
+                                val rank = "#${idx + 1}"
+                                val iqColor = when {
+                                    s.iq >= 80 -> Color(0xFFFFD166)
+                                    s.iq >= 65 -> Color(0xFF81C784)
+                                    else -> Color(0xFFB5C7BC)
+                                }
+                                ClickableDetailItem(
+                                    title = "$rank ${s.displayName}",
+                                    subtitle = "Gen ${s.generation} • ${s.ageYears.toInt()} thn • Ilmu alat: ${s.knownCrafts.size} • Cipta: ${s.craftsCreated}",
+                                    badge = "IQ ${s.iq}",
+                                    badgeColor = iqColor,
+                                    onClick = { onFocusSettler(s) }
+                                )
+                            }
+                        }
+                    }
+
+                    StatDetailType.KELAHIRAN -> {
+                        val pregnant = living.filter { it.pregnancyTimer >= 0f }
+                        val bornInWorld = living.filter { it.generation >= 2 }.sortedBy { it.ageYears }
+                        val birthChronicles = engine.chronicle.permanentBook
+                            .filter { it.narrative.contains("Kelahiran baharu", ignoreCase = true) || it.narrative.contains("melahirkan", ignoreCase = true) }
+                            .take(15)
+
+                        DetailSummaryBox {
+                            DetailRow("Jumlah Kelahiran", "${engine.chronicle.totalBirths} kelahiran", Color(0xFF81C784))
+                            DetailRow("Zuriat Hidup (Gen 2+)", "${bornInWorld.size} jiwa", Color(0xFFE0EAE4))
+                            DetailRow("Sedang Mengandung", "${pregnant.size} ibu", Color(0xFFF48FB1))
+                        }
+
+                        if (pregnant.isNotEmpty()) {
+                            Text("🤰 Ibu Sedang Mengandung", color = Color(0xFFF48FB1), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            pregnant.forEach { m ->
+                                val daysLeft = (m.pregnancyTimer / 60f).toInt().coerceAtLeast(1)
+                                ClickableDetailItem(
+                                    title = m.displayName,
+                                    subtitle = "Dijangka bersalin ~$daysLeft hari lagi • ${engine.getVillageName(m.villageId)}",
+                                    badge = "📍 Fokus",
+                                    onClick = { onFocusSettler(m) }
+                                )
+                            }
+                        }
+
+                        if (bornInWorld.isNotEmpty()) {
+                            Text("👶 Zuriat Dilahirkan (Masih Hidup)", color = Color(0xFFFFD166), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            bornInWorld.forEach { kid ->
+                                val parentNames = kid.parentIds.mapNotNull { pid ->
+                                    engine.settlers.firstOrNull { it.id == pid }?.baseName
+                                }.joinToString(" & ").ifBlank { kid.fatherName ?: "Klan ${kid.clanName}" }
+                                val ageStr = if (kid.ageYears < 1f) "< 1 thn (Bayi)" else "${kid.ageYears.toInt()} thn"
+                                ClickableDetailItem(
+                                    title = "${kid.displayName} ($ageStr)",
+                                    subtitle = "Ibu/Bapa: $parentNames • Gen ${kid.generation} • IQ ${kid.iq}",
+                                    badge = "📍 Fokus",
+                                    onClick = { onFocusSettler(kid) }
+                                )
+                            }
+                        }
+
+                        if (birthChronicles.isNotEmpty()) {
+                            Text("📜 Catatan Kelahiran Terkini", color = Color(0xFF90CAF9), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            birthChronicles.forEach { entry ->
+                                val hasLoc = entry.x >= 0f && entry.y >= 0f
+                                ClickableDetailItem(
+                                    title = "T${entry.year} H${entry.day}",
+                                    subtitle = entry.narrative,
+                                    badge = if (hasLoc) "📍 Lihat" else "",
+                                    enabled = hasLoc,
+                                    onClick = { onJumpToMap(entry.x, entry.y) }
+                                )
+                            }
+                        } else if (bornInWorld.isEmpty() && pregnant.isEmpty()) {
+                            Text("Belum ada kelahiran dicatatkan setakat ini.", color = Color(0xFF9BB2A3), fontSize = 12.sp)
+                        }
+                    }
+
+                    StatDetailType.KEMATIAN -> {
+                        val tombs = engine.chronicle.tombstones
+                        val deathEntries = engine.chronicle.permanentBook.filter {
+                            it.narrative.contains("meragut nyawa", true) ||
+                                it.narrative.contains("rebah kehausan", true) ||
+                                it.narrative.contains("menamatkan riwayat", true) ||
+                                it.narrative.contains("nafas terakhir", true) ||
+                                it.narrative.contains("terkorban akibat", true)
+                        }
+                        DetailSummaryBox {
+                            DetailRow("Jumlah Kematian", "${engine.chronicle.totalDeaths} jiwa", Color(0xFFFF8A65))
+                            DetailRow("Pusara Direkodkan", "${tombs.size} pusara", Color(0xFFE0EAE4))
+                        }
+
+                        if (tombs.isEmpty()) {
+                            Text("Alhamdulillah, tiada penduduk meninggal dunia setakat ini.", color = Color(0xFF81C784), fontSize = 12.sp)
+                        } else {
+                            tombs.take(20).forEach { t ->
+                                val lifespan = (t.deathYear - t.birthYear).coerceAtLeast(0)
+                                val matchingEntry = deathEntries.firstOrNull { it.year == t.deathYear && it.narrative.contains(t.name, ignoreCase = true) }
+                                val hasLoc = matchingEntry != null && matchingEntry.x >= 0f && matchingEntry.y >= 0f
+                                ClickableDetailItem(
+                                    title = "🪦 ${t.name} (T${t.birthYear}–T${t.deathYear}, ~$lifespan thn)",
+                                    subtitle = "Klan ${t.clanName} • ${t.legacySummary}" + (if (matchingEntry != null) "
+${matchingEntry.narrative}" else ""),
+                                    badge = if (hasLoc) "📍 Lokasi" else "",
+                                    enabled = hasLoc,
+                                    onClick = {
+                                        if (matchingEntry != null) onJumpToMap(matchingEntry.x, matchingEntry.y)
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    StatDetailType.PENEMUAN -> {
+                        val craftKeys = engine.chronicle.firstDiscoveries.filter { it.startsWith("CRAFT_") }
+                        val structKeys = engine.chronicle.firstDiscoveries.filter { it.startsWith("STRUCT_") }
+                        val totalPossible = CraftRules.craftLaws.size + CraftRules.structureLaws.size
+
+                        DetailSummaryBox {
+                            DetailRow("Jumlah Penemuan", "${engine.chronicle.firstDiscoveries.size} / $totalPossible", Color(0xFFFFD166))
+                            DetailRow("Pecahan", "🛠️ Alatan: ${craftKeys.size}  •  ⛺ Binaan: ${structKeys.size}", Color(0xFF90CAF9))
+                        }
+
+                        if (engine.chronicle.firstDiscoveries.isEmpty()) {
+                            Text("Belum ada alatan atau binaan pertama ditemui.", color = Color(0xFF9BB2A3), fontSize = 12.sp)
+                        } else {
+                            if (craftKeys.isNotEmpty()) {
+                                Text("🛠️ Alatan & Teknologi Ditemui", color = Color(0xFFFFD166), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                craftKeys.forEach { key ->
+                                    val enumName = key.removePrefix("CRAFT_")
+                                    val item = runCatching { ItemType.valueOf(enumName) }.getOrNull()
+                                    val law = CraftRules.craftLaws.firstOrNull { it.output == item }
+                                    val label = item?.label ?: enumName.replace("_", " ")
+                                    val entry = engine.chronicle.permanentBook.firstOrNull {
+                                        it.narrative.contains(label, ignoreCase = true) && it.narrative.contains("Penemuan", ignoreCase = true)
+                                    }
+                                    val hasLoc = entry != null && entry.x >= 0f && entry.y >= 0f
+                                    val sub = buildString {
+                                        if (entry != null) append("T${entry.year} H${entry.day} • ")
+                                        if (law != null) append("IQ ≥${law.minIq} • ")
+                                        append(entry?.narrative ?: law?.discoveryNote ?: "Ditemui secara organik")
+                                    }
+                                    ClickableDetailItem(
+                                        title = "💡 $label",
+                                        subtitle = sub,
+                                        badge = if (hasLoc) "📍 Lihat" else "",
+                                        enabled = hasLoc,
+                                        onClick = { if (entry != null) onJumpToMap(entry.x, entry.y) }
+                                    )
+                                }
+                            }
+                            if (structKeys.isNotEmpty()) {
+                                Text("⛺ Binaan & Kemudahan Ditemui", color = Color(0xFF81C784), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                structKeys.forEach { key ->
+                                    val enumName = key.removePrefix("STRUCT_")
+                                    val stType = runCatching { StructureType.valueOf(enumName) }.getOrNull()
+                                    val law = CraftRules.structureLaws.firstOrNull { it.output == stType }
+                                    val label = stType?.label ?: enumName.replace("_", " ")
+                                    val builtCount = if (stType != null) engine.structures.count { it.type == stType } else 0
+                                    val entry = engine.chronicle.permanentBook.firstOrNull {
+                                        it.narrative.contains(label, ignoreCase = true)
+                                    }
+                                    val hasLoc = entry != null && entry.x >= 0f && entry.y >= 0f
+                                    val sub = buildString {
+                                        if (entry != null) append("T${entry.year} H${entry.day} • ")
+                                        if (law != null) append("Era ${law.minStage.label} • ")
+                                        append("Aktif di peta: $builtCount")
+                                    }
+                                    ClickableDetailItem(
+                                        title = "🏗️ $label",
+                                        subtitle = sub,
+                                        badge = if (hasLoc) "📍 Lihat" else "",
+                                        enabled = hasLoc,
+                                        onClick = { if (entry != null) onJumpToMap(entry.x, entry.y) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    StatDetailType.BINAAN -> {
+                        val activeStructs = engine.structures.filter { it.type != StructureType.BATU_NISAN }
+                        val grouped = activeStructs.groupBy { it.type }.entries.sortedByDescending { it.value.size }
+                        val totalStoredFood = activeStructs.sumOf { it.storedFood }
+
+                        DetailSummaryBox {
+                            DetailRow("Jumlah Binaan Aktif", "${activeStructs.size} struktur", Color(0xFFFFD166))
+                            DetailRow("Makanan Dalam Stor", "$totalStoredFood unit", Color(0xFF81C784))
+                            DetailRow("Tahap Tamadun", engine.civStage.label, Color(0xFF90CAF9))
+                        }
+
+                        if (grouped.isEmpty()) {
+                            Text("Belum ada binaan aktif di atas peta.", color = Color(0xFF9BB2A3), fontSize = 12.sp)
+                        } else {
+                            grouped.forEach { (stType, list) ->
+                                val sample = list.first()
+                                val extra = when (stType) {
+                                    StructureType.JELAPANG, StructureType.RAK_SALAI -> " • Stok: ${list.sumOf { it.storedFood }}"
+                                    StructureType.UNGGUN_API -> " • Menyala: ${list.count { it.fuel > 5f }}/${list.size}"
+                                    StructureType.PETAK_TANAMAN -> " • Matang: ${list.count { it.cropProgress >= 95f }}/${list.size}"
+                                    else -> ""
+                                }
+                                ClickableDetailItem(
+                                    title = "${stType.label} ×${list.size}",
+                                    subtitle = "Ketik untuk fokus binaan ini di peta$extra",
+                                    badge = "📍 Fokus",
+                                    onClick = { onJumpToMap(sample.x, sample.y) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (type == StatDetailType.KEMATIAN && engine.chronicle.tombstones.isNotEmpty()) {
+                    TextButton(onClick = onOpenTombstonesTab) {
+                        Text("Tab Pusara", color = Color(0xFF81C784))
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Tutup", color = Color(0xFFFFD166), fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun DetailSummaryBox(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF182820))
+            .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(10.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        content = content
+    )
+}
+
+@Composable
+private fun DetailRow(label: String, value: String, valueColor: Color) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = Color(0xFFB5C7BC), fontSize = 11.sp)
+        Text(value, color = valueColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun ClickableDetailItem(
+    title: String,
+    subtitle: String,
+    badge: String,
+    badgeColor: Color = Color(0xFF81C784),
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFF17241D))
+            .border(1.dp, Color(0x24FFFFFF), RoundedCornerShape(8.dp))
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 9.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = Color(0xFF9BB2A3), fontSize = 10.sp)
+        }
+        if (badge.isNotBlank()) {
+            Text(badge, color = badgeColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        }
+    }
 }
 
 @Composable
@@ -344,7 +809,6 @@ private fun DualLineChartCard(
         ) {
             val w = size.width
             val h = size.height
-            // Garisan grid halus
             for (g in 0..3) {
                 val gy = h * (g / 3f)
                 drawLine(Color(0x1EFFFFFF), Offset(0f, gy), Offset(w, gy), strokeWidth = 1f)
@@ -454,17 +918,18 @@ private fun SubTabButton(label: String, active: Boolean, modifier: Modifier, onC
 }
 
 @Composable
-private fun StatTile(label: String, value: String, modifier: Modifier) {
+private fun StatTile(label: String, value: String, modifier: Modifier, onClick: () -> Unit) {
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
             .background(Color(0xCC17241D))
-            .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(10.dp))
-            .padding(10.dp),
+            .border(1.dp, Color(0x38FFD166), RoundedCornerShape(10.dp))
+            .clickable { onClick() }
+            .padding(vertical = 10.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(value, color = Color(0xFFFFD166), fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
-        Text(label, color = Color(0xFF9BB2A3), fontSize = 10.sp)
+        Text("$label ▸", color = Color(0xFFB5C7BC), fontSize = 10.sp)
     }
 }
 
