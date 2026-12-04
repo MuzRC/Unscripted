@@ -86,7 +86,7 @@ class WorldEngine(
 
     // Kolam NPC Warga Kampung Ultra-Ringan (Primitive Arrays / Zero-GC, sehingga 180 NPC tanpa panaskan telefon)
     companion object {
-        const val MAX_AMBIENT_NPCS = 5000
+        const val MAX_AMBIENT_NPCS = 10000
         const val MAX_SETTLERS = 1000
     }
     var npcCount: Int = 0
@@ -138,6 +138,24 @@ class WorldEngine(
     private var bridgeYBuf = FloatArray(64)
     private var cachedBridgeCount: Int = 0
     private val npcHelpedIdxBuf = IntArray(MAX_AMBIENT_NPCS)
+    private var movTxBuf = FloatArray(1024)
+    private var movTyBuf = FloatArray(1024)
+    private var movSpdBuf = FloatArray(1024)
+    private var movArrBuf = FloatArray(1024)
+    private var movFlagsBuf = IntArray(1024)
+    private var movAnimBuf = FloatArray(1024)
+    private var movStatusBuf = ByteArray(1024)
+    private var crXBuf = FloatArray(16)
+    private var crNyBuf = FloatArray(16)
+    private var crSyBuf = FloatArray(16)
+    private var wlXBuf = FloatArray(128)
+    private var wlYBuf = FloatArray(128)
+    private var wlTxBuf = FloatArray(128)
+    private var wlTyBuf = FloatArray(128)
+    private var wlPredBuf = ByteArray(128)
+    private var defXBuf = FloatArray(512)
+    private var defYBuf = FloatArray(512)
+    private var defR2Buf = FloatArray(512)
 
     // Simulation Clock (1 day = 60 sim seconds)
     var totalSimSeconds: Double = 15.0
@@ -174,12 +192,12 @@ class WorldEngine(
     private var smokeEmitAccum: Float = 0f
 
     // Name banks
-    private val borneoMale = listOf("Awang", "Lajim", "Kinsung", "Matusin", "Anding", "Bansuang", "Majimbun", "Tinus", "Gundohing", "Jaimon", "Raimin", "Saiman", "Daud", "Haris", "Rizal", "Jali")
-    private val borneoFemale = listOf("Dayang", "Sitti", "Dundun", "Rumina", "Sendi", "Kintan", "Liah", "Maimun", "Rosni", "Salmah", "Jamilah", "Nadia", "Kalsum", "Mina", "Aini", "Masnah")
-    private val nusantaraMale = listOf("Arya", "Damar", "Tirta", "Bima", "Jaya", "Wira", "Tuah", "Megat", "Raden", "Bayu", "Surya", "Putra")
-    private val nusantaraFemale = listOf("Kirana", "Sekar", "Ratna", "Mayang", "Melur", "Cempaka", "Lestari", "Sari", "Indah", "Dewi", "Mawar")
-    private val universalMale = listOf("Kael", "Torin", "Bran", "Oren", "Dax", "Riven", "Sol", "Vane", "Draven", "Cyrus", "Milo")
-    private val universalFemale = listOf("Lyra", "Mira", "Senna", "Aria", "Vera", "Talia", "Kara", "Nyla", "Rhea", "Elara")
+    private val borneoMale = listOf("Awang", "Lajim", "Kinsung", "Matusin", "Anding", "Bansuang", "Majimbun", "Tinus", "Gundohing", "Jaimon", "Raimin", "Saiman", "Daud", "Haris", "Rizal", "Jali", "Salim", "Bakar", "Yusof", "Latif", "Nordin", "Kadir", "Hamid", "Sabri", "Azlan", "Fauzi", "Razak", "Hassan")
+    private val borneoFemale = listOf("Dayang", "Sitti", "Dundun", "Rumina", "Sendi", "Kintan", "Liah", "Maimun", "Rosni", "Salmah", "Jamilah", "Nadia", "Kalsum", "Mina", "Aini", "Masnah", "Rahmah", "Zainab", "Hajar", "Laila", "Noraini", "Faridah", "Halimah", "Suraya", "Ramlah", "Aishah", "Nora", "Zura")
+    private val nusantaraMale = listOf("Arya", "Damar", "Tirta", "Bima", "Jaya", "Wira", "Tuah", "Megat", "Raden", "Bayu", "Surya", "Putra", "Jebat", "Kasturi", "Lekir", "Lekiu", "Satria", "Panji", "Gajah", "Indra", "Candra", "Mahendra", "Baskara", "Nusa")
+    private val nusantaraFemale = listOf("Kirana", "Sekar", "Ratna", "Mayang", "Melur", "Cempaka", "Lestari", "Sari", "Indah", "Dewi", "Mawar", "Kartika", "Nirmala", "Puspa", "Bunga", "Kencana", "Seroja", "Dahlia", "Anggun", "Mentari", "Cahaya", "Puspita", "Widya", "Intan")
+    private val universalMale = listOf("Kael", "Torin", "Bran", "Oren", "Dax", "Riven", "Sol", "Vane", "Draven", "Cyrus", "Milo", "Rowan", "Silas", "Gideon", "Tarek", "Nolan", "Alaric", "Dorian", "Ezra", "Jorah")
+    private val universalFemale = listOf("Lyra", "Mira", "Senna", "Aria", "Vera", "Talia", "Kara", "Nyla", "Rhea", "Elara", "Freya", "Iris", "Nora", "Sora", "Elena", "Cora", "Zara", "Lina", "Yara", "Maya")
 
     init {
         generateNewWorld(config)
@@ -313,16 +331,16 @@ class WorldEngine(
 
         // 2. Tabur sumber alam
         val treeDensity = when (config.terrainPreset) {
-            TerrainPreset.LEMBAH_SUBUR -> (n * 1.4f).toInt()
-            TerrainPreset.DATARAN_BERBATU -> (n * 0.55f).toInt()
-            else -> (n * 0.95f).toInt()
+            TerrainPreset.LEMBAH_SUBUR -> (n * 1.4f).toInt().coerceAtMost(560)
+            TerrainPreset.DATARAN_BERBATU -> (n * 0.55f).toInt().coerceAtMost(240)
+            else -> (n * 0.95f).toInt().coerceAtMost(420)
         }
-        val berryCount = (n * 0.55f).toInt()
-        val flintCount = if (config.terrainPreset == TerrainPreset.DATARAN_BERBATU) (n * 0.7f).toInt() else (n * 0.35f).toInt()
-        val rotanCount = (n * 0.45f).toInt()
-        val rantingCount = (n * 0.5f).toInt()
-        val clayCount = (n * 0.3f).toInt()
-        val herbCount = (n * 0.25f).toInt()
+        val berryCount = (n * 0.55f).toInt().coerceAtMost(220)
+        val flintCount = (if (config.terrainPreset == TerrainPreset.DATARAN_BERBATU) (n * 0.7f).toInt() else (n * 0.35f).toInt()).coerceAtMost(200)
+        val rotanCount = (n * 0.45f).toInt().coerceAtMost(180)
+        val rantingCount = (n * 0.5f).toInt().coerceAtMost(200)
+        val clayCount = (n * 0.3f).toInt().coerceAtMost(140)
+        val herbCount = (n * 0.25f).toInt().coerceAtMost(115)
 
         spawnNodes(ResourceType.POKOK_BALAK, treeDensity, 5, mapRng, preferBank = false)
         spawnNodes(ResourceType.SEMAK_BUAH, berryCount, 5, mapRng, preferBank = false)
@@ -487,7 +505,13 @@ class WorldEngine(
             NamingTheme.NUSANTARA -> if (gender == Gender.LELAKI) nusantaraMale else nusantaraFemale
             NamingTheme.UNIVERSAL -> if (gender == Gender.LELAKI) universalMale else universalFemale
         }
-        return pool[(idx + cryptoRng.nextInt(pool.size)) % pool.size]
+        val used = settlers.asSequence().filter { it.isAlive }.map { it.baseName }.toHashSet()
+        val unused = pool.filter { it !in used }
+        return if (unused.isNotEmpty()) {
+            unused[(idx + cryptoRng.nextInt(unused.size)) % unused.size]
+        } else {
+            pool[(idx + cryptoRng.nextInt(pool.size)) % pool.size]
+        }
     }
 
     private fun rollIq(dist: IqDistribution): Int = when (dist) {
@@ -1321,6 +1345,13 @@ class WorldEngine(
             auraSxBuf = FloatArray(newCap)
             auraSyBuf = FloatArray(newCap)
             auraFlagsBuf = IntArray(newCap)
+            movTxBuf = FloatArray(newCap)
+            movTyBuf = FloatArray(newCap)
+            movSpdBuf = FloatArray(newCap)
+            movArrBuf = FloatArray(newCap)
+            movFlagsBuf = IntArray(newCap)
+            movAnimBuf = FloatArray(newCap)
+            movStatusBuf = ByteArray(newCap)
         }
         for (idx in 0 until settlerCount) {
             val s0 = settlers[idx]
@@ -1386,7 +1417,7 @@ class WorldEngine(
 
         for (sIdx in 0 until settlerCount) {
             val s = settlers[sIdx]
-            if (!s.isAlive) continue
+            if (!s.isAlive) { movFlagsBuf[sIdx] = 0; continue }
             val auraFlags = auraFlagsBuf[sIdx]
 
             s.ageYears += yearDelta
@@ -1528,6 +1559,7 @@ class WorldEngine(
 
             if (s.health <= 0f) {
                 s.isAlive = false
+                movFlagsBuf[sIdx] = 0
                 deadList.add(s)
                 continue
             }
@@ -1576,6 +1608,115 @@ class WorldEngine(
                 }
             }
 
+            val hasBoat = hasRiverTransport(s)
+            val moveSpeed = when {
+                s.currentAction == ActionType.LARI -> 6.8f
+                s.currentAction == ActionType.LINDUNG -> 5.9f
+                s.currentAction == ActionType.EKSPEDISI -> 5.2f
+                s.currentAction == ActionType.SERANG_SARANG -> 5.4f
+                s.currentAction == ActionType.HIJRAH -> 4.9f
+                s.currentAction == ActionType.JAGA_ANAK -> 4.8f
+                s.ailment != AilmentType.NONE -> 2.4f
+                s.pregnancyTimer >= 0f -> 2.9f
+                currentWeather == WeatherType.HUJAN -> 2.8f
+                else -> 4.0f
+            }
+            val arrivalThreshold = when (s.currentAction) {
+                ActionType.LINDUNG, ActionType.SERANG_SARANG -> 2.6f
+                ActionType.EKSPEDISI -> 2.2f
+                ActionType.JAGA_ANAK, ActionType.RAWAT_RAKAN -> 2.4f
+                else -> 0.7f
+            }
+            auraSxBuf[sIdx] = s.x
+            auraSyBuf[sIdx] = s.y
+            movTxBuf[sIdx] = s.targetX
+            movTyBuf[sIdx] = s.targetY
+            movSpdBuf[sIdx] = moveSpeed
+            movArrBuf[sIdx] = arrivalThreshold
+            movAnimBuf[sIdx] = s.animPhase
+            var mFlags = 8
+            if (hasBoat) mFlags = mFlags or 1
+            if (s.currentAction == ActionType.TIDUR) mFlags = mFlags or 2
+            if (s.currentAction == ActionType.CARI_AIR) mFlags = mFlags or 4
+            movFlagsBuf[sIdx] = mFlags
+        }
+
+        // 2B. Pergerakan Pukal Settler melalui Teras Rust (1 panggilan JNI untuk semua settler!)
+        val cc = completedBridgeCrossings.size
+        if (cc > crXBuf.size) {
+            crXBuf = FloatArray(cc + 4)
+            crNyBuf = FloatArray(cc + 4)
+            crSyBuf = FloatArray(cc + 4)
+        }
+        for (k in 0 until cc) {
+            val c = completedBridgeCrossings[k]
+            crXBuf[k] = c.first
+            crNyBuf[k] = c.second
+            crSyBuf[k] = c.third
+        }
+        val usedRustSettlerMove = NativeSimBridge.stepSettlersMove(
+            settlerCount, dt, gridSize,
+            cachedBridgeCount, bridgeXBuf, bridgeYBuf,
+            cc, crXBuf, crNyBuf, crSyBuf,
+            auraSxBuf, auraSyBuf, movTxBuf, movTyBuf,
+            movSpdBuf, movArrBuf, movFlagsBuf, movAnimBuf, movStatusBuf
+        )
+        if (usedRustSettlerMove) {
+            val nGrid = gridSize
+            for (sIdx in 0 until settlerCount) {
+                val s = settlers[sIdx]
+                if (!s.isAlive) continue
+                when (movStatusBuf[sIdx].toInt()) {
+                    4 -> {
+                        s.x = auraSxBuf[sIdx]
+                        s.y = auraSyBuf[sIdx]
+                        s.animPhase = movAnimBuf[sIdx]
+                        val gx = s.x.toInt().coerceIn(0, nGrid - 1)
+                        val gy = s.y.toInt().coerceIn(0, nGrid - 1)
+                        val idx = gy * nGrid + gx
+                        if (footpaths[idx] < 95 && cryptoRng.nextInt(6) == 0) {
+                            footpaths[idx] = (footpaths[idx] + 1).toByte()
+                        }
+                    }
+                    0 -> {
+                        s.x = auraSxBuf[sIdx]
+                        s.y = auraSyBuf[sIdx]
+                        s.animPhase = movAnimBuf[sIdx]
+                    }
+                    1 -> {
+                        s.x = auraSxBuf[sIdx]
+                        s.y = auraSyBuf[sIdx]
+                        s.animPhase = movAnimBuf[sIdx]
+                        executeArrivalAction(s, dt)
+                    }
+                    2 -> {
+                        s.targetNodeId = null
+                        s.targetStructureId = null
+                        s.targetWildlifeId = null
+                        s.targetSettlerId = null
+                        if (s.currentAction == ActionType.HIJRAH) {
+                            s.migrationTargetX = -1f
+                            s.migrationTargetY = -1f
+                        }
+                        s.targetX = s.x
+                        s.targetY = s.y
+                        s.currentAction = ActionType.IDLE
+                        s.thoughtText = "Sungai menghalang laluan! Perlukan Jambatan Kayu bersambung penuh."
+                        s.decisionCooldown = 0.6f
+                    }
+                    3 -> {
+                        s.targetX = s.x
+                        s.targetY = s.y
+                        s.currentAction = ActionType.IDLE
+                        s.thoughtText = "Tersekat di tebing sungai — perlukan Jambatan Kayu bersambung penuh."
+                        s.decisionCooldown = 0.6f
+                    }
+                }
+            }
+        } else {
+            for (sIdx in 0 until settlerCount) {
+                val s = settlers[sIdx]
+                if (!s.isAlive) continue
             val hasBoat = hasRiverTransport(s)
             val mySide = getRiverSide(s.x, s.y)
             val tgtSide = getRiverSide(s.targetX, s.targetY)
@@ -1686,6 +1827,7 @@ class WorldEngine(
                 }
             } else {
                 executeArrivalAction(s, dt)
+            }
             }
         }
 
@@ -2235,6 +2377,16 @@ class WorldEngine(
     }
 
     private fun updateWildlife(dt: Float) {
+        val wCount = wildlife.size
+        if (wCount == 0) return
+        if (wCount > wlXBuf.size) {
+            val nc = max(wCount + 16, wlXBuf.size * 2)
+            wlXBuf = FloatArray(nc)
+            wlYBuf = FloatArray(nc)
+            wlTxBuf = FloatArray(nc)
+            wlTyBuf = FloatArray(nc)
+            wlPredBuf = ByteArray(nc)
+        }
         for (w in wildlife) {
             w.aiTimer -= dt
             if (w.aiTimer <= 0f) {
@@ -2276,6 +2428,51 @@ class WorldEngine(
                     }
                 }
             }
+        }
+
+        // Gerakkan semua Haiwan Liar dalam 1 panggilan natif Rust + Spatial Grid pertahanan
+        var dc = 0
+        for (st in structures) {
+            val r2 = when (st.type) {
+                StructureType.PAGAR_KAYU -> 10.24f
+                StructureType.MENARA_KAWAL -> 36.0f
+                StructureType.KOTA_KUBU -> 144.0f
+                else -> 0f
+            }
+            if (r2 > 0f) {
+                if (dc >= defXBuf.size) {
+                    val ndc = defXBuf.size * 2
+                    defXBuf = defXBuf.copyOf(ndc)
+                    defYBuf = defYBuf.copyOf(ndc)
+                    defR2Buf = defR2Buf.copyOf(ndc)
+                }
+                defXBuf[dc] = st.x
+                defYBuf[dc] = st.y
+                defR2Buf[dc] = r2
+                dc++
+            }
+        }
+        for (i in 0 until wCount) {
+            val w = wildlife[i]
+            wlXBuf[i] = w.x
+            wlYBuf[i] = w.y
+            wlTxBuf[i] = w.targetX
+            wlTyBuf[i] = w.targetY
+            wlPredBuf[i] = if (w.kind.isPredator) 1.toByte() else 0.toByte()
+        }
+        val usedRustWildlife = NativeSimBridge.stepWildlife(
+            wCount, dt, gridSize,
+            wlXBuf, wlYBuf, wlTxBuf, wlTyBuf, wlPredBuf,
+            dc, defXBuf, defYBuf, defR2Buf
+        )
+        if (usedRustWildlife) {
+            for (i in 0 until wCount) {
+                val w = wildlife[i]
+                w.x = wlXBuf[i]
+                w.y = wlYBuf[i]
+            }
+        } else {
+            for (w in wildlife) {
             val dx = w.targetX - w.x
             val dy = w.targetY - w.y
             val dist = hypot(dx, dy)
@@ -2290,6 +2487,10 @@ class WorldEngine(
                     w.y = ny
                 }
             }
+            }
+        }
+
+        for (w in wildlife) {
             if (w.kind.isPredator && isNight()) {
                 val victim = settlers.firstOrNull { hypot(it.x - w.x, it.y - w.y) < 1.6f }
                 if (victim != null) {
@@ -2905,9 +3106,20 @@ class WorldEngine(
                 )
             }
             homesPerVillage[v.id] = houses
-            var target = 0
+            val eraMult = when (civStage) {
+                CivStage.NOMAD, CivStage.KAMPUNG -> 1.0f
+                CivStage.TUKANG -> 1.5f
+                CivStage.PEKAN -> 2.2f
+                CivStage.PERSEKUTUAN -> 3.2f
+                CivStage.ZAMAN_GANGSA -> 4.5f
+                CivStage.KERAJAAN_BERDAULAT -> 6.5f
+                CivStage.ZAMAN_BESI -> 8.5f
+                CivStage.EMPAYAR_NUSANTARA -> 11.5f
+                CivStage.ERA_DINASTI -> 14.0f + (dynastyNumber.coerceIn(1, 10) * 1.5f)
+            }
+            var rawTarget = 0
             for (h in houses) {
-                target += when (h.type) {
+                rawTarget += when (h.type) {
                     StructureType.PONDOK_DAUN -> 2
                     StructureType.PONDOK_KEKAL -> 3
                     StructureType.RUMAH_BATU -> 5
@@ -2915,6 +3127,9 @@ class WorldEngine(
                     else -> 0
                 }
             }
+            if (structures.any { it.villageId == v.id && it.type == StructureType.BALAI_AGUNG }) rawTarget += 12
+            if (structures.any { it.villageId == v.id && it.type == StructureType.ISTANA_DIRAJA }) rawTarget += 24
+            var target = (rawTarget * eraMult).toInt()
             // Sekurang-kurangnya 2 warga biasa muncul apabila kampung ada pondok/unggun api
             if (target == 0 && structures.any { it.villageId == v.id && it.type == StructureType.UNGGUN_API }) {
                 target = 2
@@ -2992,7 +3207,7 @@ class WorldEngine(
 
         val night = isNight()
         val hasThreat = wildfires.isNotEmpty() || (night && wildlife.any { it.kind.isPredator })
-        val aiBudget = if (autoThrottled) 10 else 22
+        val aiBudget = if (autoThrottled) 14 else 32
 
         // 1. Time-sliced AI (hanya 10-22 NPC fikir setiap tick -> hampir 0% CPU)
         val thinkCount = min(aiBudget, npcCount)
@@ -3471,7 +3686,12 @@ class WorldEngine(
         }
 
         // 2. Had ketat jambatan siap: Maksimum 1 jambatan per kampung (jarak minimum 65 petak antara jambatan, maksimum 2 di peta biasa / 3 di peta besar)
-        val maxGlobalBridges = min(villages.size, if (config.mapSize == MapSizePreset.SEDERHANA) 2 else 4)
+        val maxGlobalBridges = min(villages.size, when (config.mapSize) {
+            MapSizePreset.SEDERHANA -> 2
+            MapSizePreset.LUAS -> 4
+            MapSizePreset.RAKSASA -> 5
+            MapSizePreset.BENUA -> 6
+        })
         if (completedBridgeCrossings.size >= maxGlobalBridges) return null
         if (completedBridgeCrossings.any { abs(it.first - anchorRefX) <= 52f }) return null
 
@@ -3933,6 +4153,7 @@ class WorldEngine(
             MapSizePreset.SEDERHANA -> 4
             MapSizePreset.LUAS -> 5
             MapSizePreset.RAKSASA -> 6
+            MapSizePreset.BENUA -> 8
         }
         val minDistFromStart = n * 0.28f
         val types = MysterySiteType.entries
@@ -3958,6 +4179,7 @@ class WorldEngine(
             MapSizePreset.SEDERHANA -> 2
             MapSizePreset.LUAS -> 3
             MapSizePreset.RAKSASA -> 4
+            MapSizePreset.BENUA -> 6
         }
         val minDist = n * 0.30f
         for (i in 0 until targetDens) {

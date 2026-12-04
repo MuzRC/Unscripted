@@ -133,7 +133,7 @@ class MainActivity : ComponentActivity() {
         var catchUpProgress by remember { mutableFloatStateOf(0f) }
         var catchUpReport by remember { mutableStateOf<OfflineCatchUpReport?>(null) }
 
-        val camera = remember { CameraState(125f, 125f, 18f) }
+        val camera = remember { CameraState(125f, 125f, 26f) }
 
         fun applySettings(next: UserSettings) {
             settings = next
@@ -447,11 +447,11 @@ class MainActivity : ComponentActivity() {
                         frameTick++
                     },
                     onZoomIn = {
-                        camera.zoom = (camera.zoom * 1.32f).coerceIn(6f, 140f)
+                        camera.zoom = (camera.zoom * 1.32f).coerceIn(3.5f, 140f)
                         frameTick++
                     },
                     onZoomOut = {
-                        camera.zoom = (camera.zoom / 1.32f).coerceIn(6f, 140f)
+                        camera.zoom = (camera.zoom / 1.32f).coerceIn(3.5f, 140f)
                         frameTick++
                     },
                     onRecenter = {
@@ -662,7 +662,7 @@ class MainActivity : ComponentActivity() {
             camera.worldX = worldEngine.gridSize / 2f
             camera.worldY = worldEngine.gridSize / 2f
         }
-        camera.zoom = 18f
+        camera.zoom = 26f
     }
 }
 

@@ -6,6 +6,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 class SocialGenetics(private val rng: FastRng) {
+    private val lastBarterSimSec = hashMapOf<Int, Double>()
 
     fun updateAll(world: WorldEngine, dt: Float) {
         updatePregnanciesAndBirths(world, dt)
@@ -354,6 +355,10 @@ class SocialGenetics(private val rng: FastRng) {
     fun tryBarter(a: Settler, b: Settler, world: WorldEngine): Boolean {
         if (a.id == b.id || !a.isAlive || !b.isAlive) return false
         if ((a.affinityMap[b.id] ?: 10f) < -25f) return false
+        val nowSim = world.totalSimSeconds
+        val lastA = lastBarterSimSec[a.id]
+        val lastB = lastBarterSimSec[b.id]
+        if ((lastA != null && nowSim - lastA < 22.0) || (lastB != null && nowSim - lastB < 22.0)) return false
 
         val tradeables = listOf(
             ItemType.DAGING_SALAI, ItemType.BUAH, ItemType.HERBA,
@@ -369,6 +374,7 @@ class SocialGenetics(private val rng: FastRng) {
         for (itemA in aOffers) {
             for (itemB in bOffers) {
                 if (itemA == itemB) continue
+                if (a.countItem(itemB) >= 2 || b.countItem(itemA) >= 2) continue
                 val aValGive = CraftRules.subjectiveItemValue(a, itemA, isOwnedBySettler = true)
                 val aValGet = CraftRules.subjectiveItemValue(a, itemB, isOwnedBySettler = false)
                 val bValGive = CraftRules.subjectiveItemValue(b, itemB, isOwnedBySettler = true)
@@ -378,6 +384,9 @@ class SocialGenetics(private val rng: FastRng) {
                     if (a.removeItem(itemA, 1) && b.removeItem(itemB, 1)) {
                         a.addItem(itemB, 1)
                         b.addItem(itemA, 1)
+                        lastBarterSimSec[a.id] = nowSim
+                        lastBarterSimSec[b.id] = nowSim
+                        if (lastBarterSimSec.size > 1500) lastBarterSimSec.clear()
                         a.adjustAffinity(b.id, 6f)
                         b.adjustAffinity(a.id, 6f)
                         a.adjustRespect(b.id, 3f)
@@ -408,6 +417,7 @@ class SocialGenetics(private val rng: FastRng) {
             MapSizePreset.SEDERHANA -> 6
             MapSizePreset.LUAS -> 9
             MapSizePreset.RAKSASA -> 12
+            MapSizePreset.BENUA -> 18
         }
         if (world.villages.size >= maxVillages) return
         // Tunggu ekspedisi hijrah semasa tiba dan mendirikan kem dahulu sebelum buka ekspedisi berikutnya
@@ -428,6 +438,7 @@ class SocialGenetics(private val rng: FastRng) {
             MapSizePreset.SEDERHANA -> 44f
             MapSizePreset.LUAS -> 52f
             MapSizePreset.RAKSASA -> 58f
+            MapSizePreset.BENUA -> 68f
         }
         val newSpot = world.findFertileMigrationSpotAwayFromAll(minDist, sourceVillage.centerX, sourceVillage.centerY) ?: return
 
@@ -479,7 +490,7 @@ class SocialGenetics(private val rng: FastRng) {
         val newVillageId = (world.villages.maxOfOrNull { it.id } ?: 1) + 1
         val villageNames = listOf(
             "Bukit Timur", "Lembah Utara", "Tanjung Baru", "Kuala Damai",
-            "Padang Emas", "Muara Hijau", "Puncak Bayu", "Desa Rimba", "Teluk Indah", "Kota Kinabatangan", "Lembah Mutiara", "Bukit Permata", "Tanjung Naga"
+            "Padang Emas", "Muara Hijau", "Puncak Bayu", "Desa Rimba", "Teluk Indah", "Kota Kinabatangan", "Lembah Mutiara", "Bukit Permata", "Tanjung Naga", "Pantai Nilam", "Sungai Perak", "Rimban Jaya", "Gunung Emas", "Kuala Seri", "Bandar Angsana", "Hulu Pelangi"
         )
         val existingNames = world.villages.map { it.name }.toSet()
         val newVillageName = villageNames.getOrNull(newVillageId - 2)?.takeIf { it !in existingNames }

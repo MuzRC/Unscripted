@@ -88,6 +88,45 @@ object NativeSimBridge {
     ): Boolean
 
     @JvmStatic
+    external fun nativeStepSettlersMove(
+        count: Int,
+        dt: Float,
+        gridSize: Int,
+        bridgeCount: Int,
+        brX: FloatArray,
+        brY: FloatArray,
+        crossingCount: Int,
+        crX: FloatArray,
+        crNy: FloatArray,
+        crSy: FloatArray,
+        sx: FloatArray,
+        sy: FloatArray,
+        tx: FloatArray,
+        ty: FloatArray,
+        speed: FloatArray,
+        arrive: FloatArray,
+        flags: IntArray,
+        anim: FloatArray,
+        outStatus: ByteArray
+    ): Boolean
+
+    @JvmStatic
+    external fun nativeStepWildlife(
+        count: Int,
+        dt: Float,
+        gridSize: Int,
+        wx: FloatArray,
+        wy: FloatArray,
+        wtx: FloatArray,
+        wty: FloatArray,
+        wPred: ByteArray,
+        defCount: Int,
+        defX: FloatArray,
+        defY: FloatArray,
+        defR2: FloatArray
+    ): Boolean
+
+    @JvmStatic
     external fun nativeStepAmbientNpcs(
         count: Int,
         dt: Float,
@@ -131,6 +170,68 @@ object NativeSimBridge {
         if (!isAvailable) return false
         return try {
             nativeComputeSettlerAuras(settlerCount, sx, sy, structCount, stX, stY, stType, stFuel, outFlags)
+        } catch (_: Throwable) {
+            isAvailable = false
+            false
+        }
+    }
+
+    fun stepSettlersMove(
+        count: Int,
+        dt: Float,
+        gridSize: Int,
+        bridgeCount: Int,
+        brX: FloatArray,
+        brY: FloatArray,
+        crossingCount: Int,
+        crX: FloatArray,
+        crNy: FloatArray,
+        crSy: FloatArray,
+        sx: FloatArray,
+        sy: FloatArray,
+        tx: FloatArray,
+        ty: FloatArray,
+        speed: FloatArray,
+        arrive: FloatArray,
+        flags: IntArray,
+        anim: FloatArray,
+        outStatus: ByteArray
+    ): Boolean {
+        if (!isAvailable) return false
+        return try {
+            nativeStepSettlersMove(
+                count, dt, gridSize,
+                bridgeCount, brX, brY,
+                crossingCount, crX, crNy, crSy,
+                sx, sy, tx, ty, speed, arrive, flags, anim, outStatus
+            )
+        } catch (_: Throwable) {
+            isAvailable = false
+            false
+        }
+    }
+
+    fun stepWildlife(
+        count: Int,
+        dt: Float,
+        gridSize: Int,
+        wx: FloatArray,
+        wy: FloatArray,
+        wtx: FloatArray,
+        wty: FloatArray,
+        wPred: ByteArray,
+        defCount: Int,
+        defX: FloatArray,
+        defY: FloatArray,
+        defR2: FloatArray
+    ): Boolean {
+        if (!isAvailable) return false
+        return try {
+            nativeStepWildlife(
+                count, dt, gridSize,
+                wx, wy, wtx, wty, wPred,
+                defCount, defX, defY, defR2
+            )
         } catch (_: Throwable) {
             isAvailable = false
             false

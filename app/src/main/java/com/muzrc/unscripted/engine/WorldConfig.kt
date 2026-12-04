@@ -55,7 +55,8 @@ enum class WildlifePreset(val label: String) {
 enum class MapSizePreset(val label: String, val gridSize: Int) {
     SEDERHANA("Sederhana (150x150)", 150),
     LUAS("Luas (250x250)", 250),
-    RAKSASA("Raksasa (400x400)", 400)
+    RAKSASA("Raksasa (400x400)", 400),
+    BENUA("Benua (500x500)", 500)
 }
 
 enum class NamingTheme(val label: String) {

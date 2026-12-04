@@ -219,7 +219,7 @@ fun WorldCanvas(
             .fillMaxSize()
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoomChange, _ ->
-                    camera.zoom = (camera.zoom * zoomChange).coerceIn(6f, 140f)
+                    camera.zoom = (camera.zoom * zoomChange).coerceIn(3.5f, 140f)
                     val isPurePan = abs(zoomChange - 1f) < 0.015f
                     if (isPurePan && hypot(pan.x, pan.y) > 4f) {
                         onUserPan()
@@ -1253,9 +1253,10 @@ fun WorldCanvas(
             val npcCountNow = engine.npcCount
             // Pelindung GPU: bila NPC sangat ramai (ratusan-ribuan) & kamera jauh, lukis secara bertapis supaya FPS kekal lancar
             val npcDrawStep = when {
-                npcCountNow > 1500 && z < 20f -> 5
-                npcCountNow > 600 && z < 20f -> 3
-                npcCountNow > 120 && z < 16f -> 2
+                npcCountNow > 4500 && z < 20f -> 10
+                npcCountNow > 2200 && z < 20f -> 6
+                npcCountNow > 1000 && z < 20f -> 4
+                npcCountNow > 300 && z < 18f -> 2
                 else -> 1
             }
             for (i in 0 until npcCountNow step npcDrawStep) {
