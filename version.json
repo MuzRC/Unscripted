@@ -1,10 +1,10 @@
 {
-  "versionCode": 53,
-  "versionName": "1.0.53",
-  "latestVersion": "1.0.53",
-  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.53/Unscripted-v1.0.53-signed.apk",
-  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.53/Unscripted-v1.0.53-signed.apk",
-  "size": 1845622,
-  "releaseNotes": "- Ekspansi Dunia Besar: Bioma, Tapak Misteri, Jeti Perahu, Kerajaan & Sarang Pemangsa",
+  "versionCode": 55,
+  "versionName": "1.0.55",
+  "latestVersion": "1.0.55",
+  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.55/Unscripted-v1.0.55-signed.apk",
+  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.55/Unscripted-v1.0.55-signed.apk",
+  "size": 1862006,
+  "releaseNotes": "- Tambah jalur sumber HUD & dialog khazanah stok interaktif penuh",
   "updatedAt": "2026-12-04"
 }
