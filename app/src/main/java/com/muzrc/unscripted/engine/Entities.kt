@@ -66,7 +66,12 @@ enum class CivStage(val stageNumber: Int, val label: String) {
     KAMPUNG(2, "Kampung Berpagar"),
     TUKANG(3, "Masyarakat Tukang"),
     PEKAN(4, "Pekan Makmur"),
-    PERSEKUTUAN(5, "Persekutuan Penempatan")
+    PERSEKUTUAN(5, "Persekutuan Penempatan"),
+    ZAMAN_GANGSA(6, "Zaman Gangsa"),
+    KERAJAAN_BERDAULAT(7, "Kerajaan Berdaulat"),
+    ZAMAN_BESI(8, "Zaman Besi & Pelayaran"),
+    EMPAYAR_NUSANTARA(9, "Empayar Nusantara"),
+    ERA_DINASTI(10, "Era Dinasti Agung")
 }
 
 enum class ResourceType(val label: String) {
@@ -110,7 +115,8 @@ enum class ItemType(val label: String) {
     CANGKUL("Cangkul Primitif"),
     BIJIH_LOGAM("Bijih Logam"),
     ALAT_GANGSA("Alat Gangsa"),
-    PERAHU_KAYU("Perahu Kayu")
+    PERAHU_KAYU("Perahu Kayu"),
+    SENJATA_BESI("Senjata Besi")
 }
 
 enum class StructureType(val label: String) {
@@ -135,7 +141,13 @@ enum class StructureType(val label: String) {
     MENARA_KAWAL("Menara Kawalan"),
     BALAI_AGUNG("Balai Persekutuan"),
     JETI_KAYU("Jeti Sungai"),
-    PONDOK_SINGGAH("Pondok Singgah")
+    PONDOK_SINGGAH("Pondok Singgah"),
+    // Bangunan Era Baharu (Tahap 6..10+)
+    RELAU_GANGSA("Relau Gangsa"),
+    ISTANA_DIRAJA("Istana Diraja"),
+    KOTA_KUBU("Kota Kubu Batu"),
+    MENARA_ILMU("Menara Ilmu & Pustaka"),
+    MONUMEN_DINASTI("Monumen Dinasti")
 }
 
 enum class ActionType(val label: String, val icon: String) {
@@ -615,7 +627,9 @@ data class Settler(
 ) {
     fun addItem(item: ItemType, qty: Int = 1) {
         inventory[item] = (inventory[item] ?: 0) + qty
-        if (item == ItemType.ALAT_GANGSA) {
+        if (item == ItemType.SENJATA_BESI) {
+            equippedTool = item
+        } else if (item == ItemType.ALAT_GANGSA && equippedTool != ItemType.SENJATA_BESI) {
             equippedTool = item
         } else if (equippedTool == null && item in listOf(
                 ItemType.KAPAK_BATU, ItemType.LEMBING, ItemType.PISAU_BATU, ItemType.OBOR_API, ItemType.TUKUL_BATU, ItemType.CANGKUL

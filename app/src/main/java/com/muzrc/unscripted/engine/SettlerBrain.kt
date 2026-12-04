@@ -238,7 +238,8 @@ class SettlerBrain(private val rng: FastRng) {
         }
         val nearPredator = predatorNearKid ?: world.findNearestPredator(settler.x, settler.y, 12f)
         if (nearPredator != null) {
-            val isArmed = settler.countItem(ItemType.ALAT_GANGSA) > 0 ||
+            val isArmed = settler.countItem(ItemType.SENJATA_BESI) > 0 ||
+                settler.countItem(ItemType.ALAT_GANGSA) > 0 ||
                 settler.countItem(ItemType.LEMBING) > 0 ||
                 settler.countItem(ItemType.KAPAK_BATU) > 0 ||
                 settler.countItem(ItemType.OBOR_API) > 0 ||
@@ -524,7 +525,7 @@ class SettlerBrain(private val rng: FastRng) {
                 return
             }
             val berry = world.findNearestResource(settler.x, settler.y, listOf(ResourceType.SEMAK_BUAH), 65f)
-            val prey = if (settler.ageYears >= world.config.adultAge && (settler.countItem(ItemType.ALAT_GANGSA) > 0 || settler.countItem(ItemType.LEMBING) > 0) && settler.pregnancyTimer < 0f) {
+            val prey = if (settler.ageYears >= world.config.adultAge && (settler.countItem(ItemType.SENJATA_BESI) > 0 || settler.countItem(ItemType.ALAT_GANGSA) > 0 || settler.countItem(ItemType.LEMBING) > 0) && settler.pregnancyTimer < 0f) {
                 world.findNearestPrey(settler.x, settler.y, 45f)
             } else null
 
@@ -567,7 +568,7 @@ class SettlerBrain(private val rng: FastRng) {
         val candidates = mutableListOf<Pair<Int, () -> Unit>>()
 
         // A. Eksperimen Craft alat baharu (bonus jika dekat Bengkel Tukang)
-        val nearWorkshop = world.countStructuresNear(settler.x, settler.y, StructureType.BENGKEL_TUKANG, 16f) > 0
+        val nearWorkshop = world.countStructuresNear(settler.x, settler.y, StructureType.BENGKEL_TUKANG, 16f) > 0 || world.countStructuresNear(settler.x, settler.y, StructureType.RELAU_GANGSA, 18f) > 0
         val craftable = CraftRules.craftLaws.filter { CraftRules.canCraft(settler, it, nearWorkshop) && settler.countItem(it.output) == 0 }
         if (craftable.isNotEmpty()) {
             val workshopBonus = if (nearWorkshop) 22 else 0
@@ -625,6 +626,11 @@ class SettlerBrain(private val rng: FastRng) {
                     StructureType.PASAR_BARTER -> 1
                     StructureType.BALAI_AGUNG -> 1
                     StructureType.MENARA_KAWAL -> 2
+                    StructureType.RELAU_GANGSA -> 1
+                    StructureType.ISTANA_DIRAJA -> 1
+                    StructureType.KOTA_KUBU -> 2
+                    StructureType.MENARA_ILMU -> 1
+                    StructureType.MONUMEN_DINASTI -> world.dynastyNumber.coerceIn(1, 3)
                     StructureType.PETAK_TANAMAN -> 4
                     else -> 4
                 }
@@ -759,11 +765,11 @@ class SettlerBrain(private val rng: FastRng) {
         // E. Bersosial & Berbarter di Pasar Pekan, Balai Persekutuan atau Unggun Api
         val hub = world.findNearestStructure(
             settler.x, settler.y,
-            listOf(StructureType.PASAR_BARTER, StructureType.BALAI_AGUNG, StructureType.UNGGUN_API),
+            listOf(StructureType.ISTANA_DIRAJA, StructureType.MENARA_ILMU, StructureType.PASAR_BARTER, StructureType.BALAI_AGUNG, StructureType.UNGGUN_API),
             48f
         )
         if (hub != null) {
-            val hubBonus = if (hub.type == StructureType.PASAR_BARTER || hub.type == StructureType.BALAI_AGUNG) 8 else 0
+            val hubBonus = if (hub.type in listOf(StructureType.PASAR_BARTER, StructureType.BALAI_AGUNG, StructureType.ISTANA_DIRAJA, StructureType.MENARA_ILMU)) 10 else 0
             val socialWeight = (if (settler.traits.contains(Trait.PEMURAH) || settler.traits.contains(Trait.PENYAYANG) || settler.isChief) 38 else 22) + hubBonus
             candidates.add(socialWeight to {
                 settler.currentAction = if (hub.type == StructureType.PASAR_BARTER) ActionType.BARTER else ActionType.BERSOSIAL
@@ -831,12 +837,12 @@ class SettlerBrain(private val rng: FastRng) {
         }
 
         // E4. Misi Berani: Bersihkan Sarang Pemangsa di pinggir hutan liar
-        val isWellArmed = settler.countItem(ItemType.ALAT_GANGSA) > 0 || settler.countItem(ItemType.LEMBING) > 0 || settler.countItem(ItemType.KAPAK_BATU) > 0
+        val isWellArmed = settler.countItem(ItemType.SENJATA_BESI) > 0 || settler.countItem(ItemType.ALAT_GANGSA) > 0 || settler.countItem(ItemType.LEMBING) > 0 || settler.countItem(ItemType.KAPAK_BATU) > 0
         if (isWellArmed &&
             settler.ageYears >= world.config.adultAge &&
             settler.pregnancyTimer < 0f &&
             settler.health > 75f &&
-            (settler.traits.contains(Trait.BERANI) || settler.countItem(ItemType.ALAT_GANGSA) > 0) &&
+            (settler.traits.contains(Trait.BERANI) || settler.countItem(ItemType.SENJATA_BESI) > 0 || settler.countItem(ItemType.ALAT_GANGSA) > 0) &&
             world.settlers.count { it.isAlive && it.currentAction == ActionType.SERANG_SARANG } < 2
         ) {
             val hasBoat = world.hasRiverTransport(settler)
@@ -933,7 +939,8 @@ class SettlerBrain(private val rng: FastRng) {
         if (settler.countItem(ItemType.TANAH_LIAT) < clayTarget && settler.iq >= 50) {
             list.add(ResourceType.TANAH_LIAT)
         }
-        if (settler.countItem(ItemType.BIJIH_LOGAM) < 2 && (settler.iq >= 58 || world.civStage.stageNumber >= CivStage.TUKANG.stageNumber)) {
+        val metalTarget = if (world.civStage.stageNumber >= CivStage.ZAMAN_GANGSA.stageNumber) 3 else 2
+        if (settler.countItem(ItemType.BIJIH_LOGAM) < metalTarget && (settler.iq >= 58 || world.civStage.stageNumber >= CivStage.TUKANG.stageNumber)) {
             list.add(ResourceType.BIJIH_LOGAM)
         }
         val herbTarget = if (isAdvancedEra && settler.iq >= 62) 3 else 2

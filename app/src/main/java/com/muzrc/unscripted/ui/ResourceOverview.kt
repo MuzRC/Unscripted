@@ -52,7 +52,7 @@ private val RESOURCE_CATEGORIES = listOf(
         title = "🛠️ Alatan, Senjata & Pelayaran",
         color = Color(0xFF4FC3F7),
         items = listOf(
-            ItemType.ALAT_GANGSA, ItemType.PERAHU_KAYU, ItemType.LEMBING, ItemType.KAPAK_BATU,
+            ItemType.SENJATA_BESI, ItemType.ALAT_GANGSA, ItemType.PERAHU_KAYU, ItemType.LEMBING, ItemType.KAPAK_BATU,
             ItemType.CANGKUL, ItemType.PISAU_BATU, ItemType.TUKUL_BATU, ItemType.OBOR_API,
             ItemType.PERIUK_TANAH, ItemType.KENDI_AIR, ItemType.PAKAIAN_KULIT
         )
@@ -88,6 +88,7 @@ internal fun itemEmoji(item: ItemType): String = when (item) {
     ItemType.BIJIH_LOGAM -> "⛏️"
     ItemType.ALAT_GANGSA -> "⚔️"
     ItemType.PERAHU_KAYU -> "🛶"
+    ItemType.SENJATA_BESI -> "🗡️"
 }
 
 /**

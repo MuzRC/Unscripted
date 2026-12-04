@@ -125,6 +125,13 @@ object CraftRules {
             ingredients = mapOf(ItemType.BIJIH_LOGAM to 2, ItemType.KAYU to 1, ItemType.RANTING to 1),
             minIq = 68,
             discoveryNote = "melebur bijih logam di bara api hingga tercipta Alat Gangsa yang tajam dan ampuh"
+        ),
+        CraftLaw(
+            output = ItemType.SENJATA_BESI,
+            requiredTags = setOf(MaterialTag.LOGAM, MaterialTag.PANJANG),
+            ingredients = mapOf(ItemType.BIJIH_LOGAM to 3, ItemType.KAYU to 1, ItemType.RANTING to 2),
+            minIq = 74,
+            discoveryNote = "menempa bijih besi membara di relau hingga melahirkan Senjata Besi paling perkasa"
         )
     )
 
@@ -253,6 +260,42 @@ object CraftRules {
             minIq = 46,
             discoveryNote = "mendirikan Pondok Singgah di laluan perantauan sebagai tempat rehat pedagang & peneroka",
             minStage = CivStage.KAMPUNG
+        ),
+        // --- ERA BAHARU (TAHAP 6..10+) ---
+        StructureLaw(
+            output = StructureType.RELAU_GANGSA,
+            ingredients = mapOf(ItemType.BATU_BULAT to 4, ItemType.TANAH_LIAT to 3, ItemType.BIJIH_LOGAM to 2),
+            minIq = 66,
+            discoveryNote = "membina Relau Gangsa bersuhu tinggi untuk melebur bijih logam dan menempa senjata unggul",
+            minStage = CivStage.ZAMAN_GANGSA
+        ),
+        StructureLaw(
+            output = StructureType.ISTANA_DIRAJA,
+            ingredients = mapOf(ItemType.BATU_BULAT to 6, ItemType.KAYU to 6, ItemType.TANAH_LIAT to 4),
+            minIq = 72,
+            discoveryNote = "mendirikan Istana Diraja berkubah emas sebagai pusat kedaulatan kerajaan",
+            minStage = CivStage.KERAJAAN_BERDAULAT
+        ),
+        StructureLaw(
+            output = StructureType.KOTA_KUBU,
+            ingredients = mapOf(ItemType.BATU_BULAT to 6, ItemType.KAYU to 4, ItemType.BIJIH_LOGAM to 2),
+            minIq = 70,
+            discoveryNote = "membina Kota Kubu Batu perkasa yang menghalau pemangsa dan penceroboh jauh dari sempadan",
+            minStage = CivStage.ZAMAN_BESI
+        ),
+        StructureLaw(
+            output = StructureType.MENARA_ILMU,
+            ingredients = mapOf(ItemType.BATU_BULAT to 5, ItemType.KAYU to 5, ItemType.TANAH_LIAT to 4),
+            minIq = 78,
+            discoveryNote = "mendirikan Menara Ilmu & Pustaka sebagai mercu kecendekiaan dan melahirkan generasi bijaksana",
+            minStage = CivStage.EMPAYAR_NUSANTARA
+        ),
+        StructureLaw(
+            output = StructureType.MONUMEN_DINASTI,
+            ingredients = mapOf(ItemType.BATU_BULAT to 6, ItemType.BIJIH_LOGAM to 3, ItemType.KAYU to 4),
+            minIq = 76,
+            discoveryNote = "memahat Monumen Dinasti emas untuk mengabadikan kegemilangan wangsa di peta sejarah",
+            minStage = CivStage.ERA_DINASTI
         )
     )
 
@@ -262,7 +305,7 @@ object CraftRules {
         return law.ingredients.all { (item, qty) -> settler.countItem(item) >= qty }
     }
 
-    fun canBuild(settler: Settler, law: StructureLaw, currentStage: CivStage = CivStage.PERSEKUTUAN): Boolean {
+    fun canBuild(settler: Settler, law: StructureLaw, currentStage: CivStage = CivStage.ERA_DINASTI): Boolean {
         if (currentStage.stageNumber < law.minStage.stageNumber) return false
         if (settler.iq < law.minIq && !settler.knownStructures.contains(law.output)) return false
         return law.ingredients.all { (item, qty) -> settler.countItem(item) >= qty }
@@ -294,6 +337,7 @@ object CraftRules {
             ItemType.CANGKUL -> if (settler.countItem(ItemType.CANGKUL) == 0) 65f else 18f
             ItemType.PAKAIAN_KULIT -> if (settler.countItem(ItemType.PAKAIAN_KULIT) == 0 && settler.bodyTemp < 38f) 85f else 25f
             ItemType.KENDI_AIR -> if (settler.countItem(ItemType.KENDI_AIR) == 0) 60f else 15f
+            ItemType.SENJATA_BESI -> if (settler.countItem(ItemType.SENJATA_BESI) == 0) 135f else 45f
             ItemType.ALAT_GANGSA -> if (settler.countItem(ItemType.ALAT_GANGSA) == 0) 110f else 35f
             ItemType.BIJIH_LOGAM -> 65f
             ItemType.PERAHU_KAYU -> if (settler.countItem(ItemType.PERAHU_KAYU) == 0) 75f else 20f

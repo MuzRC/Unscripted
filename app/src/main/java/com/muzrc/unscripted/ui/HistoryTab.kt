@@ -435,7 +435,7 @@ fun HistoryTabContent(
                             Text("Tahap Tamadun & Ilmu", color = Color(0xFFFFD166), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             Text("Butiran ▸", color = Color(0xFF81C784), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                         }
-                        Text("Tahap Semasa: ${engine.civStage.label}", color = Color.White, fontSize = 12.sp)
+                        Text("Tahap Semasa: ${engine.currentStageLabel()} (Tahap ${engine.civStage.stageNumber})", color = Color.White, fontSize = 12.sp)
                         val activeBuildCount = engine.structures.count { it.type != StructureType.BATU_NISAN }
                         Text("Binaan Aktif: $activeBuildCount struktur (klik untuk pecahan)", color = Color(0xFFB5C7BC), fontSize = 11.sp)
                         val discText = if (engine.chronicle.firstDiscoveries.isEmpty()) {
@@ -874,6 +874,7 @@ private fun StatDetailDialog(
                                     StructureType.PETAK_TANAMAN -> " • Matang: ${list.count { it.cropProgress >= 95f }}/${list.size}"
                                     StructureType.SEMAIAN_POKOK -> " • Purata tumbuh: ${list.map { it.cropProgress }.average().toInt()}%"
                                     StructureType.JAMBATAN_KAYU -> " • Jambatan lengkap: ${engine.completedBridgeCrossings.size}"
+                                    StructureType.MONUMEN_DINASTI -> list.firstOrNull()?.inscription?.takeIf { it.isNotBlank() }?.let { " • $it" } ?: ""
                                     else -> ""
                                 }
                                 ClickableDetailItem(

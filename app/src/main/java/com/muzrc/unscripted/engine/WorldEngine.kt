@@ -37,6 +37,8 @@ data class HudStats(
     val activeFestivals: Int = 0,
     val chiefName: String = "",
     val civStage: CivStage = CivStage.NOMAD,
+    val stageLabel: String = CivStage.NOMAD.label,
+    val dynastyNumber: Int = 0,
     val fps: Int = 60,
     val autoThrottled: Boolean = false,
     val activeEventLabel: String = "",
@@ -85,6 +87,7 @@ class WorldEngine(
     // Kolam NPC Warga Kampung Ultra-Ringan (Primitive Arrays / Zero-GC, sehingga 180 NPC tanpa panaskan telefon)
     companion object {
         const val MAX_AMBIENT_NPCS = 5000
+        const val MAX_SETTLERS = 1000
     }
     var npcCount: Int = 0
     val npcX = FloatArray(MAX_AMBIENT_NPCS)
@@ -124,9 +127,9 @@ class WorldEngine(
     private val socialGenetics = SocialGenetics(cryptoRng)
 
     // Penimbal memori praperuntukan untuk jambatan Rust JNI (sifar alokasi GC setiap tick)
-    private var auraSxBuf = FloatArray(512)
-    private var auraSyBuf = FloatArray(512)
-    private var auraFlagsBuf = IntArray(512)
+    private var auraSxBuf = FloatArray(1024)
+    private var auraSyBuf = FloatArray(1024)
+    private var auraFlagsBuf = IntArray(1024)
     private var auraStXBuf = FloatArray(256)
     private var auraStYBuf = FloatArray(256)
     private var auraStTypeBuf = IntArray(256)
@@ -145,6 +148,9 @@ class WorldEngine(
     var currentWeather: WeatherType = WeatherType.CERAH
     var temperatureC: Int = 29
     var civStage: CivStage = CivStage.NOMAD
+    var dynastyNumber: Int = 0
+    var dynastyName: String = ""
+    var dynastyStartYear: Int = 0
     var activeEvent: ActiveWorldEvent? = null
     private var eventCooldownDays: Int = 5
     private var eventPulseAccum: Float = 0f
@@ -253,6 +259,9 @@ class WorldEngine(
         currentWeather = WeatherType.CERAH
         temperatureC = 29
         civStage = CivStage.NOMAD
+        dynastyNumber = 0
+        dynastyName = ""
+        dynastyStartYear = 0
         activeEvent = null
         eventCooldownDays = 5
         eventPulseAccum = 0f
@@ -722,7 +731,7 @@ class WorldEngine(
         if (currentYear % 10 == 0) {
             chronicle.recordHistoric(
                 currentYear, 1,
-                "Ringkasan Dekad Tahun $currentYear: Tamadun berada di tahap ${civStage.label} dengan ${settlers.size} jiwa merentas ${villages.size} penempatan.",
+                "Ringkasan Dekad Tahun $currentYear: Tamadun berada di tahap ${currentStageLabel()} dengan ${settlers.size} jiwa merentas ${villages.size} penempatan.",
                 gridSize / 2f, gridSize / 2f, 7
             )
             recentDeathsThisDecade = 0
@@ -854,7 +863,7 @@ class WorldEngine(
         }
         pool.add(WorldEventType.HUJAN_METEOR to 18)
 
-        val maxPopCap = 500
+        val maxPopCap = MAX_SETTLERS
         if (villages.isNotEmpty() && settlers.size < maxPopCap - 2) {
             val wanderWeight = if (settlers.size < 16) 24 else 14
             pool.add(WorldEventType.PENGEMBARA_BIJAK to wanderWeight)
@@ -956,7 +965,7 @@ class WorldEngine(
                     if (hypot(st.x - qx, st.y - qy) <= 28f) {
                         when (st.type) {
                             StructureType.BATU_NISAN, StructureType.PERIGI, StructureType.UNGGUN_API -> {}
-                            StructureType.RUMAH_BATU, StructureType.RUMAH_AGAM, StructureType.BALAI_AGUNG, StructureType.MENARA_KAWAL -> st.durability -= 8f
+                            StructureType.RUMAH_BATU, StructureType.RUMAH_AGAM, StructureType.BALAI_AGUNG, StructureType.MENARA_KAWAL, StructureType.RELAU_GANGSA, StructureType.ISTANA_DIRAJA, StructureType.KOTA_KUBU, StructureType.MENARA_ILMU, StructureType.MONUMEN_DINASTI -> st.durability -= 6f
                             else -> st.durability -= 26f
                         }
                     }
@@ -1113,7 +1122,7 @@ class WorldEngine(
                     spawnFloatingIcon("🐪", ex, ey)
                 } else {
                     val hasDefense = structures.any {
-                        (it.type == StructureType.MENARA_KAWAL || it.type == StructureType.PAGAR_KAYU) &&
+                        (it.type == StructureType.KOTA_KUBU || it.type == StructureType.MENARA_KAWAL || it.type == StructureType.PAGAR_KAYU) &&
                             hypot(it.x - ex, it.y - ey) <= 22f
                     }
                     if (hasDefense) {
@@ -1206,7 +1215,7 @@ class WorldEngine(
             }
             // Rosakkan pondok/struktur berdekatan
             for (st in structures) {
-                if (st.type !in listOf(StructureType.UNGGUN_API, StructureType.PERIGI, StructureType.BATU_NISAN, StructureType.RUMAH_BATU, StructureType.RUMAH_AGAM, StructureType.MENARA_KAWAL, StructureType.BALAI_AGUNG)) {
+                if (st.type !in listOf(StructureType.UNGGUN_API, StructureType.PERIGI, StructureType.BATU_NISAN, StructureType.RUMAH_BATU, StructureType.RUMAH_AGAM, StructureType.MENARA_KAWAL, StructureType.BALAI_AGUNG, StructureType.RELAU_GANGSA, StructureType.ISTANA_DIRAJA, StructureType.KOTA_KUBU, StructureType.MENARA_ILMU, StructureType.MONUMEN_DINASTI)) {
                     if (hypot(st.x - fire.x, st.y - fire.y) < 3.5f) {
                         st.durability -= 12f * dt
                     }
@@ -1284,7 +1293,7 @@ class WorldEngine(
     private fun updateSettlers(dt: Float) {
         if (settlers.isEmpty()) return
 
-        val thinkBudget = min(if (settlers.size > 90) 16 else 12, settlers.size)
+        val thinkBudget = min(when { settlers.size > 450 -> 30; settlers.size > 200 -> 22; settlers.size > 90 -> 16; else -> 12 }, settlers.size)
         for (k in 0 until thinkBudget) {
             if (brainCursor >= settlers.size) brainCursor = 0
             val s = settlers[brainCursor]
@@ -1318,7 +1327,7 @@ class WorldEngine(
                 StructureType.RUMAH_BATU -> 2
                 StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN, StructureType.PONDOK_SINGGAH -> 3
                 StructureType.UNGGUN_API -> 4
-                StructureType.BALAI_AGUNG -> 5
+                StructureType.BALAI_AGUNG, StructureType.ISTANA_DIRAJA, StructureType.MENARA_ILMU, StructureType.MONUMEN_DINASTI -> 5
                 StructureType.RUMAH_UBAT -> 6
                 else -> 0
             }
@@ -1765,6 +1774,7 @@ class WorldEngine(
                 val den = s.targetDenId?.let { did -> predatorDens.firstOrNull { it.id == did } }
                 if (den != null && hypot(den.x - s.x, den.y - s.y) <= 3.2f) {
                     val dmg = when {
+                        s.countItem(ItemType.SENJATA_BESI) > 0 -> 88f
                         s.countItem(ItemType.ALAT_GANGSA) > 0 -> 65f
                         s.countItem(ItemType.LEMBING) > 0 -> 45f
                         else -> 32f
@@ -1920,6 +1930,7 @@ class WorldEngine(
                     val dPred = hypot(pred.x - s.x, pred.y - s.y)
                     if (dPred <= 3.0f) {
                         val weaponDmg = when {
+                            s.countItem(ItemType.SENJATA_BESI) > 0 -> 105f
                             s.countItem(ItemType.ALAT_GANGSA) > 0 -> 82f
                             s.countItem(ItemType.LEMBING) > 0 -> 58f
                             s.countItem(ItemType.KAPAK_BATU) > 0 -> 48f
@@ -2088,7 +2099,7 @@ class WorldEngine(
                 }
                 val node = s.targetNodeId?.let { id -> resources.firstOrNull { it.id == id } }
                 if (node != null && node.amount > 0) {
-                    val hasAxe = s.countItem(ItemType.ALAT_GANGSA) > 0 || s.countItem(ItemType.KAPAK_BATU) > 0
+                    val hasAxe = s.countItem(ItemType.SENJATA_BESI) > 0 || s.countItem(ItemType.ALAT_GANGSA) > 0 || s.countItem(ItemType.KAPAK_BATU) > 0
                     val chance = if (node.type == ResourceType.POKOK_BALAK && !hasAxe) 35 else 85
                     if (cryptoRng.nextInt(100) < chance) {
                         node.amount--
@@ -2143,7 +2154,7 @@ class WorldEngine(
                 if (prey != null) {
                     val dist = hypot(prey.x - s.x, prey.y - s.y)
                     if (dist < 2.2f) {
-                        val successRate = when { s.countItem(ItemType.ALAT_GANGSA) > 0 -> 90; s.countItem(ItemType.LEMBING) > 0 -> 75; else -> 35 }
+                        val successRate = when { s.countItem(ItemType.SENJATA_BESI) > 0 -> 96; s.countItem(ItemType.ALAT_GANGSA) > 0 -> 90; s.countItem(ItemType.LEMBING) > 0 -> 75; else -> 35 }
                         if (cryptoRng.nextInt(100) < successRate) {
                             wildlife.remove(prey)
                             s.addItem(ItemType.DAGING_MENTAH, 2)
@@ -2185,7 +2196,7 @@ class WorldEngine(
                         // 1. Cuba Barter barang keperluan/lebihan
                         socialGenetics.tryBarter(s, other, this)
                         // 2. Peniruan ilmu secara sosial (2x lebih pantas di Balai Persekutuan)
-                        val learnChance = if (fire?.type == StructureType.BALAI_AGUNG) 28 else 12
+                        val learnChance = when (fire?.type) { StructureType.MENARA_ILMU -> 42; StructureType.BALAI_AGUNG, StructureType.ISTANA_DIRAJA -> 28; else -> 12 }
                         if (other.knownCrafts.isNotEmpty() && cryptoRng.nextInt(100) < learnChance) {
                             val learned = other.knownCrafts.firstOrNull { it !in s.knownCrafts }
                             if (learned != null) {
@@ -2234,7 +2245,7 @@ class WorldEngine(
                     val loneSettler = settlers.firstOrNull { s ->
                         hypot(s.x - w.x, s.y - w.y) < 20f &&
                             findNearestStructure(s.x, s.y, listOf(StructureType.UNGGUN_API, StructureType.PAGAR_KAYU), 10f) == null &&
-                            findNearestStructure(s.x, s.y, listOf(StructureType.MENARA_KAWAL), 18f) == null
+                            findNearestStructure(s.x, s.y, listOf(StructureType.MENARA_KAWAL, StructureType.KOTA_KUBU), 22f) == null
                     }
                     if (loneSettler != null) {
                         w.targetX = loneSettler.x
@@ -2265,7 +2276,7 @@ class WorldEngine(
                 val step = min(dist, spd * dt)
                 val nx = (w.x + (dx / dist) * step).coerceIn(2f, gridSize - 3f)
                 val ny = (w.y + (dy / dist) * step).coerceIn(2f, gridSize - 3f)
-                val blockedByFence = w.kind.isPredator && (findNearestStructure(nx, ny, listOf(StructureType.PAGAR_KAYU), 3.2f) != null || findNearestStructure(nx, ny, listOf(StructureType.MENARA_KAWAL), 6.0f) != null)
+                val blockedByFence = w.kind.isPredator && (findNearestStructure(nx, ny, listOf(StructureType.PAGAR_KAYU), 3.2f) != null || findNearestStructure(nx, ny, listOf(StructureType.MENARA_KAWAL), 6.0f) != null || findNearestStructure(nx, ny, listOf(StructureType.KOTA_KUBU), 12.0f) != null)
                 if (terrain[ny.toInt() * gridSize + nx.toInt()] != 1.toByte() && !blockedByFence) {
                     w.x = nx
                     w.y = ny
@@ -2327,7 +2338,8 @@ class WorldEngine(
                     ItemType.KAPAK_BATU -> "Pengukir Batu Pertama"
                     ItemType.PERIUK_TANAH -> "Bapa Pertukangan"
                     ItemType.CANGKUL -> "Perintis Tani"
-                    ItemType.ALAT_GANGSA -> "Pandai Besi Pertama"
+                    ItemType.SENJATA_BESI -> "Panglima Besi"
+                    ItemType.ALAT_GANGSA -> "Tuan Pandai Gangsa"
                     ItemType.PERAHU_KAYU -> "Nakhoda Pertama"
                     else -> "Perintis Cipta"
                 }
@@ -2347,7 +2359,8 @@ class WorldEngine(
             findNearestDryBuildSpot(x, y)
         }
         val prevCompleteBridges = if (type == StructureType.JAMBATAN_KAYU) completedBridgeCrossings.size else 0
-        structures.add(Structure(nextEntityId++, type, placeX, placeY, ownerId = builder.id, villageId = builder.villageId))
+        val stNote = if (type == StructureType.MONUMEN_DINASTI) "Dinasti ${toRoman(max(1, dynastyNumber))} • ${dynastyName.ifBlank { builder.clanName }} (T$currentYear)" else ""
+        structures.add(Structure(nextEntityId++, type, placeX, placeY, ownerId = builder.id, villageId = builder.villageId, inscription = stNote, clanName = builder.clanName))
         if (type == StructureType.JAMBATAN_KAYU) {
             rebuildBridgeConnectivity()
         }
@@ -2357,6 +2370,11 @@ class WorldEngine(
             StructureType.JAMBATAN_KAYU -> "🌉"
             StructureType.JETI_KAYU -> "⚓"
             StructureType.PONDOK_SINGGAH -> "🏕️"
+            StructureType.RELAU_GANGSA -> "🔥"
+            StructureType.ISTANA_DIRAJA -> "🏰"
+            StructureType.KOTA_KUBU -> "🛡️"
+            StructureType.MENARA_ILMU -> "📚"
+            StructureType.MONUMEN_DINASTI -> "🏛️"
             else -> "💡"
         }
         spawnFloatingIcon(floatEmoji, placeX, placeY)
@@ -2376,6 +2394,11 @@ class WorldEngine(
                     StructureType.BALAI_AGUNG -> "Arkitek Persekutuan"
                     StructureType.JETI_KAYU -> "Pembina Pelabuhan"
                     StructureType.PONDOK_SINGGAH -> "Penjaga Laluan"
+                    StructureType.RELAU_GANGSA -> "Tuan Pandai Gangsa"
+                    StructureType.ISTANA_DIRAJA -> "Pembesar Diraja"
+                    StructureType.KOTA_KUBU -> "Panglima Kubu"
+                    StructureType.MENARA_ILMU -> "Mahaguru Empayar"
+                    StructureType.MONUMEN_DINASTI -> "Pengukir Dinasti"
                     else -> ""
                 }
             }
@@ -2670,7 +2693,12 @@ class WorldEngine(
                 StructureType.PASAR_BARTER to 1,
                 StructureType.BALAI_AGUNG to 1,
                 StructureType.MENARA_KAWAL to 2,
-                StructureType.PETAK_TANAMAN to 4
+                StructureType.PETAK_TANAMAN to 4,
+                StructureType.RELAU_GANGSA to 1,
+                StructureType.ISTANA_DIRAJA to 1,
+                StructureType.KOTA_KUBU to 2,
+                StructureType.MENARA_ILMU to 1,
+                StructureType.MONUMEN_DINASTI to 3
             )
             for ((t, cap) in perTypeCaps) {
                 val list = vStructs.filter { it.type == t }
@@ -2841,7 +2869,7 @@ class WorldEngine(
         for (v in villages) {
             val vStructs = structures.filter { it.villageId == v.id }
             cachedVillageHubs[v.id] = vStructs.filter {
-                it.type in listOf(StructureType.PASAR_BARTER, StructureType.BALAI_AGUNG, StructureType.UNGGUN_API, StructureType.BENGKEL_TUKANG)
+                it.type in listOf(StructureType.PASAR_BARTER, StructureType.BALAI_AGUNG, StructureType.ISTANA_DIRAJA, StructureType.MENARA_ILMU, StructureType.UNGGUN_API, StructureType.BENGKEL_TUKANG, StructureType.RELAU_GANGSA)
             }
             cachedVillageFarms[v.id] = vStructs.filter { it.type == StructureType.PETAK_TANAMAN }
             cachedVillageStorages[v.id] = vStructs.filter { it.type == StructureType.JELAPANG || it.type == StructureType.RAK_SALAI }
@@ -3128,26 +3156,109 @@ class WorldEngine(
         }
     }
 
+    fun toRoman(num: Int): String {
+        if (num <= 0) return "I"
+        var n = num
+        val pairs = listOf(
+            1000 to "M", 900 to "CM", 500 to "D", 400 to "CD",
+            100 to "C", 90 to "XC", 50 to "L", 40 to "XL",
+            10 to "X", 9 to "IX", 5 to "V", 4 to "IV", 1 to "I"
+        )
+        val sb = StringBuilder()
+        for ((v, sym) in pairs) {
+            while (n >= v) {
+                sb.append(sym)
+                n -= v
+            }
+        }
+        return sb.toString()
+    }
+
+    fun currentStageLabel(): String =
+        if (civStage == CivStage.ERA_DINASTI && dynastyNumber > 0) {
+            val dSuffix = if (dynastyName.isNotBlank()) " ($dynastyName)" else ""
+            "Era Dinasti ${toRoman(dynastyNumber)}$dSuffix"
+        } else {
+            civStage.label
+        }
+
+    private fun pickDynastyName(): String {
+        val capVillageId = kingdoms.firstOrNull()?.capitalVillageId ?: villages.firstOrNull()?.id ?: 1
+        val capChief = settlers.firstOrNull { it.isAlive && it.isChief && it.villageId == capVillageId }
+            ?: settlers.firstOrNull { it.isAlive && it.isChief }
+        if (capChief != null) return "Wangsa ${capChief.clanName}"
+        val dominantClan = settlers.filter { it.isAlive }.groupingBy { it.clanName }.eachCount().maxByOrNull { it.value }?.key
+        return if (!dominantClan.isNullOrBlank()) "Wangsa $dominantClan" else "Wangsa Nusantara"
+    }
+
     private fun updateCivilizationStageAndNames() {
         val pop = settlers.size
         val hasPermanentHut = structures.any { it.type == StructureType.PONDOK_KEKAL }
         val maxGen = settlers.maxOfOrNull { it.generation } ?: 1
-        val nextStage = when {
+        val discoveredSites = mysterySites.count { it.discovered }
+        val hasBronze = "CRAFT_ALAT_GANGSA" in chronicle.firstDiscoveries ||
+            settlers.any { it.countItem(ItemType.ALAT_GANGSA) > 0 || it.countItem(ItemType.BIJIH_LOGAM) > 0 }
+
+        val candidateStage = when {
+            (pop >= 460 && maxGen >= 10) || (currentYear >= 80 && pop >= 340 && civStage.stageNumber >= CivStage.EMPAYAR_NUSANTARA.stageNumber) -> CivStage.ERA_DINASTI
+            (pop >= 320 && villages.size >= 5 && maxGen >= 7) || (kingdoms.size >= 2 && pop >= 260) -> CivStage.EMPAYAR_NUSANTARA
+            (pop >= 210 && villages.size >= 4) || (maxGen >= 5 && discoveredSites >= 2 && pop >= 140) -> CivStage.ZAMAN_BESI
+            (kingdoms.isNotEmpty() && pop >= 130) || (villages.size >= 3 && maxGen >= 4 && pop >= 110) -> CivStage.KERAJAAN_BERDAULAT
+            pop >= 85 || (hasBronze && villages.size >= 2 && maxGen >= 3) -> CivStage.ZAMAN_GANGSA
             villages.size >= 2 || pop >= 70 -> CivStage.PERSEKUTUAN
             (pop >= 28 && maxGen >= 2) || (pop >= 22 && structures.size >= 10) -> CivStage.PEKAN
             pop >= 16 && chronicle.firstDiscoveries.size >= 4 -> CivStage.TUKANG
             pop >= 11 || hasPermanentHut -> CivStage.KAMPUNG
             else -> CivStage.NOMAD
         }
-        if (nextStage != civStage) {
-            civStage = nextStage
+
+        // Tahap tamadun hanya melangkah maju (tidak mengundur bila populasi turun sementara)
+        if (candidateStage.stageNumber > civStage.stageNumber) {
+            civStage = candidateStage
+            if (civStage == CivStage.ERA_DINASTI && dynastyNumber <= 0) {
+                dynastyNumber = 1
+                dynastyName = pickDynastyName()
+                dynastyStartYear = currentYear
+            }
+            playDiscoverySound()
             chronicle.recordHistoric(
                 currentYear, currentDay,
-                "Tamadun melangkah ke tahap baharu: ${civStage.label}!",
-                gridSize / 2f, gridSize / 2f, 9
+                "🏛️ Tamadun melangkah ke zaman baharu: ${currentStageLabel()}!",
+                gridSize / 2f, gridSize / 2f, 10
             )
+            villages.firstOrNull()?.let { v ->
+                socialGenetics.startVillageFestival(v, "Kebangkitan ${currentStageLabel()}", 48f, this)
+            }
             for (s in settlers) {
                 s.displayName = formatEvolvedName(s, civStage)
+            }
+        } else if (civStage == CivStage.ERA_DINASTI) {
+            // Sistem Era Dinasti Terbuka Tanpa Had (Dinasti I -> II -> III -> ... ∞)
+            if (dynastyNumber <= 0) {
+                dynastyNumber = 1
+                dynastyName = pickDynastyName()
+                dynastyStartYear = currentYear
+            } else {
+                val yearsInDynasty = currentYear - dynastyStartYear
+                val currentLeaderWangsa = pickDynastyName()
+                val clanChanged = yearsInDynasty >= 15 && currentLeaderWangsa != dynastyName
+                if (yearsInDynasty >= 25 || clanChanged) {
+                    dynastyNumber += 1
+                    dynastyName = currentLeaderWangsa
+                    dynastyStartYear = currentYear
+                    playDiscoverySound()
+                    chronicle.recordHistoric(
+                        currentYear, currentDay,
+                        "👑 Zaman baharu bermula! ${currentStageLabel()} menaiki takhta tamadun!",
+                        gridSize / 2f, gridSize / 2f, 10
+                    )
+                    villages.firstOrNull()?.let { v ->
+                        socialGenetics.startVillageFestival(v, "Pertabalan ${currentStageLabel()}", 50f, this)
+                    }
+                    for (s in settlers) {
+                        s.displayName = formatEvolvedName(s, civStage)
+                    }
+                }
             }
         }
     }
@@ -3161,7 +3272,15 @@ class WorldEngine(
             } else s.baseName
         }
         CivStage.TUKANG, CivStage.PEKAN -> "${s.baseName} (Klan ${s.clanName})"
-        CivStage.PERSEKUTUAN -> "${s.baseName} dari ${getVillageName(s.villageId)}"
+        CivStage.PERSEKUTUAN, CivStage.ZAMAN_GANGSA -> "${s.baseName} dari ${getVillageName(s.villageId)}"
+        CivStage.KERAJAAN_BERDAULAT, CivStage.ZAMAN_BESI -> {
+            val v = villages.firstOrNull { it.id == s.villageId }
+            val k = v?.kingdomId?.let { kid -> kingdoms.firstOrNull { it.id == kid } }
+            val realm = k?.name ?: getVillageName(s.villageId)
+            "${s.baseName} ($realm)"
+        }
+        CivStage.EMPAYAR_NUSANTARA -> "${s.baseName} • Wangsa ${s.clanName}"
+        CivStage.ERA_DINASTI -> "${s.baseName} • Dinasti ${toRoman(max(1, dynastyNumber))}"
     }
 
     fun computeVillageRelation(v1Id: Int, v2Id: Int): Float =
@@ -3687,7 +3806,7 @@ class WorldEngine(
                     ItemType.TANAH_LIAT -> clay += qty
                     ItemType.HERBA -> herbs += qty
                     ItemType.BIJIH_LOGAM -> metal += qty
-                    ItemType.ALAT_GANGSA -> {
+                    ItemType.SENJATA_BESI, ItemType.ALAT_GANGSA -> {
                         bronze += qty
                         tools += qty
                     }
@@ -3728,6 +3847,8 @@ class WorldEngine(
             activeFestivals = villages.count { it.festivalTimer > 0f },
             chiefName = mainChief,
             civStage = civStage,
+            stageLabel = currentStageLabel(),
+            dynastyNumber = dynastyNumber,
             fps = currentFps,
             autoThrottled = autoThrottled,
             activeEventLabel = activeEvent?.type?.label ?: "",
@@ -3919,6 +4040,9 @@ class WorldEngine(
         put("currentWeather", currentWeather.name)
         put("temperatureC", temperatureC)
         put("civStage", civStage.name)
+        put("dynastyNumber", dynastyNumber)
+        put("dynastyName", dynastyName)
+        put("dynastyStartYear", dynastyStartYear)
         put("nextEntityId", nextEntityId)
         put("settlers", JSONArray(settlers.map { it.toJson() }))
         put("resources", JSONArray(resources.map { it.toJson() }))
@@ -3956,6 +4080,9 @@ class WorldEngine(
         currentWeather = runCatching { WeatherType.valueOf(root.optString("currentWeather")) }.getOrDefault(WeatherType.CERAH)
         temperatureC = root.optInt("temperatureC", 29)
         civStage = runCatching { CivStage.valueOf(root.optString("civStage")) }.getOrDefault(CivStage.NOMAD)
+        dynastyNumber = root.optInt("dynastyNumber", 0)
+        dynastyName = root.optString("dynastyName", "")
+        dynastyStartYear = root.optInt("dynastyStartYear", currentYear)
         nextEntityId = root.optInt("nextEntityId", 100)
         lastAutoSaveYear = currentYear
 

@@ -980,6 +980,81 @@ fun WorldCanvas(
                         )
                     }
                 }
+                StructureType.RELAU_GANGSA -> {
+                    drawOval(Color(0x40000000), Offset(p.x - z * 0.78f, p.y + z * 0.16f), Size(z * 1.56f, z * 0.56f))
+                    drawCircle(Color(0xFF5D666A), radius = z * 0.62f, center = Offset(p.x, p.y - z * 0.06f))
+                    drawCircle(Color(0xFF3E4548), radius = z * 0.36f, center = Offset(p.x, p.y - z * 0.16f))
+                    drawCircle(Color(0xFFFF6D00), radius = z * (0.22f + 0.04f * sin(tickRead * 0.3 + st.id).toFloat()), center = Offset(p.x, p.y + z * 0.08f))
+                    drawCircle(Color(0xFFFFE082), radius = z * 0.11f, center = Offset(p.x, p.y + z * 0.08f))
+                    if (nightNow) {
+                        drawCircle(
+                            brush = Brush.radialGradient(listOf(Color(0x66FF6D00), Color(0x00FF6D00)), center = p, radius = z * 2.5f),
+                            radius = z * 2.5f,
+                            center = p
+                        )
+                    }
+                }
+                StructureType.ISTANA_DIRAJA -> {
+                    drawOval(Color(0x46000000), Offset(p.x - z * 1.25f, p.y + z * 0.25f), Size(z * 2.50f, z * 0.85f))
+                    drawRoundRect(Color(0xFFECEFF1), Offset(p.x - z * 1.05f, p.y - z * 0.36f), Size(z * 2.10f, z * 0.88f), CornerRadius(z * 0.10f, z * 0.10f))
+                    drawRoundRect(Color(0xFFD7CCC8), Offset(p.x - z * 1.05f, p.y - z * 0.36f), Size(z * 2.10f, z * 0.88f), CornerRadius(z * 0.10f, z * 0.10f), style = Stroke(width = max(1.4f, z * 0.06f)))
+                    drawCircle(Color(0xFFFFC107), radius = z * 0.56f, center = Offset(p.x, p.y - z * 0.52f))
+                    drawCircle(Color(0xFFFFE082), radius = z * 0.32f, center = Offset(p.x - z * 0.10f, p.y - z * 0.62f))
+                    drawCircle(Color(0xFFFFB300), radius = z * 0.28f, center = Offset(p.x - z * 0.84f, p.y - z * 0.42f))
+                    drawCircle(Color(0xFFFFB300), radius = z * 0.28f, center = Offset(p.x + z * 0.84f, p.y - z * 0.42f))
+                    drawRoundRect(Color(0xFF5D4037), Offset(p.x - z * 0.24f, p.y + z * 0.02f), Size(z * 0.48f, z * 0.50f), CornerRadius(z * 0.12f, z * 0.12f))
+                    if (nightNow) {
+                        drawCircle(
+                            brush = Brush.radialGradient(listOf(Color(0x77FFD166), Color(0x00FFD166)), center = p, radius = z * 4.8f),
+                            radius = z * 4.8f,
+                            center = p
+                        )
+                    }
+                }
+                StructureType.KOTA_KUBU -> {
+                    drawOval(Color(0x42000000), Offset(p.x - z * 0.95f, p.y + z * 0.20f), Size(z * 1.90f, z * 0.68f))
+                    drawRect(Color(0xFF607D8B), topLeft = Offset(p.x - z * 0.82f, p.y - z * 0.54f), size = Size(z * 1.64f, z * 1.04f))
+                    drawRect(Color(0xFF37474F), topLeft = Offset(p.x - z * 0.82f, p.y - z * 0.54f), size = Size(z * 1.64f, z * 1.04f), style = Stroke(width = max(1.5f, z * 0.07f)))
+                    for (mx in listOf(-0.74f, -0.26f, 0.22f, 0.58f)) {
+                        drawRect(Color(0xFF78909C), topLeft = Offset(p.x + z * mx, p.y - z * 0.72f), size = Size(z * 0.24f, z * 0.22f))
+                    }
+                    drawLine(Color(0xFFD7CCC8), Offset(p.x, p.y - z * 0.70f), Offset(p.x, p.y - z * 1.18f), strokeWidth = max(1.5f, z * 0.07f))
+                    drawRect(Color(0xFFEF5350), topLeft = Offset(p.x, p.y - z * 1.18f), size = Size(z * 0.42f, z * 0.24f))
+                }
+                StructureType.MENARA_ILMU -> {
+                    drawOval(Color(0x40000000), Offset(p.x - z * 0.88f, p.y + z * 0.22f), Size(z * 1.76f, z * 0.64f))
+                    drawRoundRect(Color(0xFFE0F2F1), Offset(p.x - z * 0.62f, p.y - z * 0.68f), Size(z * 1.24f, z * 1.18f), CornerRadius(z * 0.12f, z * 0.12f))
+                    drawCircle(Color(0xFF1E88E5), radius = z * 0.52f, center = Offset(p.x, p.y - z * 0.72f))
+                    drawCircle(Color(0xFF80DEEA), radius = max(2f, z * 0.14f), center = Offset(p.x, p.y - z * 1.24f))
+                    drawRect(Color(0xFF26A69A), topLeft = Offset(p.x - z * 0.20f, p.y + z * 0.02f), size = Size(z * 0.40f, z * 0.48f))
+                    if (nightNow) {
+                        drawCircle(
+                            brush = Brush.radialGradient(listOf(Color(0x6680DEEA), Color(0x0080DEEA)), center = Offset(p.x, p.y - z * 0.8f), radius = z * 3.4f),
+                            radius = z * 3.4f,
+                            center = Offset(p.x, p.y - z * 0.8f)
+                        )
+                    }
+                }
+                StructureType.MONUMEN_DINASTI -> {
+                    drawOval(Color(0x44000000), Offset(p.x - z * 0.78f, p.y + z * 0.18f), Size(z * 1.56f, z * 0.58f))
+                    drawRect(Color(0xFFB0BEC5), topLeft = Offset(p.x - z * 0.64f, p.y + z * 0.08f), size = Size(z * 1.28f, z * 0.36f))
+                    val obelisk = Path().apply {
+                        moveTo(p.x, p.y - z * 1.48f)
+                        lineTo(p.x - z * 0.34f, p.y + z * 0.14f)
+                        lineTo(p.x + z * 0.34f, p.y + z * 0.14f)
+                        close()
+                    }
+                    drawPath(obelisk, Color(0xFFECEFF1))
+                    drawPath(obelisk, Color(0xFFFFD166), style = Stroke(width = max(1.5f, z * 0.07f)))
+                    drawCircle(Color(0xFFFFD700), radius = max(2.2f, z * 0.16f), center = Offset(p.x, p.y - z * 1.48f))
+                    if (nightNow) {
+                        drawCircle(
+                            brush = Brush.radialGradient(listOf(Color(0x77FFD700), Color(0x00FFD700)), center = Offset(p.x, p.y - z * 1.2f), radius = z * 3.8f),
+                            radius = z * 3.8f,
+                            center = Offset(p.x, p.y - z * 1.2f)
+                        )
+                    }
+                }
             }
         }
 
@@ -1463,6 +1538,11 @@ fun WorldCanvas(
                         drawLine(Color(0xFF5D4037), handStart, handEnd, strokeWidth = max(2f, zs * 0.08f), cap = StrokeCap.Round)
                         drawCircle(Color(0xFFFFB74D), radius = max(2.2f, zs * 0.11f), center = handEnd)
                         drawCircle(Color(0xFFFFF59D), radius = max(1.1f, zs * 0.055f), center = handEnd)
+                    }
+                    ItemType.SENJATA_BESI -> {
+                        drawLine(Color(0xFFCFD8DC), handStart, handEnd, strokeWidth = max(2.2f, zs * 0.09f), cap = StrokeCap.Round)
+                        drawCircle(Color(0xFF80DEEA), radius = max(2.2f, zs * 0.11f), center = handEnd)
+                        drawCircle(Color(0xFFFFFFFF), radius = max(1.2f, zs * 0.055f), center = handEnd)
                     }
                     else -> {
                         drawLine(Color(0xFFCFD8DC), handStart, handEnd, strokeWidth = max(1.8f, zs * 0.07f), cap = StrokeCap.Round)

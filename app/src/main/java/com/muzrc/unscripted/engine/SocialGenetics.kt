@@ -131,7 +131,7 @@ class SocialGenetics(private val rng: FastRng) {
      */
     private fun updatePregnanciesAndBirths(world: WorldEngine, dt: Float) {
         val newborns = mutableListOf<Settler>()
-        val maxPopCap = 500
+        val maxPopCap = WorldEngine.MAX_SETTLERS
 
         for (s in world.settlers) {
             if (!s.isAlive || s.gender != Gender.PEREMPUAN) continue
@@ -217,7 +217,14 @@ class SocialGenetics(private val rng: FastRng) {
         val gen = max(mother.generation, father?.generation ?: mother.generation) + 1
 
         val avgIq = ((mother.iq + (father?.iq ?: mother.iq)) / 2)
-        val hallEduBonus = if (world.findNearestStructure(mother.x, mother.y, listOf(StructureType.BALAI_AGUNG), 30f) != null) 4 else 0
+        val hasLibrary = world.findNearestStructure(mother.x, mother.y, listOf(StructureType.MENARA_ILMU), 36f) != null
+        val hasPalace = world.findNearestStructure(mother.x, mother.y, listOf(StructureType.ISTANA_DIRAJA), 34f) != null
+        val hallEduBonus = when {
+            hasLibrary -> 8
+            hasPalace -> 6
+            world.findNearestStructure(mother.x, mother.y, listOf(StructureType.BALAI_AGUNG), 30f) != null -> 4
+            else -> 0
+        }
         val mutatedIq = (if (rng.nextInt(100) < 3) {
             if (rng.nextBoolean()) (avgIq + 22 + rng.nextInt(12)) else (avgIq - 18)
         } else {
@@ -352,7 +359,7 @@ class SocialGenetics(private val rng: FastRng) {
             ItemType.DAGING_SALAI, ItemType.BUAH, ItemType.HERBA,
             ItemType.LEMBING, ItemType.KAPAK_BATU, ItemType.CANGKUL,
             ItemType.PAKAIAN_KULIT, ItemType.KENDI_AIR,
-            ItemType.BIJIH_LOGAM, ItemType.ALAT_GANGSA, ItemType.PERAHU_KAYU
+            ItemType.BIJIH_LOGAM, ItemType.ALAT_GANGSA, ItemType.SENJATA_BESI, ItemType.PERAHU_KAYU
         )
 
         val aOffers = tradeables.filter { a.countItem(it) >= 2 }
@@ -398,9 +405,9 @@ class SocialGenetics(private val rng: FastRng) {
      */
     private fun evaluateSatelliteMigration(world: WorldEngine) {
         val maxVillages = when (world.config.mapSize) {
-            MapSizePreset.SEDERHANA -> 4
-            MapSizePreset.LUAS -> 6
-            MapSizePreset.RAKSASA -> 8
+            MapSizePreset.SEDERHANA -> 6
+            MapSizePreset.LUAS -> 9
+            MapSizePreset.RAKSASA -> 12
         }
         if (world.villages.size >= maxVillages) return
         // Tunggu ekspedisi hijrah semasa tiba dan mendirikan kem dahulu sebelum buka ekspedisi berikutnya
@@ -472,7 +479,7 @@ class SocialGenetics(private val rng: FastRng) {
         val newVillageId = (world.villages.maxOfOrNull { it.id } ?: 1) + 1
         val villageNames = listOf(
             "Bukit Timur", "Lembah Utara", "Tanjung Baru", "Kuala Damai",
-            "Padang Emas", "Muara Hijau", "Puncak Bayu", "Desa Rimba", "Teluk Indah"
+            "Padang Emas", "Muara Hijau", "Puncak Bayu", "Desa Rimba", "Teluk Indah", "Kota Kinabatangan", "Lembah Mutiara", "Bukit Permata", "Tanjung Naga"
         )
         val existingNames = world.villages.map { it.name }.toSet()
         val newVillageName = villageNames.getOrNull(newVillageId - 2)?.takeIf { it !in existingNames }
@@ -630,7 +637,7 @@ class SocialGenetics(private val rng: FastRng) {
             ItemType.KAPAK_BATU, ItemType.LEMBING, ItemType.PISAU_BATU,
             ItemType.TUKUL_BATU, ItemType.CANGKUL, ItemType.OBOR_API,
             ItemType.PERIUK_TANAH, ItemType.KENDI_AIR, ItemType.PAKAIAN_KULIT,
-            ItemType.DAGING_SALAI, ItemType.HERBA, ItemType.ALAT_GANGSA, ItemType.PERAHU_KAYU, ItemType.BIJIH_LOGAM
+            ItemType.DAGING_SALAI, ItemType.HERBA, ItemType.SENJATA_BESI, ItemType.ALAT_GANGSA, ItemType.PERAHU_KAYU, ItemType.BIJIH_LOGAM
         )
         val heirloom = dead.inventory.filter { (k, v) -> k in valuableTypes && v > 0 }
         if (heirloom.isEmpty()) return
@@ -765,7 +772,7 @@ class SocialGenetics(private val rng: FastRng) {
             val raiderArmed = raider.countItem(ItemType.LEMBING) > 0 || raider.countItem(ItemType.KAPAK_BATU) > 0
             val defArmed = defender.countItem(ItemType.LEMBING) > 0 || defender.countItem(ItemType.KAPAK_BATU) > 0
 
-            val hasWatchtower = world.findNearestStructure(targetRack.x, targetRack.y, listOf(StructureType.MENARA_KAWAL), 24f) != null
+            val hasWatchtower = world.findNearestStructure(targetRack.x, targetRack.y, listOf(StructureType.KOTA_KUBU, StructureType.MENARA_KAWAL), 26f) != null
             val dmgToRaider = (if (defArmed) 32f else 18f) + (if (hasWatchtower) 16f else 0f)
             val dmgToDef = (if (raiderArmed) 28f else 14f) * (if (hasWatchtower) 0.55f else 1.0f)
 
@@ -871,7 +878,8 @@ class SocialGenetics(private val rng: FastRng) {
             val bestCap = memberVillages.maxByOrNull { v ->
                 val pop = world.settlers.count { it.isAlive && it.villageId == v.id }
                 val structs = world.structures.count { it.villageId == v.id && it.type != StructureType.BATU_NISAN }
-                val hasHall = if (world.structures.any { it.villageId == v.id && it.type == StructureType.BALAI_AGUNG }) 15 else 0
+                val hasHall = (if (world.structures.any { it.villageId == v.id && it.type == StructureType.BALAI_AGUNG }) 15 else 0) +
+                    (if (world.structures.any { it.villageId == v.id && it.type == StructureType.ISTANA_DIRAJA }) 25 else 0)
                 pop * 3 + structs + hasHall
             }
             if (bestCap != null && bestCap.id != k.capitalVillageId) {

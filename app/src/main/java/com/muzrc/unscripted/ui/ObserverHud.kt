@@ -274,7 +274,7 @@ fun ObserverHud(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${stats.civStage.label}$chiefTag",
+                                text = "${stats.stageLabel}$chiefTag",
                                 color = Color(0xFFFFD166),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
