@@ -832,3 +832,43 @@ data class Settler(
         }
     }
 }
+
+/**
+ * Tukar nombor tahun dalaman simulasi (bermula 1) kepada tahun kalendar sejarah (500 BC -> 1 BC -> 1 AD -> ...).
+ * Tiada Tahun 0 dalam kalendar sebenar; 100% serasi dengan fail simpanan lama.
+ */
+fun formatWorldYear(simYear: Int): String {
+    val y = simYear.coerceAtLeast(1)
+    return if (y <= 500) "${501 - y} BC" else "${y - 500} AD"
+}
+
+enum class DivinePower(
+    val label: String,
+    val icon: String,
+    val isBlessing: Boolean,
+    val description: String
+) {
+    // 6 Rahmat (Blessings)
+    MUSIM_BUAH("Musim Buah", "🌸", true, "Penuhkan buah & herba, tumbuh semak baharu serta percepat kebun."),
+    EMBUN_PENAWAR("Embun Penawar", "🌈", true, "Sembuhkan penyakit, luka & pulihkan kesihatan penduduk."),
+    HUJAN_METEOR("Hujan Meteor", "🌠", true, "Jatuhkan bijih logam & batu di lokasi + lonjak IQ & semangat."),
+    TUNAS_SUBUR("Tunas Subur", "🌳", true, "Tumbuhkan pokok balak & buah baharu serta suburkan tanaman."),
+    PESTA_KAMPUNG("Pesta Kampung", "🎉", true, "Cetus Pesta Agung di kampung terdekat & naikkan moral."),
+    SERU_PENGEMBARA("Pengembara Bijak", "🧭", true, "Seru pengembara bijaksana (IQ tinggi + ilmu kraf) ke lokasi."),
+
+    // 6 Sumpahan (Curses)
+    BANJIR_KILAT("Banjir Kilat", "🌊", false, "Hujan lebat & banjir kilat melanda tebing sungai & kebun."),
+    RIBUT_TAUFAN("Ribut Taufan", "🌪️", false, "Angin kencang memalapkan unggun api & menguji pondok."),
+    GEMPA_BUMI("Gempa Bumi", "🌋", false, "Gegaran kuat tepat di titik ketik — goncang binaan & bongkar batu."),
+    SERANGAN_BELALANG("Serangan Belalang", "🦗", false, "Kawanan belalang memusnahkan tanaman & buah liar sekitar."),
+    API_LANGIT("Api Langit", "🔥", false, "Turunkan api langit & cetus kebakaran padang di titik sasaran."),
+    WABAK_DEMAM("Wabak Demam", "☠️", false, "Sebarkan wabak demam kepada penduduk berdekatan titik ketik.")
+}
+
+data class DivinePulse(
+    val x: Float,
+    val y: Float,
+    val colorHex: Long,
+    var life: Float = 1.6f,
+    val maxLife: Float = 1.6f
+)

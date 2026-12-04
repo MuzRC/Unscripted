@@ -362,7 +362,7 @@ fun SetupScreen(
                                 }
                                 if (slot.exists) {
                                     Text(
-                                        "Tahun ${slot.year} • ${slot.population} Jiwa • ${slot.civStageLabel}",
+                                        "${formatWorldYear(slot.year)} • ${slot.population} Jiwa • ${slot.civStageLabel}",
                                         fontSize = 12.sp,
                                         color = Color(0xFFFFD166)
                                     )

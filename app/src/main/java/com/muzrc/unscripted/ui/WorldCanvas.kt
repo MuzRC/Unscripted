@@ -10,7 +10,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -150,8 +152,13 @@ fun WorldCanvas(
     onCameraChanged: () -> Unit,
     onUserPan: () -> Unit,
     onSelectSettler: (Settler?) -> Unit,
+    activePower: DivinePower? = null,
+    onCastPowerAt: (Float, Float) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val latestActivePower by rememberUpdatedState(activePower)
+    val latestOnCastPowerAt by rememberUpdatedState(onCastPowerAt)
+    val latestOnSelectSettler by rememberUpdatedState(onSelectSettler)
     val labelTextPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.parseColor("#FFF4E2")
@@ -235,10 +242,17 @@ fun WorldCanvas(
                 detectTapGestures { tapOffset ->
                     val wx = camera.worldX + (tapOffset.x - size.width / 2f) / camera.zoom
                     val wy = camera.worldY + (tapOffset.y - size.height / 2f) / camera.zoom
-                    val hitRadius = max(0.85f, 30f / camera.zoom)
-                    val hit = engine.settlers.minByOrNull { hypot(it.x - wx, it.y - wy) }
-                        ?.takeIf { hypot(it.x - wx, it.y - wy) <= hitRadius }
-                    onSelectSettler(hit)
+                    if (latestActivePower != null) {
+                        latestOnCastPowerAt(
+                            wx.coerceIn(3f, engine.gridSize - 4f),
+                            wy.coerceIn(3f, engine.gridSize - 4f)
+                        )
+                    } else {
+                        val hitRadius = max(0.85f, 30f / camera.zoom)
+                        val hit = engine.settlers.minByOrNull { hypot(it.x - wx, it.y - wy) }
+                            ?.takeIf { hypot(it.x - wx, it.y - wy) <= hitRadius }
+                        latestOnSelectSettler(hit)
+                    }
                 }
             }
     ) {
@@ -1778,6 +1792,26 @@ fun WorldCanvas(
 
         // 6. Pencahayaan Emas Senja/Subuh, Kunang-Kunang Malam, Hujan & Angin
         drawAtmosphereOverlay(engine, tickRead, z, ::toScreen)
+
+        // 6A. Gelombang Visual Kuasa Langit (Blessing / Curse)
+        for (dp in engine.divinePulses) {
+            val prog = (1f - (dp.life / dp.maxLife)).coerceIn(0f, 1f)
+            val p = toScreen(dp.x, dp.y)
+            val rad = max(12f, z * (1.2f + prog * 14f))
+            val alpha = (1f - prog).coerceIn(0f, 1f)
+            val col = Color(dp.colorHex)
+            drawCircle(
+                color = col.copy(alpha = alpha * 0.20f),
+                radius = rad,
+                center = p
+            )
+            drawCircle(
+                color = col.copy(alpha = alpha * 0.90f),
+                radius = rad,
+                center = p,
+                style = Stroke(width = max(2f, 5f * (1f - prog * 0.5f)))
+            )
+        }
 
         // 6B. Lapisan Peta Haba (Heatmaps: Subur / Denai / Hubungan)
         if (overlayMode != MapOverlayMode.NORMAL) {

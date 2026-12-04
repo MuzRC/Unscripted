@@ -144,7 +144,7 @@ fun HistoryTabContent(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "T${entry.year} H${entry.day} • ${entry.eraTitle}",
+                                    text = "${formatWorldYear(entry.year)} H${entry.day} • ${entry.eraTitle}",
                                     color = Color(0xFFFFD166),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold
@@ -186,7 +186,7 @@ fun HistoryTabContent(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "🪦 ${t.name} (T${t.birthYear} – T${t.deathYear})",
+                                    text = "🪦 ${t.name} (${formatWorldYear(t.birthYear)} – ${formatWorldYear(t.deathYear)})",
                                     color = Color(0xFFE0EAE4),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
@@ -312,7 +312,7 @@ fun HistoryTabContent(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("👑 ${k.name} (T${k.foundedYear})", color = Color(k.colorHex), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        Text("👑 ${k.name} (${formatWorldYear(k.foundedYear)})", color = Color(k.colorHex), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                         Text(
                                             "Ibu Kota: ${cap?.name ?: "-"} • $memberCount penempatan",
                                             color = Color(0xFFB5C7BC),
@@ -363,7 +363,7 @@ fun HistoryTabContent(
                                             fontSize = 12.sp
                                         )
                                         Text(
-                                            if (site.discovered) "Ditemui oleh ${site.discoveredBy} (T${site.discoveredYear})" else "Belum diteroka — menanti ekspedisi",
+                                            if (site.discovered) "Ditemui oleh ${site.discoveredBy} (${formatWorldYear(site.discoveredYear)})" else "Belum diteroka — menanti ekspedisi",
                                             color = Color(0xFF9BB2A3),
                                             fontSize = 10.sp
                                         )
@@ -405,7 +405,7 @@ fun HistoryTabContent(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("🏕️ ${v.name} (Tahun ${v.foundedYear})", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    Text("🏕️ ${v.name} (${formatWorldYear(v.foundedYear)})", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                     Text(
                                         text = "👥 $popLabel jiwa • Tetua: ${chief?.displayName ?: "Belum dilantik"}",
                                         color = Color(0xFFB5C7BC),
@@ -739,7 +739,7 @@ private fun StatDetailDialog(
                             birthChronicles.forEach { entry ->
                                 val hasLoc = entry.x >= 0f && entry.y >= 0f
                                 ClickableDetailItem(
-                                    title = "T${entry.year} H${entry.day}",
+                                    title = "${formatWorldYear(entry.year)} H${entry.day}",
                                     subtitle = entry.narrative,
                                     badge = if (hasLoc) "📍 Lihat" else "",
                                     enabled = hasLoc,
@@ -773,7 +773,7 @@ private fun StatDetailDialog(
                                 val matchingEntry = deathEntries.firstOrNull { it.year == t.deathYear && it.narrative.contains(t.name, ignoreCase = true) }
                                 val hasLoc = matchingEntry != null && matchingEntry.x >= 0f && matchingEntry.y >= 0f
                                 ClickableDetailItem(
-                                    title = "🪦 ${t.name} (T${t.birthYear}–T${t.deathYear}, ~$lifespan thn)",
+                                    title = "🪦 ${t.name} (${formatWorldYear(t.birthYear)}–${formatWorldYear(t.deathYear)}, ~$lifespan thn)",
                                     subtitle = "Klan ${t.clanName} • ${t.legacySummary}" + (if (matchingEntry != null) "\n${matchingEntry.narrative}" else ""),
                                     badge = if (hasLoc) "📍 Lokasi" else "",
                                     enabled = hasLoc,
@@ -810,7 +810,7 @@ private fun StatDetailDialog(
                                     }
                                     val hasLoc = entry != null && entry.x >= 0f && entry.y >= 0f
                                     val sub = buildString {
-                                        if (entry != null) append("T${entry.year} H${entry.day} • ")
+                                        if (entry != null) append("${formatWorldYear(entry.year)} H${entry.day} • ")
                                         if (law != null) append("IQ ≥${law.minIq} • ")
                                         append(entry?.narrative ?: law?.discoveryNote ?: "Ditemui secara organik")
                                     }
@@ -836,7 +836,7 @@ private fun StatDetailDialog(
                                     }
                                     val hasLoc = entry != null && entry.x >= 0f && entry.y >= 0f
                                     val sub = buildString {
-                                        if (entry != null) append("T${entry.year} H${entry.day} • ")
+                                        if (entry != null) append("${formatWorldYear(entry.year)} H${entry.day} • ")
                                         if (law != null) append("Era ${law.minStage.label} • ")
                                         append("Aktif di peta: $builtCount")
                                     }
@@ -1026,9 +1026,9 @@ private fun DualLineChartCard(
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("T${years.firstOrNull() ?: 1}", color = Color(0xFF9BB2A3), fontSize = 10.sp)
+            Text(formatWorldYear(years.firstOrNull() ?: 1), color = Color(0xFF9BB2A3), fontSize = 10.sp)
             Text("Puncak: ${maxVal.toInt()}", color = Color(0xFF9BB2A3), fontSize = 10.sp)
-            Text("T${years.lastOrNull() ?: 1}", color = Color(0xFF9BB2A3), fontSize = 10.sp)
+            Text(formatWorldYear(years.lastOrNull() ?: 1), color = Color(0xFF9BB2A3), fontSize = 10.sp)
         }
     }
 }
@@ -1086,9 +1086,9 @@ private fun SingleLineChartCard(
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("T${years.firstOrNull() ?: 1}", color = Color(0xFF9BB2A3), fontSize = 10.sp)
+            Text(formatWorldYear(years.firstOrNull() ?: 1), color = Color(0xFF9BB2A3), fontSize = 10.sp)
             Text("Julat IQ: 0 – ${fixedMax.toInt()}", color = Color(0xFF9BB2A3), fontSize = 10.sp)
-            Text("T${years.lastOrNull() ?: 1}", color = Color(0xFF9BB2A3), fontSize = 10.sp)
+            Text(formatWorldYear(years.lastOrNull() ?: 1), color = Color(0xFF9BB2A3), fontSize = 10.sp)
         }
     }
 }
@@ -1218,7 +1218,7 @@ private fun PusaraLifeCardDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 DetailSummaryBox {
-                    DetailRow("Hayat", "Tahun $birthYear – Tahun $deathYear (~$lifespan tahun)", Color(0xFFE0EAE4))
+                    DetailRow("Hayat", "${formatWorldYear(birthYear)} – ${formatWorldYear(deathYear)} (~$lifespan tahun)", Color(0xFFE0EAE4))
                     DetailRow("Klan", clanName, Color(0xFFFFD166))
                     DetailRow("Waris Klan Hidup", "$livingClanMembers jiwa", Color(0xFF81C784))
                     if (legacySummary.isNotBlank()) {
@@ -1237,7 +1237,7 @@ private fun PusaraLifeCardDialog(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "Catatan Pemergian (T${deathEntry.year} H${deathEntry.day})",
+                            text = "Catatan Pemergian (${formatWorldYear(deathEntry.year)} H${deathEntry.day})",
                             color = Color(0xFFFFAB91),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
@@ -1275,7 +1275,7 @@ private fun PusaraLifeCardDialog(
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
-                                text = "Tahun ${ev.year} • Hari ${ev.day}",
+                                text = "${formatWorldYear(ev.year)} • Hari ${ev.day}",
                                 color = Color(0xFF81C784),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold

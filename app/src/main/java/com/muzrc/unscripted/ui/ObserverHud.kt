@@ -49,6 +49,8 @@ fun ObserverHud(
     followSelected: Boolean,
     overlayMode: MapOverlayMode,
     onCycleOverlayMode: () -> Unit,
+    activePower: DivinePower? = null,
+    onSelectPower: (DivinePower?) -> Unit = {},
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
     onRecenter: () -> Unit,
@@ -74,6 +76,7 @@ fun ObserverHud(
     var inspectorExpanded by remember { mutableStateOf(false) }
     var tickerExpanded by remember { mutableStateOf(true) }
     var showResourceDialog by remember { mutableStateOf(false) }
+    var showPowerDialog by remember { mutableStateOf(false) }
     val screenCfg = LocalConfiguration.current
     val isLandscape = screenCfg.screenWidthDp > screenCfg.screenHeightDp || screenCfg.screenHeightDp < 500
 
@@ -87,39 +90,46 @@ fun ObserverHud(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // BAR ATAS ULTRA-KEMAS (Tiada lagi butang terpotong di skrin Portrait)
+        // BAR ATAS 2 BARIS INFO + KAWALAN LAJU (Tahun BC/AD penuh + cuaca tidak lagi terpotong)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .padding(horizontal = 8.dp, vertical = 5.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(Color(0xD60D1612))
                 .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(14.dp))
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
+            // Baris 1: Tahun (BC/AD), Hari, Musim & Cuaca Penuh
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "T${stats.year} • H${stats.day} (${stats.season.label}) • ${stats.weather.label} ${stats.temperatureC}°C",
+                    text = "📅 ${formatWorldYear(stats.year)} • H${stats.day} (${stats.season.label}) • ${stats.weather.label} ${stats.temperatureC}°C",
                     color = Color(0xFFE8F5E9),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "👥${stats.population}${if (stats.npcCount > 0) "(+${stats.npcCount})" else ""} 🍖${stats.totalFood} 🏕️${stats.villageCount} G${stats.maxGeneration}",
-                    color = Color(0xFFFFD166),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable { showResourceDialog = true }
-                )
+            }
+
+            // Baris 2: Populasi, Makanan, Penempatan & Generasi (tekan untuk buka Khazanah)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showResourceDialog = true },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val popLabel = if (stats.npcCount > 0) "👥 ${stats.population} (+${stats.npcCount})" else "👥 ${stats.population}"
+                Text(popLabel, color = Color(0xFFFFD166), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("🍗 ${stats.totalFood}", color = Color(0xFFFFB74D), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("🏕️ ${stats.villageCount}", color = Color(0xFF81C784), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("🧬 Gen ${stats.maxGeneration}", color = Color(0xFF80DEEA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
 
             // Hanya kawalan kelajuan + butang Simpan pantas + penunjuk status
@@ -169,6 +179,46 @@ fun ObserverHud(
                 onClick = { showResourceDialog = true },
                 modifier = Modifier.padding(bottom = 3.dp)
             )
+        }
+
+        // BANNER MOD KUASA LANGIT AKTIF (Tap-to-Cast di atas peta)
+        if (activePower != null && activeTab == SimTab.PETA) {
+            val pBg = if (activePower.isBlessing) Color(0xE6143A29) else Color(0xE6471616)
+            val pBd = if (activePower.isBlessing) Color(0xFF69F0AE) else Color(0xFFFF5252)
+            val pTxt = if (activePower.isBlessing) Color(0xFFB9F6CA) else Color(0xFFFFCDD2)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(pBg)
+                    .border(1.dp, pBd, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "⚡ ${activePower.icon} ${activePower.label} — Ketik atas peta untuk lepaskan",
+                    color = pTxt,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "✕ Batal",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0x44000000))
+                        .clickable { onSelectPower(null) }
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                )
+            }
         }
 
         // BANNER FENOMENA ALAM AKTIF (Bencana / Rahmat — ketik untuk fokus lokasi)
@@ -237,6 +287,11 @@ fun ObserverHud(
                             active = overlayMode != MapOverlayMode.NORMAL,
                             onClick = onCycleOverlayMode
                         )
+                        HudPill(
+                            text = if (activePower != null) "⚡ ${activePower.icon}" else "⚡ Kuasa",
+                            active = activePower != null,
+                            onClick = { showPowerDialog = true }
+                        )
                         if (overlayMode != MapOverlayMode.NORMAL) {
                             val legendText = when (overlayMode) {
                                 MapOverlayMode.KESUBURAN -> "Hijau: Subur • Emas: Kebun"
@@ -298,7 +353,7 @@ fun ObserverHud(
                         if (tickerExpanded) {
                             engine.chronicle.liveTicker.take(if (isLandscape) 2 else 3).forEach { ev ->
                                 Text(
-                                    text = "T${ev.year} H${ev.day}: ${ev.text}",
+                                    text = "${formatWorldYear(ev.year)} H${ev.day}: ${ev.text}",
                                     color = Color(0xFFD5E2D9),
                                     fontSize = 11.sp,
                                     maxLines = 2,
@@ -506,6 +561,17 @@ fun ObserverHud(
                 onSelectSettler(s)
                 onJumpTo(s.x, s.y)
             }
+        )
+    }
+
+    if (showPowerDialog) {
+        DivinePowerPickerDialog(
+            activePower = activePower,
+            onPick = { picked ->
+                onSelectPower(picked)
+                showPowerDialog = false
+            },
+            onDismiss = { showPowerDialog = false }
         )
     }
 }
@@ -935,4 +1001,130 @@ private fun ZoomDockButton(
             fontWeight = FontWeight.Bold
         )
     }
+}
+
+@Composable
+private fun DivinePowerPickerDialog(
+    activePower: DivinePower?,
+    onPick: (DivinePower?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var tabIdx by remember { mutableIntStateOf(if (activePower != null && !activePower.isBlessing) 1 else 0) }
+    val powers = remember(tabIdx) {
+        DivinePower.entries.filter { if (tabIdx == 0) it.isBlessing else !it.isBlessing }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF101B15),
+        titleContentColor = Color(0xFFFFD166),
+        textContentColor = Color(0xFFE0EAE4),
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("⚡ Kuasa Langit (Peta)", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(
+                    text = "Pilih kuasa, kemudian ketik mana-mana lokasi di atas peta (bebas guna bila-bila masa).",
+                    color = Color(0xFF9BB2A3),
+                    fontSize = 11.sp
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 390.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val blessSel = tabIdx == 0
+                    val curseSel = tabIdx == 1
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (blessSel) Color(0xFF1D4D36) else Color(0xFF17241D))
+                            .border(1.dp, if (blessSel) Color(0xFF69F0AE) else Color(0x28FFFFFF), RoundedCornerShape(10.dp))
+                            .clickable { tabIdx = 0 }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("✨ Rahmat (6)", color = if (blessSel) Color(0xFFB9F6CA) else Color(0xFF9BB2A3), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (curseSel) Color(0xFF541C1C) else Color(0xFF17241D))
+                            .border(1.dp, if (curseSel) Color(0xFFFF5252) else Color(0x28FFFFFF), RoundedCornerShape(10.dp))
+                            .clickable { tabIdx = 1 }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("💀 Sumpahan (6)", color = if (curseSel) Color(0xFFFFCDD2) else Color(0xFF9BB2A3), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                powers.forEach { power ->
+                    val isSel = activePower == power
+                    val bg = when {
+                        isSel && power.isBlessing -> Color(0xFF21523A)
+                        isSel -> Color(0xFF5A1F1F)
+                        else -> Color(0xFF16241C)
+                    }
+                    val bd = when {
+                        isSel && power.isBlessing -> Color(0xFF69F0AE)
+                        isSel -> Color(0xFFFF5252)
+                        power.isBlessing -> Color(0x3369F0AE)
+                        else -> Color(0x33FF7043)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(bg)
+                            .border(1.dp, bd, RoundedCornerShape(10.dp))
+                            .clickable { onPick(power) }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(power.icon, fontSize = 20.sp)
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = power.label,
+                                color = if (power.isBlessing) Color(0xFFE8F5E9) else Color(0xFFFFE0B2),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                text = power.description,
+                                color = Color(0xFFA8BDB0),
+                                fontSize = 10.sp
+                            )
+                        }
+                        if (isSel) {
+                            Text("AKTIF", color = Color(0xFFFFD166), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            if (activePower != null) {
+                TextButton(onClick = { onPick(null) }) {
+                    Text("Batal Mod Kuasa", color = Color(0xFFFF8A65))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Tutup", color = Color(0xFFFFD166))
+            }
+        }
+    )
 }

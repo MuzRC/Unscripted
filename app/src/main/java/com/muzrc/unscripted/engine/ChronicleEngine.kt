@@ -175,15 +175,15 @@ class ChronicleEngine {
         val birthYear = (year - settler.ageYears.toInt()).coerceAtLeast(1)
         val contextText = when {
             settler.causeOfDeath.contains("kebuluran", true) && weather == WeatherType.KEMARAU_TERIK ->
-                "Pada Tahun $year (Hari $day), kemarau panjang meragut nyawa ${settler.fullNameWithTitle()} selepas gagal mendapatkan makanan."
+                "Pada ${formatWorldYear(year)} (Hari $day), kemarau panjang meragut nyawa ${settler.fullNameWithTitle()} selepas gagal mendapatkan makanan."
             settler.causeOfDeath.contains("dahaga", true) ->
-                "Pada Tahun $year (Hari $day), ${settler.fullNameWithTitle()} rebah kehausan di padang yang kering."
+                "Pada ${formatWorldYear(year)} (Hari $day), ${settler.fullNameWithTitle()} rebah kehausan di padang yang kering."
             settler.causeOfDeath.contains("sejuk", true) ->
-                "Pada Tahun $year (Hari $day), kesejukan malam yang menggigit akhirnya menamatkan riwayat ${settler.fullNameWithTitle()}."
+                "Pada ${formatWorldYear(year)} (Hari $day), kesejukan malam yang menggigit akhirnya menamatkan riwayat ${settler.fullNameWithTitle()}."
             settler.causeOfDeath.contains("uzur", true) ->
-                "Pada Tahun $year (Hari $day), ${settler.fullNameWithTitle()} menghembuskan nafas terakhir pada usia ${settler.ageYears.toInt()} tahun."
+                "Pada ${formatWorldYear(year)} (Hari $day), ${settler.fullNameWithTitle()} menghembuskan nafas terakhir pada usia ${settler.ageYears.toInt()} tahun."
             else ->
-                "Pada Tahun $year (Hari $day), ${settler.fullNameWithTitle()} terkorban akibat ${settler.causeOfDeath}."
+                "Pada ${formatWorldYear(year)} (Hari $day), ${settler.fullNameWithTitle()} terkorban akibat ${settler.causeOfDeath}."
         }
         val legacyParts = mutableListOf<String>()
         if (settler.title.isNotBlank()) legacyParts.add(settler.title)
@@ -213,7 +213,7 @@ class ChronicleEngine {
         sb.appendLine("# Buku Tawarikh Tamadun: ${engine.config.worldName}")
         sb.appendLine()
         sb.appendLine("> **Era Semasa:** $currentEraTitle")
-        sb.appendLine("> **Tahap Tamadun:** ${engine.civStage.label} • **Tahun ${engine.currentYear}, Hari ${engine.currentDay}** (${engine.currentSeason.label})")
+        sb.appendLine("> **Tahap Tamadun:** ${engine.civStage.label} • **${formatWorldYear(engine.currentYear)}, Hari ${engine.currentDay}** (${engine.currentSeason.label})")
         sb.appendLine("> **Kod Seed Peta:** `${engine.config.seed}` (${engine.config.mapSize.label}, ${engine.config.terrainPreset.label})")
         sb.appendLine()
         sb.appendLine("## Ringkasan Statistik")
@@ -227,7 +227,7 @@ class ChronicleEngine {
         for (v in engine.villages) {
             val pop = engine.settlers.count { it.isAlive && it.villageId == v.id }
             val chief = v.chiefId?.let { cid -> engine.settlers.firstOrNull { it.id == cid } }?.displayName ?: "Belum dilantik"
-            sb.appendLine("- **${v.name}** (Diasaskan Tahun ${v.foundedYear} oleh ${v.founderName}) — $pop jiwa • Tetua: $chief")
+            sb.appendLine("- **${v.name}** (Diasaskan ${formatWorldYear(v.foundedYear)} oleh ${v.founderName}) — $pop jiwa • Tetua: $chief")
         }
         sb.appendLine()
 
@@ -240,7 +240,7 @@ class ChronicleEngine {
             sb.appendLine()
         }
 
-        sb.appendLine("## Kronik Peristiwa Bersejarah (Tahun 1 – Tahun ${engine.currentYear})")
+        sb.appendLine("## Kronik Peristiwa Bersejarah (${formatWorldYear(1)} – ${formatWorldYear(engine.currentYear)})")
         if (permanentBook.isEmpty()) {
             sb.appendLine("_Belum ada catatan kronik._")
         } else {
@@ -251,7 +251,7 @@ class ChronicleEngine {
                     sb.appendLine()
                     sb.appendLine("### $lastEra")
                 }
-                sb.appendLine("- **[T${entry.year} H${entry.day}]** ${entry.narrative}")
+                sb.appendLine("- **[${formatWorldYear(entry.year)} H${entry.day}]** ${entry.narrative}")
             }
         }
         sb.appendLine()
@@ -259,7 +259,7 @@ class ChronicleEngine {
         if (tombstones.isNotEmpty()) {
             sb.appendLine("## Pusara & Legasi Leluhur (${tombstones.size})")
             for (t in tombstones.asReversed()) {
-                sb.appendLine("- **${t.name}** (T${t.birthYear} – T${t.deathYear}) • Klan ${t.clanName} — ${t.legacySummary}")
+                sb.appendLine("- **${t.name}** (${formatWorldYear(t.birthYear)} – ${formatWorldYear(t.deathYear)}) • Klan ${t.clanName} — ${t.legacySummary}")
             }
             sb.appendLine()
         }
@@ -269,7 +269,7 @@ class ChronicleEngine {
             sb.appendLine("| Tahun | Populasi | Stok Makanan | Purata IQ |")
             sb.appendLine("|---:|---:|---:|---:|")
             for (snap in yearlyHistory) {
-                sb.appendLine("| ${snap.year} | ${snap.population} | ${snap.totalFood} | ${snap.avgIq} |")
+                sb.appendLine("| ${formatWorldYear(snap.year)} | ${snap.population} | ${snap.totalFood} | ${snap.avgIq} |")
             }
             sb.appendLine()
         }
@@ -288,7 +288,7 @@ class ChronicleEngine {
         sb.appendLine("============================================================")
         sb.appendLine("Era Semasa     : $currentEraTitle")
         sb.appendLine("Tahap Tamadun  : ${engine.civStage.label}")
-        sb.appendLine("Tarikh Dunia   : Tahun ${engine.currentYear}, Hari ${engine.currentDay} (${engine.currentSeason.label})")
+        sb.appendLine("Tarikh Dunia   : ${formatWorldYear(engine.currentYear)}, Hari ${engine.currentDay} (${engine.currentSeason.label})")
         sb.appendLine("Seed & Peta    : ${engine.config.seed} (${engine.config.mapSize.label}, ${engine.config.terrainPreset.label})")
         sb.appendLine("Populasi Hidup : ${engine.settlers.size} jiwa (Gen $maxGen) | Purata IQ: $avgIq")
         sb.appendLine("Kelahiran/Mati : $totalBirths lahir / $totalDeaths meninggal")
@@ -298,16 +298,16 @@ class ChronicleEngine {
         for (v in engine.villages) {
             val pop = engine.settlers.count { it.isAlive && it.villageId == v.id }
             val chief = v.chiefId?.let { cid -> engine.settlers.firstOrNull { it.id == cid } }?.displayName ?: "Belum dilantik"
-            sb.appendLine("* ${v.name} (Tahun ${v.foundedYear}, Pengasas: ${v.founderName}) - $pop jiwa, Tetua: $chief")
+            sb.appendLine("* ${v.name} (${formatWorldYear(v.foundedYear)}, Pengasas: ${v.founderName}) - $pop jiwa, Tetua: $chief")
         }
         sb.appendLine()
 
-        sb.appendLine("--- KRONIK ZAMAN (TAHUN 1 - TAHUN ${engine.currentYear}) ---")
+        sb.appendLine("--- KRONIK ZAMAN (${formatWorldYear(1)} - ${formatWorldYear(engine.currentYear)}) ---")
         if (permanentBook.isEmpty()) {
             sb.appendLine("(Belum ada catatan kronik)")
         } else {
             for (entry in permanentBook.asReversed()) {
-                sb.appendLine("[T${entry.year} H${entry.day} | ${entry.eraTitle}] ${entry.narrative}")
+                sb.appendLine("[${formatWorldYear(entry.year)} H${entry.day} | ${entry.eraTitle}] ${entry.narrative}")
             }
         }
         sb.appendLine()
@@ -315,7 +315,7 @@ class ChronicleEngine {
         if (tombstones.isNotEmpty()) {
             sb.appendLine("--- PUSARA & LEGASI (${tombstones.size}) ---")
             for (t in tombstones.asReversed()) {
-                sb.appendLine("* ${t.name} (T${t.birthYear}-T${t.deathYear}) | Klan ${t.clanName} | ${t.legacySummary}")
+                sb.appendLine("* ${t.name} (${formatWorldYear(t.birthYear)}–${formatWorldYear(t.deathYear)}) | Klan ${t.clanName} | ${t.legacySummary}")
             }
             sb.appendLine()
         }
@@ -323,7 +323,7 @@ class ChronicleEngine {
         if (yearlyHistory.isNotEmpty()) {
             sb.appendLine("--- REKOD TAHUNAN ---")
             for (snap in yearlyHistory) {
-                sb.appendLine("Tahun ${snap.year}: Populasi=${snap.population}, Makanan=${snap.totalFood}, Purata IQ=${snap.avgIq}")
+                sb.appendLine("${formatWorldYear(snap.year)}: Populasi=${snap.population}, Makanan=${snap.totalFood}, Purata IQ=${snap.avgIq}")
             }
             sb.appendLine()
         }

@@ -120,6 +120,7 @@ class WorldEngine(
     val wildfires = mutableListOf<FireSpot>()
     val floatingIcons = mutableListOf<FloatingIcon>()
     val particles = mutableListOf<WorldParticle>()
+    val divinePulses = mutableListOf<DivinePulse>()
     val chronicle = ChronicleEngine()
 
     private val cryptoRng = FastRng()
@@ -267,6 +268,7 @@ class WorldEngine(
         wildfires.clear()
         floatingIcons.clear()
         particles.clear()
+        divinePulses.clear()
         chronicle.reset()
 
         totalSimSeconds = 15.0
@@ -763,7 +765,7 @@ class WorldEngine(
         if (currentYear % 10 == 0) {
             chronicle.recordHistoric(
                 currentYear, 1,
-                "Ringkasan Dekad Tahun $currentYear: Tamadun berada di tahap ${currentStageLabel()} dengan ${settlers.size} jiwa merentas ${villages.size} penempatan.",
+                "Ringkasan Dekad (${formatWorldYear(currentYear)}): Tamadun berada di tahap ${currentStageLabel()} dengan ${settlers.size} jiwa merentas ${villages.size} penempatan.",
                 gridSize / 2f, gridSize / 2f, 7
             )
             recentDeathsThisDecade = 0
@@ -809,6 +811,14 @@ class WorldEngine(
             p.x += p.vx * realDt
             p.y += p.vy * realDt
             if (p.life <= 0f) pIt.remove()
+        }
+
+        // Kemaskini gelang gelombang kuasa langit (Blessing / Curse)
+        val dpIt = divinePulses.iterator()
+        while (dpIt.hasNext()) {
+            val dp = dpIt.next()
+            dp.life -= realDt
+            if (dp.life <= 0f) dpIt.remove()
         }
 
         // Jana asap halus daripada unggun api yang menyala & kebakaran padang
@@ -1177,6 +1187,297 @@ class WorldEngine(
         activeEvent = ActiveWorldEvent(type, durationSec, durationSec, ex, ey, headline)
         eventCooldownDays = 9 + cryptoRng.nextInt(8)
         chronicle.recordHistoric(currentYear, currentDay, headline, ex, ey, 8)
+    }
+
+    @Synchronized
+    fun castDivinePower(power: DivinePower, rawX: Float, rawY: Float) {
+        val x = rawX.coerceIn(4f, gridSize - 5f)
+        val y = rawY.coerceIn(4f, gridSize - 5f)
+        val pulseCol = if (power.isBlessing) 0xFF69F0AEL else 0xFFFF5252L
+        if (divinePulses.size >= 16) divinePulses.removeAt(0)
+        divinePulses.add(DivinePulse(x = x, y = y, colorHex = pulseCol))
+        spawnFloatingIcon(power.icon, x, y)
+        playDiscoverySound()
+
+        val nearVillage = villages.minByOrNull { hypot(it.centerX - x, it.centerY - y) }
+        val areaName = nearVillage?.name ?: "Lembah"
+
+        when (power) {
+            DivinePower.MUSIM_BUAH -> {
+                for (node in resources) {
+                    if (node.type == ResourceType.SEMAK_BUAH || node.type == ResourceType.HERBA) {
+                        node.amount = node.maxAmount
+                    }
+                }
+                repeat(5) { idx ->
+                    val bx = (x + (cryptoRng.nextFloat() - 0.5f) * 18f).coerceIn(5f, gridSize - 6f)
+                    val by = (y + (cryptoRng.nextFloat() - 0.5f) * 18f).coerceIn(5f, gridSize - 6f)
+                    if (!isWater(bx, by)) {
+                        val rType = if (idx < 3) ResourceType.SEMAK_BUAH else ResourceType.HERBA
+                        resources.add(ResourceNode(nextEntityId++, rType, bx, by, 5, 5))
+                    }
+                }
+                for (st in structures) {
+                    if (st.type == StructureType.PETAK_TANAMAN && hypot(st.x - x, st.y - y) <= 32f) {
+                        st.cropProgress = (st.cropProgress + 45f).coerceAtMost(100f)
+                    }
+                }
+                for (s in settlers) {
+                    if (s.isAlive && hypot(s.x - x, s.y - y) <= 32f) {
+                        s.morale = (s.morale + 16f).coerceAtMost(100f)
+                    }
+                }
+                val msg = "🌸 Kuasa Rahmat: Musim Buah Melimpah turun di sekitar $areaName! Semak buah & herba tumbuh subur."
+                activeEvent = ActiveWorldEvent(WorldEventType.MUSIM_BUAH, 45f, 45f, x, y, msg)
+                chronicle.recordHistoric(currentYear, currentDay, msg, x, y, 8)
+            }
+
+            DivinePower.EMBUN_PENAWAR -> {
+                var cured = 0
+                for (s in settlers) {
+                    if (!s.isAlive) continue
+                    val near = hypot(s.x - x, s.y - y) <= 36f
+                    if (near) {
+                        s.health = 100f
+                        s.thirst = (s.thirst - 50f).coerceAtLeast(0f)
+                        s.morale = (s.morale + 20f).coerceAtMost(100f)
+                        if (s.ailment != AilmentType.NONE) {
+                            s.ailment = AilmentType.NONE
+                            s.ailmentSeverity = 0f
+                            cured++
+                        }
+                    } else {
+                        s.health = (s.health + 18f).coerceAtMost(100f)
+                    }
+                }
+                val extra = if (cured > 0) " ($cured pesakit sembuh serta-merta)" else ""
+                val msg = "🌈 Kuasa Rahmat: Embun Penawar turun di $areaName$extra, menyegarkan tubuh & jiwa penduduk."
+                activeEvent = ActiveWorldEvent(WorldEventType.HUJAN_PENAWAR, 30f, 30f, x, y, msg)
+                chronicle.recordHistoric(currentYear, currentDay, msg, x, y, 8)
+            }
+
+            DivinePower.HUJAN_METEOR -> {
+                repeat(4) { idx ->
+                    val mx = (x + (cryptoRng.nextFloat() - 0.5f) * 14f).coerceIn(5f, gridSize - 6f)
+                    val my = (y + (cryptoRng.nextFloat() - 0.5f) * 14f).coerceIn(5f, gridSize - 6f)
+                    if (!isWater(mx, my)) {
+                        val rType = if (idx < 2) ResourceType.BIJIH_LOGAM else ResourceType.BATU_TAJAM
+                        resources.add(ResourceNode(nextEntityId++, rType, mx, my, 6, 6))
+                    }
+                }
+                for (s in settlers) {
+                    if (s.isAlive && hypot(s.x - x, s.y - y) <= 32f) {
+                        s.morale = (s.morale + 20f).coerceAtMost(100f)
+                        s.curiosity = (s.curiosity + 18f).coerceAtMost(100f)
+                        s.iq = (s.iq + 2).coerceAtMost(99)
+                    }
+                }
+                val msg = "🌠 Kuasa Rahmat: Hujan Meteor Bertuah gugur di $areaName! Bijih logam & batu bintang ditemui, ilham penduduk melonjak."
+                activeEvent = ActiveWorldEvent(WorldEventType.HUJAN_METEOR, 35f, 35f, x, y, msg)
+                chronicle.recordHistoric(currentYear, currentDay, msg, x, y, 8)
+            }
+
+            DivinePower.TUNAS_SUBUR -> {
+                var grown = 0
+                repeat(10) { idx ->
+                    val tx = (x + (cryptoRng.nextFloat() - 0.5f) * 20f).coerceIn(5f, gridSize - 6f)
+                    val ty = (y + (cryptoRng.nextFloat() - 0.5f) * 20f).coerceIn(5f, gridSize - 6f)
+                    if (!isWater(tx, ty)) {
+                        val rType = if (idx < 7) ResourceType.POKOK_BALAK else ResourceType.SEMAK_BUAH
+                        resources.add(ResourceNode(nextEntityId++, rType, tx, ty, 5, 5))
+                        grown++
+                    }
+                }
+                for (st in structures) {
+                    if ((st.type == StructureType.PETAK_TANAMAN || st.type == StructureType.SEMAIAN_POKOK) &&
+                        hypot(st.x - x, st.y - y) <= 28f
+                    ) {
+                        st.cropProgress = (st.cropProgress + 60f).coerceAtMost(100f)
+                    }
+                }
+                val msg = "🌳 Kuasa Rahmat: Tunas Subur menghidupkan $grown pokok & semak baharu serta menyuburkan tanaman di $areaName."
+                chronicle.recordHistoric(currentYear, currentDay, msg, x, y, 7)
+            }
+
+            DivinePower.PESTA_KAMPUNG -> {
+                if (nearVillage != null) {
+                    nearVillage.festivalTimer = 55f
+                    nearVillage.festivalReason = "Rahmat Langit"
+                    spawnFloatingIcon("🎉", nearVillage.centerX, nearVillage.centerY)
+                }
+                for (s in settlers) {
+                    if (s.isAlive && (hypot(s.x - x, s.y - y) <= 34f || (nearVillage != null && s.villageId == nearVillage.id))) {
+                        s.morale = 100f
+                        s.energy = (s.energy + 30f).coerceAtMost(100f)
+                    }
+                }
+                val msg = "🎉 Kuasa Rahmat: Pesta Agung bergema di $areaName! Semangat & kemesraan warga melonjak penuh."
+                chronicle.recordHistoric(currentYear, currentDay, msg, nearVillage?.centerX ?: x, nearVillage?.centerY ?: y, 8)
+            }
+
+            DivinePower.SERU_PENGEMBARA -> {
+                val (sx, sy) = findNearestDryBuildSpot(x, y)
+                val vid = nearVillage?.id ?: 1
+                if (settlers.size < MAX_SETTLERS) {
+                    val gender = if (cryptoRng.nextBoolean()) Gender.LELAKI else Gender.PEREMPUAN
+                    val name = generateNextPersonName(gender)
+                    val iq = 78 + cryptoRng.nextInt(19)
+                    val clothesPalette = listOf(0xFF3E6B5C, 0xFF7B5EA7, 0xFF2F6F8F, 0xFFB07D42)
+                    val skinPalette = listOf(0xFFD9A679, 0xFFC68E62, 0xFFE3B78F, 0xFFB57C52)
+                    val traveler = Settler(
+                        id = allocateId(),
+                        baseName = name,
+                        displayName = name,
+                        clanName = name,
+                        gender = gender,
+                        generation = (settlers.maxOfOrNull { it.generation } ?: 1),
+                        ageYears = (20 + cryptoRng.nextInt(14)).toFloat(),
+                        iq = iq,
+                        traits = mutableSetOf(Trait.INGIN_TAHU, Trait.PEMURAH, Trait.RAJIN),
+                        skinColorHex = skinPalette[cryptoRng.nextInt(skinPalette.size)],
+                        clothesColorHex = clothesPalette[cryptoRng.nextInt(clothesPalette.size)],
+                        x = sx,
+                        y = sy,
+                        villageId = vid,
+                        title = "Pengembara Bijak",
+                        curiosity = 92f
+                    )
+                    traveler.displayName = formatEvolvedName(traveler, civStage)
+                    traveler.addItem(ItemType.HERBA, 3)
+                    traveler.addItem(ItemType.DAGING_SALAI, 3)
+                    traveler.addItem(ItemType.BIJIH_LOGAM, 2)
+                    val craftPool = listOf(
+                        ItemType.KAPAK_BATU, ItemType.LEMBING, ItemType.CANGKUL,
+                        ItemType.PERIUK_TANAH, ItemType.KENDI_AIR, ItemType.ALAT_GANGSA, ItemType.PERAHU_KAYU
+                    )
+                    craftPool.shuffled().take(3).forEach {
+                        traveler.knownCrafts.add(it)
+                        if (traveler.equippedTool == null) traveler.addItem(it, 1)
+                    }
+                    traveler.addDiary("${formatWorldYear(currentYear)}: Tiba di $areaName membawa ilmu baharu.")
+                    settlers.add(traveler)
+                    spawnFloatingIcon("💡", sx, sy - 0.5f)
+                    val msg = "🧭 Kuasa Rahmat: Pengembara Bijak ${traveler.displayName} (IQ $iq) muncul di $areaName membawa ilmu kraf!"
+                    activeEvent = ActiveWorldEvent(WorldEventType.PENGEMBARA_BIJAK, 22f, 22f, sx, sy, msg)
+                    chronicle.recordHistoric(currentYear, currentDay, msg, sx, sy, 8)
+                } else {
+                    val msg = "🧭 Populasi sudah mencapai had maksimum ($MAX_SETTLERS jiwa) — Pengembara Bijak tidak dapat masuk."
+                    chronicle.recordLive(currentYear, currentDay, msg, sx, sy, 5)
+                }
+            }
+
+            DivinePower.BANJIR_KILAT -> {
+                currentWeather = WeatherType.HUJAN
+                wildfires.clear()
+                for (st in structures) {
+                    val near = hypot(st.x - x, st.y - y) <= 34f
+                    if (st.type == StructureType.PETAK_TANAMAN) {
+                        st.cropProgress = (st.cropProgress * (if (near) 0.45f else 0.78f)).coerceAtLeast(0f)
+                    } else if (st.type == StructureType.PONDOK_DAUN && near) {
+                        st.durability -= 28f
+                    }
+                }
+                val msg = "🌊 Sumpahan Langit: Banjir Kilat melanda sekitar $areaName! Kebun & pondok daun diuji arus deras."
+                activeEvent = ActiveWorldEvent(WorldEventType.BANJIR_KILAT, 42f, 42f, x, y, msg)
+                chronicle.recordHistoric(currentYear, currentDay, msg, x, y, 8)
+            }
+
+            DivinePower.RIBUT_TAUFAN -> {
+                currentWeather = WeatherType.BERANGIN
+                for (st in structures) {
+                    val near = hypot(st.x - x, st.y - y) <= 34f
+                    val dmgMult = if (near) 1.4f else 0.6f
+                    when (st.type) {
+                        StructureType.UNGGUN_API -> st.fuel = (st.fuel - 38f * dmgMult).coerceAtLeast(0f)
+                        StructureType.PONDOK_DAUN -> st.durability -= 24f * dmgMult
+                        StructureType.PAGAR_KAYU -> st.durability -= 18f * dmgMult
+                        else -> {}
+                    }
+                }
+                val msg = "🌪️ Sumpahan Langit: Ribut Taufan mengganas di $areaName! Unggun api malap & binaan ringan digoncang."
+                activeEvent = ActiveWorldEvent(WorldEventType.RIBUT_TAUFAN, 40f, 40f, x, y, msg)
+                chronicle.recordHistoric(currentYear, currentDay, msg, x, y, 8)
+            }
+
+            DivinePower.GEMPA_BUMI -> {
+                for (st in structures) {
+                    if (hypot(st.x - x, st.y - y) <= 28f) {
+                        when (st.type) {
+                            StructureType.BATU_NISAN, StructureType.PERIGI, StructureType.UNGGUN_API -> {}
+                            StructureType.RUMAH_BATU, StructureType.RUMAH_AGAM, StructureType.BALAI_AGUNG,
+                            StructureType.MENARA_KAWAL, StructureType.RELAU_GANGSA, StructureType.ISTANA_DIRAJA,
+                            StructureType.KOTA_KUBU, StructureType.MENARA_ILMU, StructureType.MONUMEN_DINASTI -> st.durability -= 8f
+                            else -> st.durability -= 30f
+                        }
+                    }
+                }
+                repeat(3) {
+                    val rx = (x + (cryptoRng.nextFloat() - 0.5f) * 14f).coerceIn(4f, gridSize - 5f)
+                    val ry = (y + (cryptoRng.nextFloat() - 0.5f) * 14f).coerceIn(4f, gridSize - 5f)
+                    if (!isWater(rx, ry)) {
+                        val rType = if (cryptoRng.nextBoolean()) ResourceType.BATU_BULAT else ResourceType.BATU_TAJAM
+                        resources.add(ResourceNode(nextEntityId++, rType, rx, ry, 5, 5))
+                    }
+                }
+                val msg = "🌋 Sumpahan Langit: Gempa Bumi menggegar tepat di $areaName! Binaan lemah retak & batu baharu terdedah."
+                activeEvent = ActiveWorldEvent(WorldEventType.GEMPA_BUMI, 20f, 20f, x, y, msg)
+                chronicle.recordHistoric(currentYear, currentDay, msg, x, y, 8)
+            }
+
+            DivinePower.SERANGAN_BELALANG -> {
+                for (st in structures) {
+                    if (st.type == StructureType.PETAK_TANAMAN && hypot(st.x - x, st.y - y) <= 36f) {
+                        st.cropProgress = (st.cropProgress * 0.35f).coerceAtLeast(0f)
+                    }
+                }
+                for (node in resources) {
+                    if (node.type == ResourceType.SEMAK_BUAH && node.amount > 1 && hypot(node.x - x, node.y - y) <= 36f) {
+                        node.amount = (node.amount - 3).coerceAtLeast(1)
+                    }
+                }
+                val msg = "🦗 Sumpahan Langit: Kawanan Belalang menyerbu $areaName, meratah kebun & buah liar!"
+                activeEvent = ActiveWorldEvent(WorldEventType.SERANGAN_BELALANG, 40f, 40f, x, y, msg)
+                chronicle.recordHistoric(currentYear, currentDay, msg, x, y, 8)
+            }
+
+            DivinePower.API_LANGIT -> {
+                var lit = 0
+                repeat(3) { idx ->
+                    val fx = if (idx == 0) x else (x + (cryptoRng.nextFloat() - 0.5f) * 8f).coerceIn(4f, gridSize - 5f)
+                    val fy = if (idx == 0) y else (y + (cryptoRng.nextFloat() - 0.5f) * 8f).coerceIn(4f, gridSize - 5f)
+                    if (!isWater(fx, fy) && wildfires.size < 16) {
+                        wildfires.add(FireSpot(nextEntityId++, fx, fy, 100f, 32f))
+                        spawnParticles(ParticleType.SMOKE, fx, fy, 4)
+                        lit++
+                    }
+                }
+                val msg = if (lit > 0) {
+                    "🔥 Sumpahan Langit: Api Langit menyambar kawasan $areaName dan menyalakan kebakaran padang!"
+                } else {
+                    "🔥 Api Langit jatuh ke dalam sungai dan padam serta-merta."
+                }
+                chronicle.recordHistoric(currentYear, currentDay, msg, x, y, 8)
+            }
+
+            DivinePower.WABAK_DEMAM -> {
+                val targets = settlers
+                    .filter { it.isAlive && it.ailment == AilmentType.NONE && hypot(it.x - x, it.y - y) <= 28f }
+                    .sortedBy { hypot(it.x - x, it.y - y) }
+                    .take(5)
+                for (t in targets) {
+                    t.ailment = AilmentType.JANGKITAN
+                    t.ailmentSeverity = 58f
+                    t.thoughtText = "Badan panas menggigil akibat wabak misteri!"
+                    spawnFloatingIcon("🤒", t.x, t.y)
+                }
+                val msg = if (targets.isNotEmpty()) {
+                    "☠️ Sumpahan Langit: Wabak Demam melanda $areaName (${targets.size} penduduk terjangkit)!"
+                } else {
+                    "☠️ Kabus Wabak turun di kawasan sunyi tanpa mangsa."
+                }
+                chronicle.recordHistoric(currentYear, currentDay, msg, x, y, 8)
+            }
+        }
     }
 
     private fun updateActiveWorldEvent(dt: Float) {
@@ -1857,7 +2158,7 @@ class WorldEngine(
                     x = tombX,
                     y = tombY,
                     villageId = dead.villageId,
-                    inscription = "${dead.fullNameWithTitle()} (T${(currentYear - dead.ageYears.toInt()).coerceAtLeast(1)}-T$currentYear)",
+                    inscription = "${dead.fullNameWithTitle()} (${formatWorldYear((currentYear - dead.ageYears.toInt()).coerceAtLeast(1))} – ${formatWorldYear(currentYear)})",
                     clanName = dead.clanName
                 )
             )
@@ -2568,7 +2869,7 @@ class WorldEngine(
             findNearestDryBuildSpot(x, y)
         }
         val prevCompleteBridges = if (type == StructureType.JAMBATAN_KAYU) completedBridgeCrossings.size else 0
-        val stNote = if (type == StructureType.MONUMEN_DINASTI) "Dinasti ${toRoman(max(1, dynastyNumber))} • ${dynastyName.ifBlank { builder.clanName }} (T$currentYear)" else ""
+        val stNote = if (type == StructureType.MONUMEN_DINASTI) "Dinasti ${toRoman(max(1, dynastyNumber))} • ${dynastyName.ifBlank { builder.clanName }} (${formatWorldYear(currentYear)})" else ""
         structures.add(Structure(nextEntityId++, type, placeX, placeY, ownerId = builder.id, villageId = builder.villageId, inscription = stNote, clanName = builder.clanName))
         if (type == StructureType.JAMBATAN_KAYU) {
             rebuildBridgeConnectivity()

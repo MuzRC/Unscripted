@@ -128,6 +128,7 @@ class MainActivity : ComponentActivity() {
         var selectedSettlerId by remember { mutableStateOf<Int?>(null) }
         var followSelected by remember { mutableStateOf(false) }
         var overlayMode by remember { mutableStateOf(MapOverlayMode.NORMAL) }
+        var activePower by remember { mutableStateOf<DivinePower?>(null) }
         var showSaveDialog by remember { mutableStateOf(false) }
         var isCatchingUp by remember { mutableStateOf(false) }
         var catchUpProgress by remember { mutableFloatStateOf(0f) }
@@ -431,6 +432,14 @@ class MainActivity : ComponentActivity() {
                     onSelectSettler = { hit ->
                         selectedSettlerId = hit?.id
                         if (hit == null) followSelected = false
+                    },
+                    activePower = activePower,
+                    onCastPowerAt = { wx, wy ->
+                        activePower?.let { power ->
+                            worldEngine.castDivinePower(power, wx, wy)
+                            hudStats = worldEngine.getHudStats()
+                            frameTick++
+                        }
                     }
                 )
 
@@ -441,6 +450,8 @@ class MainActivity : ComponentActivity() {
                     selectedSettler = selectedSettler,
                     followSelected = followSelected,
                     overlayMode = overlayMode,
+                    activePower = activePower,
+                    onSelectPower = { p -> activePower = p },
                     onCycleOverlayMode = {
                         val modes = MapOverlayMode.entries
                         overlayMode = modes[(overlayMode.ordinal + 1) % modes.size]
@@ -527,11 +538,11 @@ class MainActivity : ComponentActivity() {
                     },
                     onExportChronicleMd = {
                         val safeName = worldEngine.config.worldName.replace(Regex("[^A-Za-z0-9_-]"), "_")
-                        exportChronicleMdLauncher.launch("Tawarikh_${safeName}_T${worldEngine.currentYear}.md")
+                        exportChronicleMdLauncher.launch("Tawarikh_${safeName}_${formatWorldYear(worldEngine.currentYear).replace(" ", "_")}.md")
                     },
                     onExportChronicleTxt = {
                         val safeName = worldEngine.config.worldName.replace(Regex("[^A-Za-z0-9_-]"), "_")
-                        exportChronicleTxtLauncher.launch("Tawarikh_${safeName}_T${worldEngine.currentYear}.txt")
+                        exportChronicleTxtLauncher.launch("Tawarikh_${safeName}_${formatWorldYear(worldEngine.currentYear).replace(" ", "_")}.txt")
                     },
                     onOpenSaveMenu = {
                         scope.launch {
@@ -545,6 +556,7 @@ class MainActivity : ComponentActivity() {
                             saveSlots = saveManager.listSlots()
                             appPrefs.setWasInSimulation(false)
                             followSelected = false
+                            activePower = null
                             isSimulating = false
                         }
                     }
@@ -568,7 +580,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onExportSav = {
                         showSaveDialog = false
-                        exportLauncher.launch("${worldEngine.config.worldName.replace(" ", "_")}_T${worldEngine.currentYear}.sav")
+                        exportLauncher.launch("${worldEngine.config.worldName.replace(" ", "_")}_${formatWorldYear(worldEngine.currentYear).replace(" ", "_")}.sav")
                     },
                     onDismiss = { showSaveDialog = false }
                 )
@@ -674,7 +686,7 @@ private fun SaveWorldDialog(
     onExportSav: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    var label by remember { mutableStateOf("${engine.config.worldName} (T${engine.currentYear})") }
+    var label by remember { mutableStateOf("${engine.config.worldName} (${formatWorldYear(engine.currentYear)})") }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Color(0xFF141E19),
@@ -696,7 +708,7 @@ private fun SaveWorldDialog(
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22352C), contentColor = Color.White, disabledContentColor = Color(0xAAFFFFFF))
                     ) {
-                        Text("Simpan ke ${slot.slotId.uppercase()} (${if (slot.exists) "T${slot.year}" else "Kosong"})")
+                        Text("Simpan ke ${slot.slotId.uppercase()} (${if (slot.exists) formatWorldYear(slot.year) else "Kosong"})")
                     }
                 }
                 OutlinedButton(onClick = onExportSav, modifier = Modifier.fillMaxWidth()) {
@@ -726,10 +738,10 @@ private fun OfflineCatchUpSummaryDialog(
     }
     val yearSpan = (report.endYear - report.startYear).coerceAtLeast(0)
     val timeRangeText = if (yearSpan > 0) {
-        "T${report.startYear} H${report.startDay} → T${report.endYear} H${report.endDay} (+$yearSpan Thn)"
+        "${formatWorldYear(report.startYear)} H${report.startDay} → ${formatWorldYear(report.endYear)} H${report.endDay} (+$yearSpan Thn)"
     } else {
         val daySpan = (report.endDay - report.startDay).coerceAtLeast(0)
-        "T${report.startYear} H${report.startDay} → T${report.endYear} H${report.endDay} (+$daySpan Hari)"
+        "${formatWorldYear(report.startYear)} H${report.startDay} → ${formatWorldYear(report.endYear)} H${report.endDay} (+$daySpan Hari)"
     }
 
     AlertDialog(
@@ -885,7 +897,7 @@ private fun OfflineCatchUpSummaryDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "T${entry.year} H${entry.day}",
+                                    text = "${formatWorldYear(entry.year)} H${entry.day}",
                                     color = Color(0xFFFFB74D),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold
