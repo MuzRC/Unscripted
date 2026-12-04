@@ -2162,6 +2162,171 @@ class WorldEngine(
                 hypot(it.x - x, it.y - y) <= radius
         }
 
+    fun countStructuresInVillage(villageId: Int, type: StructureType): Int =
+        structures.count { it.villageId == villageId && it.type == type }
+
+    fun countAllHousesInVillage(villageId: Int): Int =
+        structures.count {
+            it.villageId == villageId &&
+                it.type in listOf(StructureType.PONDOK_DAUN, StructureType.PONDOK_KEKAL, StructureType.RUMAH_BATU, StructureType.RUMAH_AGAM)
+        }
+
+    /**
+     * Perancangan Zon Kampung berasaskan IQ & Tahap Tamadun:
+     * - IQ tinggi (>=48) / Kampung+: Rumah disusun kemas berderet dalam 1 Zon Perumahan di dalam pagar kampung.
+     * - Kemudahan teras (Unggun, Pasar, Balai, Perigi) di tengah kampung.
+     * - Kebun, Stor & Bengkel di zon kemudahan bersebelahan.
+     * - Semaian Pokok di zon luar pagar supaya hutan tumbuh tanpa menyemakkan kawasan rumah.
+     */
+    fun findOrganizedBuildSpot(type: StructureType, villageId: Int, builderIq: Int, fallbackX: Float, fallbackY: Float): Pair<Float, Float> {
+        val v = villages.firstOrNull { it.id == villageId } ?: return findNearestDryBuildSpot(fallbackX, fallbackY)
+        val cx = v.centerX
+        val cy = v.centerY
+        val villageSide = getRiverSide(cx, cy)
+        val n = gridSize
+
+        fun isValidPlot(px: Float, py: Float, minSpacing: Float): Boolean {
+            if (px < 4f || px > n - 5f || py < 4f || py > n - 5f) return false
+            if (isWater(px, py)) return false
+            val gx = px.toInt().coerceIn(1, n - 2)
+            val gy = py.toInt().coerceIn(1, n - 2)
+            val touchesWater = terrain[(gy - 1) * n + gx] == 1.toByte() ||
+                terrain[(gy + 1) * n + gx] == 1.toByte() ||
+                terrain[gy * n + (gx - 1)] == 1.toByte() ||
+                terrain[gy * n + (gx + 1)] == 1.toByte()
+            if (touchesWater) return false
+            val side = getRiverSide(px, py)
+            if (villageSide != 0 && side != 0 && side != villageSide) return false
+            return structures.none { st ->
+                st.type != StructureType.BATU_NISAN && hypot(st.x - px, st.y - py) < minSpacing
+            }
+        }
+
+        // 1. Zon Hutan Semula (Luar Pagar Kampung, radius 15..25)
+        if (type == StructureType.SEMAIAN_POKOK) {
+            for (attempt in 0..24) {
+                val ang = cryptoRng.nextFloat() * 6.283f
+                val dist = 15.5f + cryptoRng.nextFloat() * 10f
+                val px = (cx + cos(ang.toDouble()).toFloat() * dist).coerceIn(5f, n - 6f)
+                val py = (cy + sin(ang.toDouble()).toFloat() * dist).coerceIn(5f, n - 6f)
+                if (isValidPlot(px, py, 2.4f)) return px to py
+            }
+            return findNearestDryBuildSpot(fallbackX, fallbackY)
+        }
+
+        // 2. Zon Perumahan Terancang (Rumah berkumpul rapat & teratur di satu kawasan kediaman)
+        val isHouse = type in listOf(StructureType.PONDOK_DAUN, StructureType.PONDOK_KEKAL, StructureType.RUMAH_BATU, StructureType.RUMAH_AGAM)
+        if (isHouse) {
+            val isOrganized = builderIq >= 48 || civStage.stageNumber >= CivStage.KAMPUNG.stageNumber
+            if (isOrganized) {
+                // Tentukan arah zon perumahan yang menjauhi sungai (utara jika kampung di utara sungai, selatan jika di selatan)
+                val dirY = if (villageSide < 0) -1f else 1f
+                // Grid lot perumahan kemas: 2-3 baris berderet, jarak 3.2 petak, ada lorong di tengah, semua dalam pagar (±11)
+                val residentialPlots = listOf(
+                    // Baris 1 (kawasan utama kediaman)
+                    -7.2f to (dirY * 4.2f),
+                    -4.0f to (dirY * 4.2f),
+                    -0.8f to (dirY * 4.2f),
+                    2.4f to (dirY * 4.2f),
+                    5.6f to (dirY * 4.2f),
+                    8.8f to (dirY * 4.2f),
+                    // Baris 2 (seberang lorong kampung)
+                    -7.2f to (dirY * 7.8f),
+                    -4.0f to (dirY * 7.8f),
+                    -0.8f to (dirY * 7.8f),
+                    2.4f to (dirY * 7.8f),
+                    5.6f to (dirY * 7.8f),
+                    8.8f to (dirY * 7.8f),
+                    // Baris sandaran (sisi Barat/Timur jika baris utama penuh)
+                    -8.5f to 0.2f,
+                    -8.5f to (-dirY * 3.4f),
+                    8.5f to 0.2f,
+                    8.5f to (-dirY * 3.4f)
+                )
+                for ((ox, oy) in residentialPlots) {
+                    val px = cx + ox
+                    val py = cy + oy
+                    if (isValidPlot(px, py, 2.55f)) return px to py
+                }
+            } else {
+                // IQ masih rendah & zaman nomad -> masih dalam lingkungan kampung (tidak lagi di hujung hutan)
+                for (attempt in 0..20) {
+                    val ang = cryptoRng.nextFloat() * 6.283f
+                    val dist = 4.2f + cryptoRng.nextFloat() * 5.2f
+                    val px = cx + cos(ang.toDouble()).toFloat() * dist
+                    val py = cy + sin(ang.toDouble()).toFloat() * dist
+                    if (isValidPlot(px, py, 2.5f)) return px to py
+                }
+            }
+        }
+
+        // 3. Zon Teras Kampung (Pusat: Unggun, Balai, Pasar, Perigi)
+        val isCore = type in listOf(StructureType.UNGGUN_API, StructureType.BALAI_AGUNG, StructureType.PASAR_BARTER, StructureType.PERIGI)
+        if (isCore) {
+            val coreSlots = listOf(
+                0f to 0f,
+                3.2f to 0f,
+                -3.2f to 0f,
+                0f to -2.8f,
+                0f to 2.8f,
+                3.4f to -2.6f,
+                -3.4f to -2.6f
+            )
+            for ((ox, oy) in coreSlots) {
+                val px = cx + ox
+                val py = cy + oy
+                if (isValidPlot(px, py, 2.4f)) return px to py
+            }
+        }
+
+        // 4. Zon Kemudahan & Pertanian (berkelompok kemas berhampiran pusat, dalam pagar)
+        val dirFarmY = if (villageSide < 0) 1f else -1f
+        val utilitySlots = listOf(
+            -6.8f to (dirFarmY * 3.2f),
+            -3.6f to (dirFarmY * 3.2f),
+            -0.4f to (dirFarmY * 3.2f),
+            2.8f to (dirFarmY * 3.2f),
+            6.0f to (dirFarmY * 3.2f),
+            -6.8f to (dirFarmY * 6.4f),
+            -3.6f to (dirFarmY * 6.4f),
+            -0.4f to (dirFarmY * 6.4f),
+            2.8f to (dirFarmY * 6.4f),
+            6.0f to (dirFarmY * 6.4f),
+            -9.2f to (dirFarmY * 1.2f),
+            9.2f to (dirFarmY * 1.2f)
+        )
+        for ((ox, oy) in utilitySlots) {
+            val px = cx + ox
+            val py = cy + oy
+            if (isValidPlot(px, py, 2.35f)) return px to py
+        }
+
+        // Sandaran: cari tanah kering terdekat dengan pusat kampung (bukan tempat rawak)
+        return findNearestDryBuildSpot(cx + (cryptoRng.nextFloat() - 0.5f) * 8f, cy + (cryptoRng.nextFloat() - 0.5f) * 8f)
+    }
+
+    /**
+     * Untuk save lama: tarik masuk rumah & kemudahan kampung yang tersesat jauh ke dalam zon kampung yang terancang.
+     */
+    private fun reorganizeStrayBuildings() {
+        val avgIq = if (settlers.isEmpty()) 55 else settlers.map { it.iq }.average().toInt()
+        val houseTypes = setOf(StructureType.PONDOK_DAUN, StructureType.PONDOK_KEKAL, StructureType.RUMAH_BATU, StructureType.RUMAH_AGAM)
+        val keepFarTypes = setOf(StructureType.JAMBATAN_KAYU, StructureType.PAGAR_KAYU, StructureType.BATU_NISAN, StructureType.SEMAIAN_POKOK, StructureType.MENARA_KAWAL)
+
+        for (i in structures.indices) {
+            val st = structures[i]
+            if (st.type in keepFarTypes) continue
+            val v = villages.firstOrNull { it.id == st.villageId } ?: villages.firstOrNull() ?: continue
+            val dCenter = hypot(st.x - v.centerX, st.y - v.centerY)
+            // Jika rumah atau kemudahan kampung berada terlalu jauh (> 12.5 petak dari pusat kampung), susun masuk ke zon kampung
+            val maxAllowed = if (st.type in houseTypes) 11.5f else 13.0f
+            if (dCenter > maxAllowed) {
+                val (nx, ny) = findOrganizedBuildSpot(st.type, v.id, max(avgIq, 55), v.centerX, v.centerY)
+                structures[i] = st.copy(x = nx, y = ny)
+            }
+        }
+    }
+
     // --- SISTEM PAGAR PERIMETER KAMPUNG (SEGI EMPAT & OKTAGON + 2 PINTU GERBANG) ---
     fun generateVillageFenceSlots(v: VillageInfo): List<Pair<Float, Float>> {
         val n = gridSize
@@ -2688,7 +2853,7 @@ class WorldEngine(
                 val cur = queue.removeFirst()
                 comp.add(cur)
                 for (other in bridges) {
-                    if (other.id !in visited && hypot(other.x - cur.x, other.y - cur.y) <= 2.45f) {
+                    if (other.id !in visited && hypot(other.x - cur.x, other.y - cur.y) <= 2.25f) {
                         visited.add(other.id)
                         queue.add(other)
                     }
@@ -2696,11 +2861,13 @@ class WorldEngine(
             }
             val touchesNorth = comp.any { seg ->
                 val gx = seg.x.toInt().coerceIn(0, gridSize - 1)
-                seg.y <= riverMinY[gx] + 1.15f || isDryLand(seg.x, (seg.y - 1.6f).coerceIn(1f, gridSize - 2f)) && getRiverSide(seg.x, (seg.y - 1.6f).coerceIn(1f, gridSize - 2f)) < 0
+                seg.y <= riverMinY[gx] + 1.35f ||
+                    (isDryLand(seg.x, (seg.y - 1.6f).coerceIn(1f, gridSize - 2f)) && getRiverSide(seg.x, (seg.y - 1.6f).coerceIn(1f, gridSize - 2f)) < 0)
             }
             val touchesSouth = comp.any { seg ->
                 val gx = seg.x.toInt().coerceIn(0, gridSize - 1)
-                seg.y >= riverMaxY[gx] - 1.15f || isDryLand(seg.x, (seg.y + 1.6f).coerceIn(1f, gridSize - 2f)) && getRiverSide(seg.x, (seg.y + 1.6f).coerceIn(1f, gridSize - 2f)) > 0
+                seg.y >= riverMaxY[gx] - 0.85f ||
+                    (isDryLand(seg.x, (seg.y + 1.6f).coerceIn(1f, gridSize - 2f)) && getRiverSide(seg.x, (seg.y + 1.6f).coerceIn(1f, gridSize - 2f)) > 0)
             }
             if (touchesNorth && touchesSouth) {
                 comp.forEach { completedBridgeSegmentIds.add(it.id) }
@@ -2714,63 +2881,149 @@ class WorldEngine(
     }
 
     /**
-     * Pulangkan (lokasi segmen air seterusnya, lokasi berdiri di tebing kering) untuk pembinaan Jambatan Kayu berperingkat.
+     * Had ketat: Maksimum 1 jambatan per kampung (maksimum 2-3 seluruh peta), dan hanya 1 projek jambatan
+     * separa siap dibenarkan pada satu masa supaya tidak pernah bertabur sepanjang sungai.
      */
-    fun findNextBridgeSegmentSpot(fromX: Float, fromY: Float): Pair<Pair<Float, Float>, Pair<Float, Float>>? {
+    fun findNextBridgeSegmentSpot(fromX: Float, fromY: Float, villageId: Int = 1): Pair<Pair<Float, Float>, Pair<Float, Float>>? {
         val side = getRiverSide(fromX, fromY)
         val effectiveSide = if (side == 0) 1 else side
         val n = gridSize
+        val homeV = villages.firstOrNull { it.id == villageId } ?: villages.firstOrNull()
+        val anchorRefX = (homeV?.centerX ?: fromX).coerceIn(12f, n - 13f)
 
-        // 1. Sambung jambatan separa siap berdekatan terlebih dahulu
-        val incomplete = structures.filter {
-            it.type == StructureType.JAMBATAN_KAYU &&
-                it.id !in completedBridgeSegmentIds &&
-                hypot(it.x - fromX, it.y - fromY) <= 55f
+        // 1. Jika sudah ada jambatan separa siap di mana-mana sekitar kampung (atau seluruh peta jika sudah capai had), WAJIB siapkan yang itu dahulu!
+        val incompleteAll = structures.filter {
+            it.type == StructureType.JAMBATAN_KAYU && it.id !in completedBridgeSegmentIds
         }
-        if (incomplete.isNotEmpty()) {
-            val anchor = incomplete.minByOrNull { hypot(it.x - fromX, it.y - fromY) }!!
-            val bx = anchor.x.coerceIn(8f, n - 9f)
+        if (incompleteAll.isNotEmpty()) {
+            // Pilih jambatan separa siap yang paling dekat dengan kampung
+            val anchor = incompleteAll.minByOrNull { abs(it.x - anchorRefX) }!!
+            val bx = anchor.x.toInt().coerceIn(10, n - 11) + 0.5f
             val gx = bx.toInt().coerceIn(0, n - 1)
             val minY = riverMinY[gx].toFloat()
             val maxY = riverMaxY[gx].toFloat()
             val bankY = if (effectiveSide < 0) (minY - 1.3f).coerceIn(3f, n - 4f) else (maxY + 1.9f).coerceIn(3f, n - 4f)
 
-            var y = if (effectiveSide < 0) minY + 0.45f else maxY + 0.55f
-            val step = if (effectiveSide < 0) 1.45f else -1.45f
+            val yPositions = mutableListOf<Float>()
+            var y = if (effectiveSide < 0) (minY + 0.5f) else (maxY + 0.5f)
+            val step = if (effectiveSide < 0) 1.25f else -1.25f
             var guards = 0
-            while (guards < 16 && y >= minY - 0.3f && y <= maxY + 0.9f) {
+            while (guards < 20 && y >= minY - 0.1f && y <= maxY + 0.9f) {
                 guards++
-                if (isWater(bx, y)) {
-                    val occupied = structures.any { it.type == StructureType.JAMBATAN_KAYU && hypot(it.x - bx, it.y - y) < 1.15f }
+                yPositions.add(y)
+                y += step
+            }
+            // Pastikan kedua-dua hujung sungai (Utara & Selatan) sentiasa termasuk supaya pasti bersambung penuh
+            val farEnd = if (effectiveSide < 0) (maxY + 0.45f) else (minY + 0.55f)
+            if (yPositions.none { abs(it - farEnd) < 0.7f }) yPositions.add(farEnd)
+
+            for (py in yPositions) {
+                if (isWater(bx, py)) {
+                    val occupied = structures.any {
+                        it.type == StructureType.JAMBATAN_KAYU && abs(it.x - bx) < 1.5f && abs(it.y - py) < 0.95f
+                    }
                     if (!occupied) {
-                        return (bx to y) to (bx to bankY)
+                        return (bx to py) to (bx to bankY)
                     }
                 }
-                y += step
+            }
+            // Semua petak air di lajur ini sudah penuh -> semak semula kesambungan dan JANGAN buka jambatan rawak baharu!
+            rebuildBridgeConnectivity()
+            return null
+        }
+
+        // 2. Had ketat jambatan siap: Maksimum 1 jambatan per kampung (jarak minimum 65 petak antara jambatan, maksimum 2 di peta biasa / 3 di peta besar)
+        val maxGlobalBridges = min(villages.size, if (config.mapSize == MapSizePreset.RAKSASA) 3 else 2)
+        if (completedBridgeCrossings.size >= maxGlobalBridges) return null
+        if (completedBridgeCrossings.any { abs(it.first - anchorRefX) <= 65f }) return null
+
+        // 3. Pilih 1 tapak lintasan terbaik & paling sempit berhampiran pusat kampung
+        var bestGx = anchorRefX.toInt().coerceIn(12, n - 13)
+        var bestScore = Float.MAX_VALUE
+        for (tx in max(12, bestGx - 16)..min(n - 13, bestGx + 16)) {
+            if (completedBridgeCrossings.any { abs(it.first - tx) < 55f }) continue
+            val width = (riverMaxY[tx] - riverMinY[tx] + 1).toFloat()
+            val distFromVillage = abs(tx - anchorRefX)
+            val score = width * 2.2f + distFromVillage * 0.35f
+            if (score < bestScore) {
+                bestScore = score
+                bestGx = tx
             }
         }
 
-        // 2. Mulakan jambatan baharu jika belum ada 2 jambatan siap dalam radius 75 petak
-        val nearbyCompleted = completedBridgeCrossings.count { abs(it.first - fromX) <= 75f }
-        if (nearbyCompleted >= 2) return null
-
-        val candidateX = fromX.coerceIn(10f, n - 11f)
-        val tooCloseToExisting = completedBridgeCrossings.any { abs(it.first - candidateX) < 18f }
-        val bx = if (tooCloseToExisting) {
-            val shifted = if (candidateX + 20f < n - 12f) candidateX + 20f else (candidateX - 20f).coerceAtLeast(10f)
-            shifted
-        } else {
-            candidateX
-        }
-        val gx = bx.toInt().coerceIn(0, n - 1)
-        val minY = riverMinY[gx].toFloat()
-        val maxY = riverMaxY[gx].toFloat()
-        val firstSegY = if (effectiveSide < 0) (minY + 0.45f) else (maxY + 0.55f)
+        val bx = bestGx + 0.5f
+        val minY = riverMinY[bestGx].toFloat()
+        val maxY = riverMaxY[bestGx].toFloat()
+        val firstSegY = if (effectiveSide < 0) (minY + 0.5f) else (maxY + 0.5f)
         val bankY = if (effectiveSide < 0) (minY - 1.3f).coerceIn(3f, n - 4f) else (maxY + 1.9f).coerceIn(3f, n - 4f)
         return (bx to firstSegY.coerceIn(3f, n - 4f)) to (bx to bankY)
     }
 
-    fun needsBridgeSegmentNear(x: Float, y: Float): Boolean = findNextBridgeSegmentSpot(x, y) != null
+    fun needsBridgeSegmentNear(x: Float, y: Float, villageId: Int = 1): Boolean =
+        findNextBridgeSegmentSpot(x, y, villageId) != null
+
+    /**
+     * Bersihkan jambatan bertabur / tergantung daripada save lama — kekalkan hanya 1 jambatan bersih setiap kampung.
+     */
+    private fun cleanupScatteredBridges() {
+        val allBridges = structures.filter { it.type == StructureType.JAMBATAN_KAYU }
+        if (allBridges.isEmpty()) return
+
+        rebuildBridgeConnectivity()
+
+        val visited = hashSetOf<Int>()
+        val completedComps = mutableListOf<List<Structure>>()
+        val incompleteComps = mutableListOf<List<Structure>>()
+
+        for (start in allBridges) {
+            if (start.id in visited) continue
+            val comp = mutableListOf<Structure>()
+            val q = ArrayDeque<Structure>()
+            q.add(start)
+            visited.add(start.id)
+            while (q.isNotEmpty()) {
+                val cur = q.removeFirst()
+                comp.add(cur)
+                for (other in allBridges) {
+                    if (other.id !in visited && hypot(other.x - cur.x, other.y - cur.y) <= 2.35f) {
+                        visited.add(other.id)
+                        q.add(other)
+                    }
+                }
+            }
+            if (comp.any { it.id in completedBridgeSegmentIds }) {
+                completedComps.add(comp)
+            } else {
+                incompleteComps.add(comp)
+            }
+        }
+
+        val keepIds = hashSetOf<Int>()
+        val keptXs = mutableListOf<Float>()
+        val maxKeep = min(max(1, villages.size), 3)
+
+        // 1. Kekalkan jambatan lengkap terbaik (paling hampir pusat kampung, jarak >= 60 petak antara satu sama lain)
+        val v1x = villages.firstOrNull()?.centerX ?: (gridSize / 2f)
+        for (comp in completedComps.sortedBy { c -> abs(c.map { it.x }.average().toFloat() - v1x) }) {
+            if (keptXs.size >= maxKeep) break
+            val avgX = comp.map { it.x }.average().toFloat()
+            if (keptXs.none { abs(it - avgX) < 60f }) {
+                keptXs.add(avgX)
+                comp.forEach { keepIds.add(it.id) }
+            }
+        }
+
+        // 2. Jika tiada jambatan lengkap langsung, kekalkan hanya 1 projek jambatan separa siap paling panjang berhampiran kampung
+        if (keptXs.isEmpty() && incompleteComps.isNotEmpty()) {
+            val bestIncomplete = incompleteComps
+                .filter { it.size >= 2 }
+                .maxByOrNull { c -> c.size * 10f - abs(c.map { it.x }.average().toFloat() - v1x) * 0.25f }
+            bestIncomplete?.forEach { keepIds.add(it.id) }
+        }
+
+        structures.removeAll { it.type == StructureType.JAMBATAN_KAYU && it.id !in keepIds }
+        rebuildBridgeConnectivity()
+    }
 
     fun findNearestDryBuildSpot(x: Float, y: Float, maxRadius: Int = 22): Pair<Float, Float> {
         val n = gridSize
@@ -3080,8 +3333,9 @@ class WorldEngine(
 
         // Bina semula sempadan sungai, semak jambatan bersambung penuh & alihkan binaan save lama keluar dari sungai
         computeRiverBounds()
-        rebuildBridgeConnectivity()
+        cleanupScatteredBridges()
         sanitizeStructuresAndSettlersOutOfWater()
+        reorganizeStrayBuildings()
         reorganizeScatteredFences()
         npcCount = 0
         npcAiCursor = 0
