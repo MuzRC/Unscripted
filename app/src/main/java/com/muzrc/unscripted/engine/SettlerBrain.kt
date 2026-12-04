@@ -1,10 +1,9 @@
 package com.muzrc.unscripted.engine
 
-import java.security.SecureRandom
 import kotlin.math.hypot
 import kotlin.math.max
 
-class SettlerBrain(private val rng: SecureRandom) {
+class SettlerBrain(private val rng: FastRng) {
 
     fun think(settler: Settler, world: WorldEngine) {
         if (!settler.isAlive) return

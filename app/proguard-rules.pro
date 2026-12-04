@@ -14,3 +14,9 @@
 # Elak amaran tidak perlu
 -dontwarn kotlin.**
 -dontwarn kotlinx.**
+
+# Kekalkan Jambatan JNI Natif Rust supaya R8 tidak menukar nama kaedah native
+-keep class com.muzrc.unscripted.engine.NativeSimBridge { *; }
+-keepclasseswithmembernames,includedescriptorclasses class * {
+    native <methods>;
+}

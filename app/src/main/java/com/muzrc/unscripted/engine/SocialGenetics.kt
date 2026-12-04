@@ -1,12 +1,11 @@
 package com.muzrc.unscripted.engine
 
-import java.security.SecureRandom
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
-class SocialGenetics(private val rng: SecureRandom) {
+class SocialGenetics(private val rng: FastRng) {
 
     fun updateAll(world: WorldEngine, dt: Float) {
         updatePregnanciesAndBirths(world, dt)

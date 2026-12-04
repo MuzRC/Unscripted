@@ -3,7 +3,6 @@ package com.muzrc.unscripted.engine
 import com.muzrc.unscripted.audio.SoundEngine
 import org.json.JSONArray
 import org.json.JSONObject
-import java.security.SecureRandom
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -108,9 +107,22 @@ class WorldEngine(
     val particles = mutableListOf<WorldParticle>()
     val chronicle = ChronicleEngine()
 
-    private val cryptoRng = SecureRandom()
+    private val cryptoRng = FastRng()
     private val brain = SettlerBrain(cryptoRng)
     private val socialGenetics = SocialGenetics(cryptoRng)
+
+    // Penimbal memori praperuntukan untuk jambatan Rust JNI (sifar alokasi GC setiap tick)
+    private var auraSxBuf = FloatArray(260)
+    private var auraSyBuf = FloatArray(260)
+    private var auraFlagsBuf = IntArray(260)
+    private var auraStXBuf = FloatArray(256)
+    private var auraStYBuf = FloatArray(256)
+    private var auraStTypeBuf = IntArray(256)
+    private var auraStFuelBuf = FloatArray(256)
+    private var bridgeXBuf = FloatArray(64)
+    private var bridgeYBuf = FloatArray(64)
+    private var cachedBridgeCount: Int = 0
+    private val npcHelpedIdxBuf = IntArray(MAX_AMBIENT_NPCS)
 
     // Simulation Clock (1 day = 60 sim seconds)
     var totalSimSeconds: Double = 15.0
@@ -265,8 +277,10 @@ class WorldEngine(
         }
 
         computeRiverBounds()
+        NativeSimBridge.setTerrain(n, terrain)
         completedBridgeSegmentIds.clear()
         completedBridgeCrossings.clear()
+        cachedBridgeCount = 0
         npcCount = 0
         npcAiCursor = 0
         npcSyncAccum = 0f
@@ -480,9 +494,17 @@ class WorldEngine(
             effectiveSpeed = max(effectiveSpeed, 8f)
         }
 
-        val simDelta = (realDeltaSec.coerceAtMost(0.1f)) * effectiveSpeed
-        val subSteps = if (simDelta > 0.25f) 4 else 1
+        val clampedReal = realDeltaSec.coerceAtMost(0.06f)
+        val simDelta = (clampedReal * effectiveSpeed).coerceAtMost(1.2f)
+        val subSteps = if (simDelta > 0.55f) 2 else 1
         val dt = simDelta / subSteps
+
+        // Segerakkan bilangan NPC ikut masa sebenar (bukan setiap sub-step speed-up)
+        npcSyncAccum += clampedReal
+        if (npcSyncAccum >= 2.5f) {
+            npcSyncAccum = 0f
+            syncAmbientNpcs()
+        }
 
         repeat(subSteps) {
             updateClockAndWeather(dt)
@@ -1213,13 +1235,81 @@ class WorldEngine(
 
         val deadList = mutableListOf<Settler>()
         val yearDelta = dt / (60f * config.daysPerYear)
-        // Pre-compute lokasi Tetua sekali per tick untuk elak gelung O(N^2) pada 150+ penduduk
+        // Pre-compute lokasi Tetua & aura bangunan melalui teras natif Rust (sifar alokasi & tanpa sqrt)
         val chiefs = settlers.filter { it.isAlive && it.isChief }
-        val grandHalls = structures.filter { it.type == StructureType.BALAI_AGUNG }
-        val clinics = structures.filter { it.type == StructureType.RUMAH_UBAT }
+        val settlerCount = settlers.size
+        if (settlerCount > auraSxBuf.size) {
+            val newCap = max(settlerCount + 32, auraSxBuf.size * 2)
+            auraSxBuf = FloatArray(newCap)
+            auraSyBuf = FloatArray(newCap)
+            auraFlagsBuf = IntArray(newCap)
+        }
+        for (idx in 0 until settlerCount) {
+            val s0 = settlers[idx]
+            auraSxBuf[idx] = s0.x
+            auraSyBuf[idx] = s0.y
+        }
 
-        for (s in settlers) {
+        var stCount = 0
+        for (st in structures) {
+            val code = when (st.type) {
+                StructureType.RUMAH_AGAM -> 1
+                StructureType.RUMAH_BATU -> 2
+                StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN -> 3
+                StructureType.UNGGUN_API -> 4
+                StructureType.BALAI_AGUNG -> 5
+                StructureType.RUMAH_UBAT -> 6
+                else -> 0
+            }
+            if (code != 0) {
+                if (stCount >= auraStXBuf.size) {
+                    val newCap = auraStXBuf.size * 2
+                    auraStXBuf = auraStXBuf.copyOf(newCap)
+                    auraStYBuf = auraStYBuf.copyOf(newCap)
+                    auraStTypeBuf = auraStTypeBuf.copyOf(newCap)
+                    auraStFuelBuf = auraStFuelBuf.copyOf(newCap)
+                }
+                auraStXBuf[stCount] = st.x
+                auraStYBuf[stCount] = st.y
+                auraStTypeBuf[stCount] = code
+                auraStFuelBuf[stCount] = st.fuel
+                stCount++
+            }
+        }
+
+        val usedRustAuras = NativeSimBridge.computeSettlerAuras(
+            settlerCount, auraSxBuf, auraSyBuf,
+            stCount, auraStXBuf, auraStYBuf, auraStTypeBuf, auraStFuelBuf,
+            auraFlagsBuf
+        )
+        if (!usedRustAuras) {
+            // Fallback Kotlin pantas (kuasa dua jarak, sifar alokasi)
+            for (i in 0 until settlerCount) {
+                val x = auraSxBuf[i]
+                val y = auraSyBuf[i]
+                var f = 0
+                for (j in 0 until stCount) {
+                    val dx = auraStXBuf[j] - x
+                    val dy = auraStYBuf[j] - y
+                    val d2 = dx * dx + dy * dy
+                    if (d2 > 576f) continue
+                    when (auraStTypeBuf[j]) {
+                        1 -> if (d2 <= 42.25f) f = f or 7
+                        2 -> if (d2 <= 30.25f) f = f or 6
+                        3 -> if (d2 <= 25.0f) f = f or 4
+                        4 -> if (auraStFuelBuf[j] > 5f && d2 <= 64.0f) f = f or 8
+                        5 -> f = f or 16
+                        6 -> if (d2 <= 30.25f) f = f or 32
+                    }
+                }
+                auraFlagsBuf[i] = f
+            }
+        }
+
+        for (sIdx in 0 until settlerCount) {
+            val s = settlers[sIdx]
             if (!s.isAlive) continue
+            val auraFlags = auraFlagsBuf[sIdx]
 
             s.ageYears += yearDelta
             if (s.decisionCooldown > 0f) s.decisionCooldown = (s.decisionCooldown - dt).coerceAtLeast(0f)
@@ -1252,13 +1342,13 @@ class WorldEngine(
                 }
             }
 
-            val nearLuxuryHouse = findNearestStructure(s.x, s.y, listOf(StructureType.RUMAH_AGAM), 6.5f) != null
-            val nearStoneHouse = nearLuxuryHouse || findNearestStructure(s.x, s.y, listOf(StructureType.RUMAH_BATU), 5.5f) != null
+            val nearLuxuryHouse = (auraFlags and 1) != 0
+            val nearStoneHouse = (auraFlags and 2) != 0
             if (nearLuxuryHouse) {
                 s.morale = (s.morale + 0.35f * dt).coerceAtMost(100f)
             }
             if (s.currentAction == ActionType.TIDUR) {
-                val nearShelter = nearStoneHouse || findNearestStructure(s.x, s.y, listOf(StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN), 5f) != null
+                val nearShelter = (auraFlags and 4) != 0
                 val restGain = when {
                     nearLuxuryHouse -> 6.5f
                     nearStoneHouse -> 5.5f
@@ -1271,7 +1361,7 @@ class WorldEngine(
             }
 
             // Suhu badan (Rumah Batu & Rumah Bangsawan melindungi daripada kesejukan malam & hujan)
-            val nearFire = findNearestStructure(s.x, s.y, listOf(StructureType.UNGGUN_API), 8f)?.let { it.fuel > 5f } == true
+            val nearFire = (auraFlags and 8) != 0
             val hasCoat = s.countItem(ItemType.PAKAIAN_KULIT) > 0
             val targetTemp = when {
                 nearFire -> 56f
@@ -1285,16 +1375,18 @@ class WorldEngine(
             }
             s.bodyTemp += (targetTemp - s.bodyTemp) * 0.08f * dt
 
-            // Aura Penenang Tetua & Balai Persekutuan (O(V) bukan O(N))
-            val chiefNearby = chiefs.any { c -> c.villageId == s.villageId && c.id != s.id && hypot(c.x - s.x, c.y - s.y) <= 14f }
+            // Aura Penenang Tetua & Balai Persekutuan (O(V) + bitmask natif Rust)
+            val chiefNearby = chiefs.any { c ->
+                c.villageId == s.villageId && c.id != s.id &&
+                    ((c.x - s.x) * (c.x - s.x) + (c.y - s.y) * (c.y - s.y)) <= 196f
+            }
             if (chiefNearby) {
                 s.morale = (s.morale + 0.45f * dt).coerceAtMost(100f)
             }
-            val nearGrandHall = grandHalls.any { gh -> hypot(gh.x - s.x, gh.y - s.y) <= 24f }
-            if (nearGrandHall) {
+            if ((auraFlags and 16) != 0) {
                 s.morale = (s.morale + 0.55f * dt).coerceAtMost(100f)
             }
-            val inClinic = clinics.any { cl -> hypot(cl.x - s.x, cl.y - s.y) <= 5.5f }
+            val inClinic = (auraFlags and 32) != 0
             if (inClinic && (s.ailment != AilmentType.NONE || s.health < 95f)) {
                 s.health = (s.health + 2.4f * dt).coerceAtMost(100f)
                 if (s.ailment != AilmentType.NONE) {
@@ -2682,13 +2774,7 @@ class WorldEngine(
     }
 
     private fun updateAmbientNpcs(dt: Float) {
-        if (isOfflineHeadless) return
-        npcSyncAccum += dt
-        if (npcSyncAccum >= 4.0f) {
-            npcSyncAccum = 0f
-            syncAmbientNpcs()
-        }
-        if (npcCount <= 0) return
+        if (isOfflineHeadless || npcCount <= 0) return
 
         val night = isNight()
         val hasThreat = wildfires.isNotEmpty() || (night && wildlife.any { it.kind.isPredator })
@@ -2794,33 +2880,41 @@ class WorldEngine(
             npcTimer[i] = 3.5f + cryptoRng.nextFloat() * 5.5f
         }
 
-        // 2. Pergerakan ringan untuk NPC yang sedang di luar rumah
-        val stepMove = 2.6f * dt
-        val fleeMove = 4.4f * dt
-        for (i in 0 until npcCount) {
-            if (npcTimer[i] > 0f) npcTimer[i] -= dt
-            if (npcState[i] == 1.toByte()) continue
+        // 2. Pergerakan & Fizik NPC melalui teras natif Rust (fallback automatik ke Kotlin jika .so tiada)
+        val rustHelpedCount = NativeSimBridge.stepAmbientNpcs(
+            npcCount, dt, gridSize, night,
+            cachedBridgeCount, bridgeXBuf, bridgeYBuf,
+            npcX, npcY, npcTx, npcTy, npcHomeX, npcHomeY,
+            npcState, npcTimer, npcPhase, npcHelpedIdxBuf
+        )
+        if (rustHelpedCount >= 0) {
+            for (h in 0 until rustHelpedCount) {
+                applyAmbientNpcHelp(npcHelpedIdxBuf[h])
+            }
+        } else {
+            val stepMove = 2.6f * dt
+            val fleeMove = 4.4f * dt
+            for (i in 0 until npcCount) {
+                if (npcTimer[i] > 0f) npcTimer[i] -= dt
+                if (npcState[i] == 1.toByte()) continue
 
-            val dx = npcTx[i] - npcX[i]
-            val dy = npcTy[i] - npcY[i]
-            val distApprox = abs(dx) + abs(dy)
-            if (distApprox > 0.7f) {
-                val spd = if (npcState[i] == 3.toByte()) fleeMove else stepMove
-                val inv = spd / distApprox
-                val nx = (npcX[i] + dx * inv).coerceIn(3f, gridSize - 4f)
-                val ny = (npcY[i] + dy * inv).coerceIn(3f, gridSize - 4f)
-                if (!isWater(nx, ny) || isOnCompletedBridge(nx, ny)) {
-                    npcX[i] = nx
-                    npcY[i] = ny
-                    npcPhase[i] += dt * 6.5f
-                } else {
-                    // Jangan masuk air — patah balik ke rumah
-                    npcTx[i] = npcHomeX[i]
-                    npcTy[i] = npcHomeY[i]
-                }
-            } else {
-                // Tiba di destinasi: jika malam masuk tidur; jika mod bantu buat bantuan ekonomi ringan
-                if (night) {
+                val dx = npcTx[i] - npcX[i]
+                val dy = npcTy[i] - npcY[i]
+                val distApprox = abs(dx) + abs(dy)
+                if (distApprox > 0.7f) {
+                    val spd = if (npcState[i] == 3.toByte()) fleeMove else stepMove
+                    val inv = min(1f, spd / distApprox)
+                    val nx = (npcX[i] + dx * inv).coerceIn(3f, gridSize - 4f)
+                    val ny = (npcY[i] + dy * inv).coerceIn(3f, gridSize - 4f)
+                    if (!isWater(nx, ny) || isOnCompletedBridge(nx, ny)) {
+                        npcX[i] = nx
+                        npcY[i] = ny
+                        npcPhase[i] += dt * 6.5f
+                    } else {
+                        npcTx[i] = npcHomeX[i]
+                        npcTy[i] = npcHomeY[i]
+                    }
+                } else if (night) {
                     val dHome = abs(npcHomeX[i] - npcX[i]) + abs(npcHomeY[i] - npcY[i])
                     if (dHome <= 2.2f) {
                         npcState[i] = 1.toByte()
@@ -2828,25 +2922,31 @@ class WorldEngine(
                     }
                 } else if (npcState[i] == 2.toByte()) {
                     npcState[i] = 0.toByte()
-                    val vid = npcVillageId[i]
-                    // 1) Bantu suburkan kebun
-                    val nearFarm = cachedVillageFarms[vid]?.firstOrNull { abs(it.x - npcX[i]) < 3f && abs(it.y - npcY[i]) < 3f }
-                    if (nearFarm != null && nearFarm.cropProgress < 100f) {
-                        nearFarm.cropProgress = (nearFarm.cropProgress + 2.5f).coerceAtMost(100f)
-                    }
-                    // 2) Bantu tambah sedikit bekalan stor (peluang kecil 14%, had terkawal)
-                    val nearStore = cachedVillageStorages[vid]?.firstOrNull { abs(it.x - npcX[i]) < 3f && abs(it.y - npcY[i]) < 3f }
-                    if (nearStore != null && cryptoRng.nextInt(100) < 14) {
-                        val cap = if (nearStore.type == StructureType.JELAPANG) 65 else 28
-                        if (nearStore.storedFood < cap) nearStore.storedFood++
-                    }
-                    // 3) Bantu baiki sedikit ketahanan rumah/pagar rosak
-                    val nearDamaged = cachedVillageDamaged[vid]?.firstOrNull { abs(it.x - npcX[i]) < 3.2f && abs(it.y - npcY[i]) < 3.2f }
-                    if (nearDamaged != null && nearDamaged.durability < 100f) {
-                        nearDamaged.durability = (nearDamaged.durability + 5f).coerceAtMost(100f)
-                    }
+                    applyAmbientNpcHelp(i)
                 }
             }
+        }
+    }
+
+    private fun applyAmbientNpcHelp(i: Int) {
+        val vid = npcVillageId[i]
+        val nx = npcX[i]
+        val ny = npcY[i]
+        // 1) Bantu suburkan kebun
+        val nearFarm = cachedVillageFarms[vid]?.firstOrNull { abs(it.x - nx) < 3f && abs(it.y - ny) < 3f }
+        if (nearFarm != null && nearFarm.cropProgress < 100f) {
+            nearFarm.cropProgress = (nearFarm.cropProgress + 2.5f).coerceAtMost(100f)
+        }
+        // 2) Bantu tambah sedikit bekalan stor (peluang kecil 14%, had terkawal)
+        val nearStore = cachedVillageStorages[vid]?.firstOrNull { abs(it.x - nx) < 3f && abs(it.y - ny) < 3f }
+        if (nearStore != null && cryptoRng.nextInt(100) < 14) {
+            val cap = if (nearStore.type == StructureType.JELAPANG) 65 else 28
+            if (nearStore.storedFood < cap) nearStore.storedFood++
+        }
+        // 3) Bantu baiki sedikit ketahanan rumah/pagar rosak
+        val nearDamaged = cachedVillageDamaged[vid]?.firstOrNull { abs(it.x - nx) < 3.2f && abs(it.y - ny) < 3.2f }
+        if (nearDamaged != null && nearDamaged.durability < 100f) {
+            nearDamaged.durability = (nearDamaged.durability + 5f).coerceAtMost(100f)
         }
     }
 
@@ -2931,11 +3031,12 @@ class WorldEngine(
     }
 
     fun isOnCompletedBridge(x: Float, y: Float): Boolean {
-        if (completedBridgeSegmentIds.isEmpty()) return false
-        for (st in structures) {
-            if (st.type == StructureType.JAMBATAN_KAYU && st.id in completedBridgeSegmentIds) {
-                if (hypot(st.x - x, st.y - y) <= 2.15f) return true
-            }
+        val bc = cachedBridgeCount
+        if (bc <= 0) return false
+        for (i in 0 until bc) {
+            val dx = bridgeXBuf[i] - x
+            val dy = bridgeYBuf[i] - y
+            if (dx * dx + dy * dy <= 4.6225f) return true
         }
         return false
     }
@@ -2950,6 +3051,7 @@ class WorldEngine(
     fun rebuildBridgeConnectivity() {
         completedBridgeSegmentIds.clear()
         completedBridgeCrossings.clear()
+        cachedBridgeCount = 0
         val bridges = structures.filter { it.type == StructureType.JAMBATAN_KAYU }
         if (bridges.isEmpty()) return
 
@@ -2989,6 +3091,21 @@ class WorldEngine(
                 completedBridgeCrossings.add(Triple(avgX, northBankY, southBankY))
             }
         }
+
+        // Kemaskini penimbal koordinat jambatan siap untuk semakan pantas Kotlin & Rust JNI
+        var bi = 0
+        for (st in bridges) {
+            if (st.id in completedBridgeSegmentIds) {
+                if (bi >= bridgeXBuf.size) {
+                    bridgeXBuf = bridgeXBuf.copyOf(bridgeXBuf.size * 2)
+                    bridgeYBuf = bridgeYBuf.copyOf(bridgeYBuf.size * 2)
+                }
+                bridgeXBuf[bi] = st.x
+                bridgeYBuf[bi] = st.y
+                bi++
+            }
+        }
+        cachedBridgeCount = bi
     }
 
     /**
@@ -3486,6 +3603,7 @@ class WorldEngine(
 
         // Bina semula sempadan sungai, semak jambatan bersambung penuh & alihkan binaan save lama keluar dari sungai
         computeRiverBounds()
+        NativeSimBridge.setTerrain(gridSize, terrain)
         cleanupScatteredBridges()
         sanitizeStructuresAndSettlersOutOfWater()
         reorganizeStrayBuildings()

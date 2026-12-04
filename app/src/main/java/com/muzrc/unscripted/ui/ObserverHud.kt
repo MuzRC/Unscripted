@@ -141,9 +141,10 @@ fun ObserverHud(
                     if (stats.activeFires > 0) {
                         Text("🔥${stats.activeFires}", color = Color(0xFFFF5722), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
-                    if (stats.autoThrottled || engine.speedMultiplier >= 10) {
+                    if (stats.autoThrottled || engine.speedMultiplier >= 10 || NativeSimBridge.isAvailable) {
+                        val rustBadge = if (NativeSimBridge.isAvailable) "🦀" else ""
                         Text(
-                            text = if (stats.autoThrottled) "⚡${stats.fps}fps" else "${stats.fps}fps",
+                            text = if (stats.autoThrottled) "⚡$rustBadge${stats.fps}fps" else "$rustBadge${stats.fps}fps",
                             color = if (stats.autoThrottled) Color(0xFFFF8A65) else Color(0xFF9BB2A3),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold

@@ -182,6 +182,20 @@ jobs:
         with:
           gradle-version: '8.13'
 
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@cargo-ndk
+
+      - name: Build Rust Native Core (Android JNI)
+        shell: bash
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+          if [ -z "${ANDROID_NDK_HOME:-}" ]; then
+            export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_ROOT:-$(ls -d ${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk/* 2>/dev/null | sort -V | tail -n 1)}}"
+          fi
+          echo "Using ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
+          cd rust_core
+          cargo ndk -t arm64-v8a -t armeabi-v7a -o ../app/src/main/jniLibs build --release
+
       - name: 5b. Pastikan Gradle Wrapper Wujud
         run: |
           if [ ! -f "gradlew" ]; then
