@@ -10,7 +10,7 @@ import kotlin.math.sqrt
  * Biji benih awal (seed) tetap dijana secara selamat daripada SecureRandom sekali sahaja.
  */
 class FastRng(seed: Long = SecureRandom().nextLong()) {
-    private var state: Long = if (seed == 0L) 0x9E3779B97F4A7C15L else seed
+    private var state: Long = if (seed == 0L) 0x5E3779B97F4A7C15L else seed
     private var hasSpareGaussian: Boolean = false
     private var spareGaussian: Double = 0.0
 
