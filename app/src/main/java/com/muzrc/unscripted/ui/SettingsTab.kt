@@ -158,7 +158,7 @@ fun SettingsTabContent(
                         Button(
                             onClick = onOpenSaveMenu,
                             modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF284235))
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF284235), contentColor = Color.White, disabledContentColor = Color(0xAAFFFFFF))
                         ) {
                             Text("💾 Simpan / Eksport", fontSize = 12.sp)
                         }
@@ -193,7 +193,7 @@ fun SettingsTabContent(
                 onClick = onManualCheckUpdate,
                 enabled = !isCheckingUpdate,
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2B4136))
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2B4136), contentColor = Color.White, disabledContentColor = Color(0xAAFFFFFF))
             ) {
                 if (isCheckingUpdate) {
                     CircularProgressIndicator(
@@ -242,7 +242,7 @@ fun SettingsTabContent(
                     Button(
                         onClick = { onStartUpdate(updateInfo) },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32), contentColor = Color.White, disabledContentColor = Color(0xAAFFFFFF))
                     ) {
                         Text("⬇️ Muat Turun & Pasang (Foreground)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }

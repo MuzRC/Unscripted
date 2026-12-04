@@ -694,7 +694,7 @@ private fun SaveWorldDialog(
                     Button(
                         onClick = { onSaveSlot(slot.slotId, label) },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22352C))
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22352C), contentColor = Color.White, disabledContentColor = Color(0xAAFFFFFF))
                     ) {
                         Text("Simpan ke ${slot.slotId.uppercase()} (${if (slot.exists) "T${slot.year}" else "Kosong"})")
                     }
@@ -913,7 +913,7 @@ private fun OfflineCatchUpSummaryDialog(
         confirmButton = {
             Button(
                 onClick = onDismiss,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE07A2F))
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE07A2F), contentColor = Color.White, disabledContentColor = Color(0xAAFFFFFF))
             ) {
                 Text("Teruskan Memerhati", color = Color.White, fontWeight = FontWeight.Bold)
             }

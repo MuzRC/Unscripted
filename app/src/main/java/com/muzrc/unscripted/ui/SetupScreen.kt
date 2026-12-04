@@ -124,7 +124,7 @@ fun SetupScreen(
                                     Spacer(Modifier.width(8.dp))
                                     Button(
                                         onClick = { onStartUpdate(updateInfo) },
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32), contentColor = Color.White, disabledContentColor = Color(0xAAFFFFFF))
                                     ) {
                                         Text("Kemas Kini", fontSize = 11.sp)
                                     }
@@ -155,7 +155,7 @@ fun SetupScreen(
                                 )
                                 Button(
                                     onClick = { config = config.copy(seed = WorldConfig.generateRandomSeed()) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2B4136))
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2B4136), contentColor = Color.White, disabledContentColor = Color(0xAAFFFFFF))
                                 ) {
                                     Text("Rawak")
                                 }
@@ -303,7 +303,7 @@ fun SetupScreen(
                                 .fillMaxWidth()
                                 .height(52.dp),
                             shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE07A2F))
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE07A2F), contentColor = Color.White, disabledContentColor = Color(0xAAFFFFFF))
                         ) {
                             Text(
                                 text = "MULAKAN SIMULASI",
