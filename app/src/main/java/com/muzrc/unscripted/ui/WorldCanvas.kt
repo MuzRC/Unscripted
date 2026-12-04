@@ -153,7 +153,7 @@ fun WorldCanvas(
     onUserPan: () -> Unit,
     onSelectSettler: (Settler?) -> Unit,
     activePower: DivinePower? = null,
-    onCastPowerAt: (Float, Float) -> Unit = {},
+    onCastPowerAt: (Float, Float) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val latestActivePower by rememberUpdatedState(activePower)
