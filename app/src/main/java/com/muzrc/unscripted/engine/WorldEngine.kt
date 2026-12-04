@@ -584,7 +584,7 @@ class WorldEngine(
         maxHours: Int = 6,
         onProgress: (Float) -> Unit = {}
     ): OfflineCatchUpReport {
-        val maxSec = maxHours.coerceIn(1, 24) * 3600L
+        val maxSec = maxHours.coerceIn(1, 48) * 3600L
         val targetSimSec = min(elapsedRealSec.coerceAtLeast(0L), maxSec)
         var wasCapped = elapsedRealSec > maxSec
 
@@ -599,10 +599,18 @@ class WorldEngine(
         val startDiscoveries = chronicle.firstDiscoveries.size
         val previousHead = chronicle.permanentBook.firstOrNull()
 
-        val dt = 0.5f
+        val dt = when {
+            targetSimSec > 24L * 3600L -> 1.0f
+            targetSimSec > 12L * 3600L -> 0.75f
+            else -> 0.5f
+        }
         val totalTicks = (targetSimSec / dt).toInt().coerceAtLeast(1)
         val wallStartMs = System.currentTimeMillis()
-        val wallBudgetMs = 4500L
+        val wallBudgetMs = when {
+            targetSimSec > 24L * 3600L -> 9000L
+            targetSimSec > 12L * 3600L -> 7000L
+            else -> 4500L
+        }
         var doneTicks = 0
 
         isOfflineHeadless = true

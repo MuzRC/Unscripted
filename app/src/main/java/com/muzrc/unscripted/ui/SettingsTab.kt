@@ -117,7 +117,7 @@ fun SettingsTabContent(
                 )
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(2, 6, 12).forEach { hrs ->
+                    listOf(2, 6, 12, 24, 48).forEach { hrs ->
                         FilterChip(
                             selected = settings.maxOfflineHours == hrs,
                             onClick = { onUpdateSettings(settings.copy(maxOfflineHours = hrs)) },
