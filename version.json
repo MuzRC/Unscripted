@@ -1,10 +1,10 @@
 {
-  "versionCode": 57,
-  "versionName": "1.0.57",
-  "latestVersion": "1.0.57",
-  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.57/Unscripted-v1.0.57-signed.apk",
-  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.57/Unscripted-v1.0.57-signed.apk",
+  "versionCode": 59,
+  "versionName": "1.0.59",
+  "latestVersion": "1.0.59",
+  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.59/Unscripted-v1.0.59-signed.apk",
+  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.59/Unscripted-v1.0.59-signed.apk",
   "size": 1862006,
-  "releaseNotes": "- Naikkan had 1000 settler + 4 Zaman Baharu & Era Dinasti Terbuka",
+  "releaseNotes": "- Baiki kontras teks putih pada butang simpan & tetapan",
   "updatedAt": "2026-12-04"
 }
