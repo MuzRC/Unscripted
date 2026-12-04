@@ -1,10 +1,10 @@
 {
-  "versionCode": 65,
-  "versionName": "1.0.65",
-  "latestVersion": "1.0.65",
-  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.65/Unscripted-v1.0.65-signed.apk",
-  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.65/Unscripted-v1.0.65-signed.apk",
-  "size": 1878390,
-  "releaseNotes": "- Pecutan FPS zoom-out guna cache Bitmap terrain & LOD pintar",
+  "versionCode": 67,
+  "versionName": "1.0.67",
+  "latestVersion": "1.0.67",
+  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.67/Unscripted-v1.0.67-signed.apk",
+  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.67/Unscripted-v1.0.67-signed.apk",
+  "size": 1894774,
+  "releaseNotes": "- Fasa 1: Rust Spatial+Settlers+Wildlife, 10000 NPC, Peta Benua 500x500 & baiki barter",
   "updatedAt": "2026-12-04"
 }
