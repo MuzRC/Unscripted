@@ -17,7 +17,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.Paint
+import android.graphics.RectF
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
@@ -581,6 +586,18 @@ private fun MinimapOverlay(
     modifier: Modifier = Modifier
 ) {
     val mapDp = mapSizeDp
+    val minimapBitmap = remember(engine.terrain) {
+        val n = engine.gridSize
+        val px = IntArray(n * n)
+        val grass = 0xFF283D2D.toInt()
+        val water = 0xFF2D6E8E.toInt()
+        for (i in 0 until n * n) {
+            px[i] = if (engine.terrain[i] == 1.toByte()) water else grass
+        }
+        Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888)
+    }
+    val minimapPaint = remember { Paint().apply { isFilterBitmap = false } }
+    val minimapDst = remember { RectF() }
     Box(
         modifier = modifier
             .size(mapDp)
@@ -604,19 +621,9 @@ private fun MinimapOverlay(
             val sx = size.width / n
             val sy = size.height / n
 
-            drawRect(Color(0xFF283D2D), size = size)
-
-            val step = (n / 48).coerceAtLeast(2)
-            for (gy in 0 until n step step) {
-                for (gx in 0 until n step step) {
-                    if (engine.terrain[gy * n + gx] == 1.toByte()) {
-                        drawRect(
-                            color = Color(0xFF2D6E8E),
-                            topLeft = Offset(gx * sx, gy * sy),
-                            size = Size(step * sx + 1f, step * sy + 1f)
-                        )
-                    }
-                }
+            minimapDst.set(0f, 0f, size.width, size.height)
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.drawBitmap(minimapBitmap, null, minimapDst, minimapPaint)
             }
 
             for (site in engine.mysterySites) {
@@ -648,7 +655,10 @@ private fun MinimapOverlay(
                 drawCircle(Color(0xFFFF3D00), radius = 2.6f, center = Offset(f.x * sx, f.y * sy))
             }
 
-            for (s in engine.settlers) {
+            val sList = engine.settlers
+            val dotStep = (sList.size / 180).coerceAtLeast(1)
+            for (i in 0 until sList.size step dotStep) {
+                val s = sList[i]
                 drawCircle(
                     color = if (s.isChief) Color(0xFFFFD700) else Color(0xFFE8F5E9),
                     radius = if (s.isChief) 2.5f else 1.5f,

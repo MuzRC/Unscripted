@@ -1,6 +1,8 @@
 package com.muzrc.unscripted.ui
 
+import android.graphics.Bitmap
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
@@ -53,10 +55,88 @@ private val NPC_SHIRT_PALETTE = arrayOf(
     Color(0xFF7D6B8E), Color(0xFF966B6B), Color(0xFF6F8A5B), Color(0xFF7A858C)
 )
 
+private val WORKING_ACTIONS = setOf(
+    ActionType.TEBANG_KAYU, ActionType.KUTIP_SUMBER, ActionType.MEMBURU,
+    ActionType.TANAM_TUAI, ActionType.SERBU, ActionType.LINDUNG,
+    ActionType.CIPTA_ALAT, ActionType.BINA
+)
+
+private fun blendArgb(baseArgb: Int, overlayArgb: Int): Int {
+    val a = (overlayArgb ushr 24) and 0xFF
+    if (a == 0) return baseArgb
+    val invA = 255 - a
+    val r = (((baseArgb ushr 16) and 0xFF) * invA + ((overlayArgb ushr 16) and 0xFF) * a) / 255
+    val g = (((baseArgb ushr 8) and 0xFF) * invA + ((overlayArgb ushr 8) and 0xFF) * a) / 255
+    val b = ((baseArgb and 0xFF) * invA + (overlayArgb and 0xFF) * a) / 255
+    return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+}
+
+private fun buildTerrainBitmap(
+    n: Int,
+    terrain: ByteArray,
+    biomes: ByteArray,
+    season: Season,
+    isFlood: Boolean
+): Bitmap {
+    val pixels = IntArray(n * n)
+    val grassBase = when (season) {
+        Season.SUBUR -> 0xFF476B46.toInt()
+        Season.KEMARAU -> 0xFF847346.toInt()
+        Season.MONSUN -> 0xFF34563F.toInt()
+        Season.DINGIN -> 0xFF435B59.toInt()
+    }
+    val grassAlt = when (season) {
+        Season.SUBUR -> 0xFF51774F.toInt()
+        Season.KEMARAU -> 0xFF8F7D4E.toInt()
+        Season.MONSUN -> 0xFF3D6249.toInt()
+        Season.DINGIN -> 0xFF4E6866.toInt()
+    }
+    val waterDeep = if (season == Season.KEMARAU) 0xFF387687.toInt() else 0xFF216182.toInt()
+    val waterEdge = if (season == Season.KEMARAU) 0xFF5394A4.toInt() else 0xFF3383A6.toInt()
+    val bankColor = if (isFlood) 0xFF2D7B9B.toInt() else if (season == Season.KEMARAU) 0xFFB39D74.toInt() else 0xFFA69068.toInt()
+    val rockColor = 0xFF646B66.toInt()
+
+    val biome1 = blendArgb(grassBase, 0x286A6E62.toInt())
+    val biome2 = blendArgb(grassBase, 0x3214361C.toInt())
+    val biome3 = blendArgb(grassBase, 0x229C8B48.toInt())
+    val biome1Alt = blendArgb(grassAlt, 0x286A6E62.toInt())
+    val biome2Alt = blendArgb(grassAlt, 0x3214361C.toInt())
+    val biome3Alt = blendArgb(grassAlt, 0x229C8B48.toInt())
+
+    for (gy in 0 until n) {
+        val rowOff = gy * n
+        for (gx in 0 until n) {
+            val idx = rowOff + gx
+            val t = terrain[idx].toInt()
+            pixels[idx] = when (t) {
+                1 -> {
+                    val isShore = (gy > 0 && terrain[idx - n] != 1.toByte()) ||
+                        (gy < n - 1 && terrain[idx + n] != 1.toByte())
+                    if (isShore) waterEdge else waterDeep
+                }
+                2 -> bankColor
+                3 -> rockColor
+                else -> {
+                    val hash = (gx * 73856093 xor gy * 19349663) and 0x7FFFFFFF
+                    val alt = (hash % 17) <= 2
+                    val bCode = if (idx < biomes.size) biomes[idx].toInt() else 0
+                    when (bCode) {
+                        1 -> if (alt) biome1Alt else biome1
+                        2 -> if (alt) biome2Alt else biome2
+                        3 -> if (alt) biome3Alt else biome3
+                        else -> if (alt) grassAlt else grassBase
+                    }
+                }
+            }
+        }
+    }
+    return Bitmap.createBitmap(pixels, n, n, Bitmap.Config.ARGB_8888)
+}
+
 class CameraState(
     var worldX: Float = 125f,
     var worldY: Float = 125f,
-    var zoom: Float = 18f
+    var zoom: Float = 26f
 )
 
 @Composable
@@ -120,6 +200,19 @@ fun WorldCanvas(
             strokeWidth = 1.8f
         }
     }
+
+    val isFloodEvent = engine.activeEvent?.type == WorldEventType.BANJIR_KILAT
+    val terrainBitmap = remember(engine.terrain, engine.currentSeason, isFloodEvent) {
+        buildTerrainBitmap(engine.gridSize, engine.terrain, engine.biomes, engine.currentSeason, isFloodEvent)
+    }
+    val terrainBmpPaint = remember {
+        Paint().apply {
+            isFilterBitmap = false
+            isAntiAlias = false
+        }
+    }
+    val terrainSrcRect = remember { Rect() }
+    val terrainDstRect = remember { RectF() }
 
     Canvas(
         modifier = modifier
@@ -192,138 +285,190 @@ fun WorldCanvas(
         val maxGy = min(engine.gridSize - 1, (camera.worldY + halfH / z + 2f).toInt())
 
         val n = engine.gridSize
-        val waterDeep = if (engine.currentSeason == Season.KEMARAU) Color(0xFF387687) else Color(0xFF216182)
-        val waterEdge = if (engine.currentSeason == Season.KEMARAU) Color(0xFF5394A4) else Color(0xFF3383A6)
-        val bankColor = if (engine.currentSeason == Season.KEMARAU) Color(0xFFB39D74) else Color(0xFFA69068)
-        val rockTileColor = Color(0xFF646B66)
+        // 1. Peta muka bumi & bioma pra-lukis (1 blit GPU — lancar 60fps walau zoom jauh!)
+        val bmpMinX = max(0, minGx)
+        val bmpMaxX = min(n, maxGx + 1)
+        val bmpMinY = max(0, minGy)
+        val bmpMaxY = min(n, maxGy + 1)
+        if (bmpMaxX > bmpMinX && bmpMaxY > bmpMinY) {
+            val tl = toScreen(bmpMinX.toFloat(), bmpMinY.toFloat())
+            val br = toScreen(bmpMaxX.toFloat(), bmpMaxY.toFloat())
+            terrainSrcRect.set(bmpMinX, bmpMinY, bmpMaxX, bmpMaxY)
+            terrainDstRect.set(tl.x, tl.y, br.x, br.y)
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.drawBitmap(terrainBitmap, terrainSrcRect, terrainDstRect, terrainBmpPaint)
+            }
+        }
 
-        // 1. Permukaan sungai hidup, tebing berpasir, tekstur rumput & denai tanah
-        val tileStep = if (z < 10f) 2 else 1
-        val tileDrawSize = z * tileStep + 1.3f
-        for (gy in minGy..maxGy step tileStep) {
-            for (gx in minGx..maxGx step tileStep) {
-                val idx = gy * n + gx
+        // 1B. Denai tapak kaki & perincian halus permukaan (LOD ikut zoom)
+        val detailStep = when {
+            z < 12f -> 3
+            z < 22f -> 2
+            else -> 1
+        }
+        val showMicroDetails = z >= 22f
+        val isFloodNow = engine.activeEvent?.type == WorldEventType.BANJIR_KILAT
+        for (gy in minGy..maxGy step detailStep) {
+            val rowOff = gy * n
+            for (gx in minGx..maxGx step detailStep) {
+                val idx = rowOff + gx
                 val t = engine.terrain[idx].toInt()
-                val pos = toScreen(gx.toFloat(), gy.toFloat())
-                val hash = (gx * 73856093 xor gy * 19349663) and 0x7FFFFFFF
-                when (t) {
-                    1 -> {
-                        val isShore = (gy > 0 && engine.terrain[(gy - 1) * n + gx] != 1.toByte()) ||
-                            (gy < n - 1 && engine.terrain[(gy + 1) * n + gx] != 1.toByte())
-                        drawRect(if (isShore) waterEdge else waterDeep, topLeft = pos, size = Size(tileDrawSize, tileDrawSize))
-                        if (isShore && z >= 12f && (hash % 3 == 0)) {
-                            // Buih halus di gigi air tebing
-                            val wave = sin((tickRead * 0.08 + gx * 0.6)).toFloat() * (z * 0.08f)
-                            drawLine(
-                                color = Color(0x55D4F1FA),
-                                start = Offset(pos.x + z * 0.1f, pos.y + z * 0.18f + wave),
-                                end = Offset(pos.x + z * 0.85f, pos.y + z * 0.18f + wave),
-                                strokeWidth = max(1.2f, z * 0.06f),
-                                cap = StrokeCap.Round
-                            )
-                        } else if (z >= 10f && ((gx + gy * 3) % 6 == 0)) {
-                            // Riak kilauan arus sungai
-                            val drift = ((tickRead * 0.045f + (hash % 10) * 0.1f) % 1f) * z * 0.65f
-                            drawLine(
-                                color = Color(0x55B8ECFA),
-                                start = Offset(pos.x + drift, pos.y + z * 0.5f),
-                                end = Offset(pos.x + drift + z * 0.36f, pos.y + z * 0.5f),
-                                strokeWidth = max(1.2f, z * 0.065f),
-                                cap = StrokeCap.Round
-                            )
-                        }
-                    }
-                    2 -> {
-                        val isFlood = engine.activeEvent?.type == WorldEventType.BANJIR_KILAT
-                        drawRect(if (isFlood) Color(0xFF2D7B9B) else bankColor, topLeft = pos, size = Size(tileDrawSize, tileDrawSize))
-                        if (isFlood && z >= 11f && (hash % 4 == 0)) {
-                            val surge = sin(tickRead * 0.14 + gx).toFloat() * z * 0.1f
-                            drawLine(Color(0x66B3E5FC), Offset(pos.x + z * 0.12f, pos.y + z * 0.45f + surge), Offset(pos.x + z * 0.82f, pos.y + z * 0.45f + surge), strokeWidth = max(1.2f, z * 0.06f), cap = StrokeCap.Round)
-                        } else if (z >= 14f && (hash % 7 == 0)) {
-                            drawCircle(Color(0x337A6542), radius = z * 0.11f, center = Offset(pos.x + z * 0.35f, pos.y + z * 0.6f))
-                        }
-                    }
-                    3 -> {
-                        drawRect(rockTileColor, topLeft = pos, size = Size(tileDrawSize, tileDrawSize))
-                        if (z >= 12f && (hash % 4 == 0)) {
-                            drawCircle(Color(0x44B0BEC5), radius = z * 0.16f, center = Offset(pos.x + z * 0.45f, pos.y + z * 0.4f))
-                        }
-                    }
-                    else -> {
-                        // Tona halus ikut Bioma Wilayah (Lembah Subur / Bukit Berbatu / Hutan Rimba / Padang Buruan)
-                        val bCode = if (idx < engine.biomes.size) engine.biomes[idx].toInt() else 0
-                        if (bCode != 0) {
-                            val biomeTint = when (bCode) {
-                                1 -> Color(0x286A6E62)
-                                2 -> Color(0x3214361C)
-                                else -> Color(0x229C8B48)
-                            }
-                            drawRect(biomeTint, topLeft = pos, size = Size(tileDrawSize, tileDrawSize))
-                        }
-                        // Tompokan rumput organik & bunga liar halus supaya padang tak nampak rata
-                        if (z >= 11f) {
-                            when (hash % 17) {
-                                0, 1, 2 -> drawCircle(
-                                    color = grassAlt,
-                                    radius = z * 0.58f,
-                                    center = Offset(pos.x + z * 0.5f, pos.y + z * 0.5f)
-                                )
-                                3 -> if (z >= 15f) {
-                                    // Helai rumput kecil
-                                    val bx = pos.x + z * 0.45f
-                                    val by = pos.y + z * 0.65f
-                                    drawLine(Color(0x55294629), Offset(bx, by), Offset(bx - z * 0.1f, by - z * 0.24f), strokeWidth = max(1.2f, z * 0.06f), cap = StrokeCap.Round)
-                                    drawLine(Color(0x55294629), Offset(bx, by), Offset(bx + z * 0.12f, by - z * 0.22f), strokeWidth = max(1.2f, z * 0.06f), cap = StrokeCap.Round)
-                                }
-                                4 -> if (z >= 16f && engine.currentSeason != Season.KEMARAU) {
-                                    // Kuntum bunga padang halus
-                                    drawCircle(flowerCol, radius = max(1.4f, z * 0.07f), center = Offset(pos.x + z * 0.55f, pos.y + z * 0.45f))
-                                }
-                            }
-                        }
-
-                        // Denai tapak kaki lembut
-                        val wear = engine.footpaths[idx].toInt()
-                        if (wear > 2) {
-                            val alpha = (wear / 55f).coerceIn(0.14f, 0.72f)
+                if (t == 0) {
+                    val wear = engine.footpaths[idx].toInt()
+                    if (wear > 2) {
+                        val pos = toScreen(gx.toFloat(), gy.toFloat())
+                        val alpha = (wear / 55f).coerceIn(0.14f, 0.72f)
+                        val rPath = z * (if (detailStep > 1) 0.75f else 0.56f)
+                        drawCircle(
+                            color = Color(0xFF9C7E58).copy(alpha = alpha),
+                            radius = rPath,
+                            center = Offset(pos.x + z * 0.5f, pos.y + z * 0.5f)
+                        )
+                        if (wear > 18 && showMicroDetails) {
                             drawCircle(
-                                color = Color(0xFF9C7E58).copy(alpha = alpha),
-                                radius = z * 0.56f,
+                                color = Color(0xFF7D6241).copy(alpha = alpha * 0.5f),
+                                radius = z * 0.28f,
                                 center = Offset(pos.x + z * 0.5f, pos.y + z * 0.5f)
                             )
-                            if (wear > 18 && z >= 13f) {
-                                drawCircle(
-                                    color = Color(0xFF7D6241).copy(alpha = alpha * 0.5f),
-                                    radius = z * 0.28f,
-                                    center = Offset(pos.x + z * 0.5f, pos.y + z * 0.5f)
+                        }
+                    }
+                    if (showMicroDetails) {
+                        val hash = (gx * 73856093 xor gy * 19349663) and 0x7FFFFFFF
+                        when (hash % 17) {
+                            3 -> {
+                                val pos = toScreen(gx.toFloat(), gy.toFloat())
+                                val bx = pos.x + z * 0.45f
+                                val by = pos.y + z * 0.65f
+                                drawLine(Color(0x55294629), Offset(bx, by), Offset(bx - z * 0.1f, by - z * 0.24f), strokeWidth = max(1.2f, z * 0.06f), cap = StrokeCap.Round)
+                                drawLine(Color(0x55294629), Offset(bx, by), Offset(bx + z * 0.12f, by - z * 0.22f), strokeWidth = max(1.2f, z * 0.06f), cap = StrokeCap.Round)
+                            }
+                            4 -> if (engine.currentSeason != Season.KEMARAU) {
+                                val pos = toScreen(gx.toFloat(), gy.toFloat())
+                                drawCircle(flowerCol, radius = max(1.4f, z * 0.07f), center = Offset(pos.x + z * 0.55f, pos.y + z * 0.45f))
+                            }
+                        }
+                    }
+                } else if (showMicroDetails) {
+                    val hash = (gx * 73856093 xor gy * 19349663) and 0x7FFFFFFF
+                    when (t) {
+                        1 -> {
+                            val isShore = (gy > 0 && engine.terrain[idx - n] != 1.toByte()) ||
+                                (gy < n - 1 && engine.terrain[idx + n] != 1.toByte())
+                            if (isShore && (hash % 3 == 0)) {
+                                val pos = toScreen(gx.toFloat(), gy.toFloat())
+                                val wave = sin((tickRead * 0.08 + gx * 0.6)).toFloat() * (z * 0.08f)
+                                drawLine(
+                                    color = Color(0x55D4F1FA),
+                                    start = Offset(pos.x + z * 0.1f, pos.y + z * 0.18f + wave),
+                                    end = Offset(pos.x + z * 0.85f, pos.y + z * 0.18f + wave),
+                                    strokeWidth = max(1.2f, z * 0.06f),
+                                    cap = StrokeCap.Round
+                                )
+                            } else if ((gx + gy * 3) % 6 == 0) {
+                                val pos = toScreen(gx.toFloat(), gy.toFloat())
+                                val drift = ((tickRead * 0.045f + (hash % 10) * 0.1f) % 1f) * z * 0.65f
+                                drawLine(
+                                    color = Color(0x55B8ECFA),
+                                    start = Offset(pos.x + drift, pos.y + z * 0.5f),
+                                    end = Offset(pos.x + drift + z * 0.36f, pos.y + z * 0.5f),
+                                    strokeWidth = max(1.2f, z * 0.065f),
+                                    cap = StrokeCap.Round
                                 )
                             }
+                        }
+                        2 -> {
+                            if (isFloodNow && (hash % 4 == 0)) {
+                                val pos = toScreen(gx.toFloat(), gy.toFloat())
+                                val surge = sin(tickRead * 0.14 + gx).toFloat() * z * 0.1f
+                                drawLine(Color(0x66B3E5FC), Offset(pos.x + z * 0.12f, pos.y + z * 0.45f + surge), Offset(pos.x + z * 0.82f, pos.y + z * 0.45f + surge), strokeWidth = max(1.2f, z * 0.06f), cap = StrokeCap.Round)
+                            } else if (hash % 7 == 0) {
+                                val pos = toScreen(gx.toFloat(), gy.toFloat())
+                                drawCircle(Color(0x337A6542), radius = z * 0.11f, center = Offset(pos.x + z * 0.35f, pos.y + z * 0.6f))
+                            }
+                        }
+                        3 -> if (hash % 4 == 0) {
+                            val pos = toScreen(gx.toFloat(), gy.toFloat())
+                            drawCircle(Color(0x44B0BEC5), radius = z * 0.16f, center = Offset(pos.x + z * 0.45f, pos.y + z * 0.4f))
                         }
                     }
                 }
             }
         }
 
-        // 2. Sumber Alam Berlapis & Bergoyang Lembut
+        // 2. Sumber Alam Berlapis & Bergoyang Lembut (LOD Pantas bila zoom jauh)
         val windBoost = when {
             engine.activeEvent?.type == WorldEventType.RIBUT_TAUFAN -> 3.8f
             engine.currentWeather == WeatherType.BERANGIN -> 2.2f
             else -> 1.0f
         }
+        val canopyBack = when (engine.currentSeason) {
+            Season.KEMARAU -> Color(0xFF6B7738)
+            Season.MONSUN -> Color(0xFF1F4E2E)
+            Season.DINGIN -> Color(0xFF2B524D)
+            Season.SUBUR -> Color(0xFF255930)
+        }
+        val canopyMid = when (engine.currentSeason) {
+            Season.KEMARAU -> Color(0xFF8A9144)
+            Season.MONSUN -> Color(0xFF2D6A3E)
+            Season.DINGIN -> Color(0xFF386B63)
+            Season.SUBUR -> Color(0xFF33733D)
+        }
+        val canopyHi = when (engine.currentSeason) {
+            Season.KEMARAU -> Color(0xFFB5AC55)
+            Season.MONSUN -> Color(0xFF478A55)
+            Season.DINGIN -> Color(0xFF598F86)
+            Season.SUBUR -> Color(0xFF529B56)
+        }
+        val detailedResources = z >= 22f
         for (node in engine.resources) {
             if (node.amount <= 0) continue
             if (node.x < minGx - 2 || node.x > maxGx + 2 || node.y < minGy - 2 || node.y > maxGy + 2) continue
             val p = toScreen(node.x, node.y)
+            if (!detailedResources) {
+                when (node.type) {
+                    ResourceType.POKOK_BALAK -> {
+                        drawCircle(Color(0xFF5D4037), radius = max(1.4f, z * 0.16f), center = Offset(p.x, p.y + z * 0.14f))
+                        drawCircle(canopyMid, radius = max(2.2f, z * 0.54f), center = Offset(p.x, p.y - z * 0.16f))
+                    }
+                    ResourceType.SEMAK_BUAH -> {
+                        drawCircle(Color(0xFF2E5E36), radius = max(1.8f, z * 0.34f), center = p)
+                        drawCircle(Color(0xFFFF4D5A), radius = max(1.3f, z * 0.11f), center = Offset(p.x - z * 0.08f, p.y - z * 0.06f))
+                    }
+                    ResourceType.BATU_TAJAM, ResourceType.BATU_BULAT -> {
+                        val baseCol = if (node.type == ResourceType.BATU_TAJAM) Color(0xFF8D99A3) else Color(0xFF707A80)
+                        drawCircle(baseCol, radius = max(1.6f, z * 0.28f), center = p)
+                    }
+                    ResourceType.TANAH_LIAT -> {
+                        drawCircle(Color(0xFF9E5A3C), radius = max(1.6f, z * 0.28f), center = p)
+                    }
+                    ResourceType.HERBA -> {
+                        drawCircle(Color(0xFF39A86B), radius = max(1.6f, z * 0.26f), center = p)
+                    }
+                    ResourceType.BIJIH_LOGAM -> {
+                        drawCircle(Color(0xFF4E5B61), radius = max(1.8f, z * 0.32f), center = p)
+                        drawCircle(Color(0xFFFFD166), radius = max(1.2f, z * 0.12f), center = p)
+                    }
+                    ResourceType.ROTAN, ResourceType.RANTING, ResourceType.RUMPUT_KERING -> {
+                        if (z >= 14f) {
+                            val col = when (node.type) {
+                                ResourceType.ROTAN -> Color(0xFF8FA354)
+                                ResourceType.RANTING -> Color(0xFF8D6E63)
+                                else -> Color(0xFFD4B572)
+                            }
+                            drawCircle(col, radius = max(1.3f, z * 0.16f), center = p)
+                        }
+                    }
+                }
+                continue
+            }
             val sway = sin((tickRead * 0.055 + node.id * 0.9)).toFloat() * (z * 0.085f * windBoost)
             when (node.type) {
                 ResourceType.POKOK_BALAK -> {
-                    // Bayang tanah lembut
                     drawOval(
                         color = Color(0x38000000),
                         topLeft = Offset(p.x - z * 0.52f, p.y + z * 0.06f),
                         size = Size(z * 1.15f, z * 0.58f)
                     )
-                    // Batang pokok + highlight kulit kayu
                     drawLine(
                         color = Color(0xFF5D4037),
                         start = Offset(p.x, p.y + z * 0.22f),
@@ -331,25 +476,6 @@ fun WorldCanvas(
                         strokeWidth = max(2.2f, z * 0.24f),
                         cap = StrokeCap.Round
                     )
-                    val canopyBack = when (engine.currentSeason) {
-                        Season.KEMARAU -> Color(0xFF6B7738)
-                        Season.MONSUN -> Color(0xFF1F4E2E)
-                        Season.DINGIN -> Color(0xFF2B524D)
-                        Season.SUBUR -> Color(0xFF255930)
-                    }
-                    val canopyMid = when (engine.currentSeason) {
-                        Season.KEMARAU -> Color(0xFF8A9144)
-                        Season.MONSUN -> Color(0xFF2D6A3E)
-                        Season.DINGIN -> Color(0xFF386B63)
-                        Season.SUBUR -> Color(0xFF33733D)
-                    }
-                    val canopyHi = when (engine.currentSeason) {
-                        Season.KEMARAU -> Color(0xFFB5AC55)
-                        Season.MONSUN -> Color(0xFF478A55)
-                        Season.DINGIN -> Color(0xFF598F86)
-                        Season.SUBUR -> Color(0xFF529B56)
-                    }
-                    // 3 lapisan rimbunan daun
                     drawCircle(canopyBack, radius = z * 0.56f, center = Offset(p.x + sway, p.y - z * 0.14f))
                     drawCircle(canopyMid, radius = z * 0.44f, center = Offset(p.x + sway - z * 0.14f, p.y - z * 0.26f))
                     drawCircle(canopyHi, radius = z * 0.26f, center = Offset(p.x + sway - z * 0.2f, p.y - z * 0.36f))
@@ -456,7 +582,7 @@ fun WorldCanvas(
         }
 
         // 3. Struktur & Binaan Kampung Lebih Terperinci
-        val fencePosts = engine.structures.filter { it.type == StructureType.PAGAR_KAYU }
+        val fencePosts = engine.structures.filter { it.type == StructureType.PAGAR_KAYU && it.x >= minGx - 4 && it.x <= maxGx + 4 && it.y >= minGy - 4 && it.y <= maxGy + 4 }
         for (st in engine.structures) {
             if (st.x < minGx - 3 || st.x > maxGx + 3 || st.y < minGy - 3 || st.y > maxGy + 3) continue
             val p = toScreen(st.x, st.y)
@@ -594,8 +720,9 @@ fun WorldCanvas(
                     var connected = false
                     for (nb in fencePosts) {
                         if (nb.id > st.id && abs(nb.x - st.x) < 2.6f && abs(nb.y - st.y) < 2.6f) {
-                            val d = hypot(nb.x - st.x, nb.y - st.y)
-                            if (d <= 2.45f) {
+                            val fdx = nb.x - st.x
+                            val fdy = nb.y - st.y
+                            if (fdx * fdx + fdy * fdy <= 6.0025f) {
                                 val np = toScreen(nb.x, nb.y)
                                 drawLine(Color(0xFF6D4C41), Offset(p.x, p.y - z * 0.12f), Offset(np.x, np.y - z * 0.12f), strokeWidth = max(1.8f, z * 0.13f), cap = StrokeCap.Round)
                                 drawLine(Color(0xFF8D6E63), Offset(p.x, p.y + z * 0.08f), Offset(np.x, np.y + z * 0.08f), strokeWidth = max(1.6f, z * 0.11f), cap = StrokeCap.Round)
@@ -1126,8 +1253,9 @@ fun WorldCanvas(
             val npcCountNow = engine.npcCount
             // Pelindung GPU: bila NPC sangat ramai (ratusan-ribuan) & kamera jauh, lukis secara bertapis supaya FPS kekal lancar
             val npcDrawStep = when {
-                npcCountNow > 1500 && z < 16f -> 4
-                npcCountNow > 800 && z < 18f -> 2
+                npcCountNow > 1500 && z < 20f -> 5
+                npcCountNow > 600 && z < 20f -> 3
+                npcCountNow > 120 && z < 16f -> 2
                 else -> 1
             }
             for (i in 0 until npcCountNow step npcDrawStep) {
@@ -1139,7 +1267,7 @@ fun WorldCanvas(
                 val shirt = NPC_SHIRT_PALETTE[engine.npcColorIdx[i].toInt() and 7]
                 val zn = z * 0.84f
 
-                if (z < 18f) {
+                if (z < 22f) {
                     // LOD 1 (Zoom Jauh): 2 bulatan super pantas
                     drawCircle(shirt, radius = max(1.8f, zn * 0.24f), center = np)
                     drawCircle(npcSkinCol, radius = max(1.3f, zn * 0.15f), center = Offset(np.x, np.y - zn * 0.22f))
@@ -1163,25 +1291,46 @@ fun WorldCanvas(
             }
         }
 
-        // 5. Figura Mini Settler Hidup (Mod Close-Up: lengan, tali pinggang, ekspresi muka & tag nama)
+        // 5. Figura Mini Settler Hidup (LOD pantas bila zoom jauh; perincian penuh bila zoom >= 22f)
         val visibleCloseUpSettlers = if (z >= 65f) ArrayList<Pair<Settler, Offset>>() else null
+        val detailedSettlers = z >= 22f
         for (s in engine.settlers) {
             if (s.x < minGx - 2 || s.x > maxGx + 2 || s.y < minGy - 2 || s.y > maxGy + 2) continue
             val p = toScreen(s.x, s.y)
-            val isMoving = s.currentAction != ActionType.IDLE && s.currentAction != ActionType.TIDUR
-            val isWorking = s.currentAction in listOf(
-                ActionType.TEBANG_KAYU, ActionType.KUTIP_SUMBER, ActionType.MEMBURU,
-                ActionType.TANAM_TUAI, ActionType.SERBU, ActionType.LINDUNG, ActionType.CIPTA_ALAT, ActionType.BINA
-            )
-            val bob = if (s.currentAction == ActionType.TIDUR) 0f else sin(s.animPhase.toDouble()).toFloat() * (z * 0.065f)
-            val stride = if (isMoving) sin(s.animPhase.toDouble()).toFloat() * (z * 0.13f) else 0f
-            val workSwing = if (isWorking) sin(tickRead * 0.34 + s.id).toFloat() * (z * 0.12f) else 0f
             val scale = when {
                 s.ageYears < 6f -> 0.56f
                 s.ageYears < engine.config.adultAge -> 0.76f
                 else -> 1f
             }
             val zs = z * scale
+
+            if (!detailedSettlers) {
+                if (s.id == selectedSettlerId) {
+                    drawCircle(Color(0xFFFFD166), radius = max(5f, zs * 0.65f), center = p, style = Stroke(width = 2.2f))
+                }
+                if (s.isChief) {
+                    drawCircle(Color(0x44FFD166), radius = max(4.5f, zs * 0.68f), center = p)
+                }
+                drawCircle(Color(s.clothesColorHex), radius = max(2.2f, zs * 0.25f), center = p)
+                drawCircle(Color(s.skinColorHex), radius = max(1.6f, zs * 0.17f), center = Offset(p.x, p.y - zs * 0.25f))
+                if (s.isChief) {
+                    drawCircle(Color(0xFFFFD700), radius = max(1.5f, zs * 0.11f), center = Offset(p.x, p.y - zs * 0.44f))
+                }
+                when {
+                    s.ailment != AilmentType.NONE || s.health < 40f ->
+                        drawCircle(Color(0xFFEF476F), radius = 2.8f, center = Offset(p.x + zs * 0.25f, p.y - zs * 0.42f))
+                    s.pregnancyTimer >= 0f ->
+                        drawCircle(Color(0xFFF48FB1), radius = 2.6f, center = Offset(p.x - zs * 0.23f, p.y - zs * 0.42f))
+                }
+                continue
+            }
+
+            val isMoving = s.currentAction != ActionType.IDLE && s.currentAction != ActionType.TIDUR
+            val isWorking = s.currentAction in WORKING_ACTIONS
+            val bob = if (s.currentAction == ActionType.TIDUR) 0f else sin(s.animPhase.toDouble()).toFloat() * (z * 0.065f)
+            val stride = if (isMoving) sin(s.animPhase.toDouble()).toFloat() * (z * 0.13f) else 0f
+            val workSwing = if (isWorking) sin(tickRead * 0.34 + s.id).toFloat() * (z * 0.12f) else 0f
+
 
             if (s.id == selectedSettlerId) {
                 val selPulse = 0.62f + sin(tickRead * 0.2).toFloat() * 0.05f
