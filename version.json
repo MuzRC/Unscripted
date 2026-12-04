@@ -1,10 +1,10 @@
 {
-  "versionCode": 61,
-  "versionName": "1.0.61",
-  "latestVersion": "1.0.61",
-  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.61/Unscripted-v1.0.61-signed.apk",
-  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.61/Unscripted-v1.0.61-signed.apk",
+  "versionCode": 63,
+  "versionName": "1.0.63",
+  "latestVersion": "1.0.63",
+  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.63/Unscripted-v1.0.63-signed.apk",
+  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.63/Unscripted-v1.0.63-signed.apk",
   "size": 1862006,
-  "releaseNotes": "- Naikkan had simulasi masa tiada (offline catch-up) hingga 24 & 48 jam",
+  "releaseNotes": "- Susun cip jam offline catch-up jadi 2 baris kemas",
   "updatedAt": "2026-12-04"
 }
