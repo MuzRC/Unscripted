@@ -37,26 +37,26 @@ struct ScratchBuffers {
 impl ScratchBuffers {
     fn new() -> Self {
         Self {
-            sx: Vec::with_capacity(260),
-            sy: Vec::with_capacity(260),
-            st_x: Vec::with_capacity(256),
-            st_y: Vec::with_capacity(256),
-            st_type: Vec::with_capacity(256),
-            st_fuel: Vec::with_capacity(256),
-            out_flags: Vec::with_capacity(260),
+            sx: Vec::with_capacity(512),
+            sy: Vec::with_capacity(512),
+            st_x: Vec::with_capacity(512),
+            st_y: Vec::with_capacity(512),
+            st_type: Vec::with_capacity(512),
+            st_fuel: Vec::with_capacity(512),
+            out_flags: Vec::with_capacity(512),
 
             br_x: Vec::with_capacity(64),
             br_y: Vec::with_capacity(64),
-            npc_x: Vec::with_capacity(260),
-            npc_y: Vec::with_capacity(260),
-            npc_tx: Vec::with_capacity(260),
-            npc_ty: Vec::with_capacity(260),
-            npc_hx: Vec::with_capacity(260),
-            npc_hy: Vec::with_capacity(260),
-            npc_state: Vec::with_capacity(260),
-            npc_timer: Vec::with_capacity(260),
-            npc_phase: Vec::with_capacity(260),
-            out_helped: Vec::with_capacity(260),
+            npc_x: Vec::with_capacity(5000),
+            npc_y: Vec::with_capacity(5000),
+            npc_tx: Vec::with_capacity(5000),
+            npc_ty: Vec::with_capacity(5000),
+            npc_hx: Vec::with_capacity(5000),
+            npc_hy: Vec::with_capacity(5000),
+            npc_state: Vec::with_capacity(5000),
+            npc_timer: Vec::with_capacity(5000),
+            npc_phase: Vec::with_capacity(5000),
+            out_helped: Vec::with_capacity(5000),
         }
     }
 }

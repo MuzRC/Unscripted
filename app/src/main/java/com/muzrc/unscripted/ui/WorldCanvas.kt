@@ -944,7 +944,13 @@ fun WorldCanvas(
             val npcSkinCol = Color(0xFFD2A074)
             val npcHairCol = Color(0xFF2B211A)
             val npcCountNow = engine.npcCount
-            for (i in 0 until npcCountNow) {
+            // Pelindung GPU: bila NPC sangat ramai (ratusan-ribuan) & kamera jauh, lukis secara bertapis supaya FPS kekal lancar
+            val npcDrawStep = when {
+                npcCountNow > 1500 && z < 16f -> 4
+                npcCountNow > 800 && z < 18f -> 2
+                else -> 1
+            }
+            for (i in 0 until npcCountNow step npcDrawStep) {
                 if (engine.npcState[i] == 1.toByte()) continue // Sedang tidur dalam rumah -> langkau lukis
                 val nx = engine.npcX[i]
                 val ny = engine.npcY[i]

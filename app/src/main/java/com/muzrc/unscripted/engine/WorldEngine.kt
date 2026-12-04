@@ -75,7 +75,7 @@ class WorldEngine(
 
     // Kolam NPC Warga Kampung Ultra-Ringan (Primitive Arrays / Zero-GC, sehingga 180 NPC tanpa panaskan telefon)
     companion object {
-        const val MAX_AMBIENT_NPCS = 240
+        const val MAX_AMBIENT_NPCS = 5000
     }
     var npcCount: Int = 0
     val npcX = FloatArray(MAX_AMBIENT_NPCS)
@@ -112,9 +112,9 @@ class WorldEngine(
     private val socialGenetics = SocialGenetics(cryptoRng)
 
     // Penimbal memori praperuntukan untuk jambatan Rust JNI (sifar alokasi GC setiap tick)
-    private var auraSxBuf = FloatArray(260)
-    private var auraSyBuf = FloatArray(260)
-    private var auraFlagsBuf = IntArray(260)
+    private var auraSxBuf = FloatArray(512)
+    private var auraSyBuf = FloatArray(512)
+    private var auraFlagsBuf = IntArray(512)
     private var auraStXBuf = FloatArray(256)
     private var auraStYBuf = FloatArray(256)
     private var auraStTypeBuf = IntArray(256)
@@ -831,11 +831,7 @@ class WorldEngine(
         }
         pool.add(WorldEventType.HUJAN_METEOR to 18)
 
-        val maxPopCap = when (config.mapSize) {
-            MapSizePreset.SEDERHANA -> 105
-            MapSizePreset.LUAS -> 180
-            MapSizePreset.RAKSASA -> 250
-        }
+        val maxPopCap = 500
         if (villages.isNotEmpty() && settlers.size < maxPopCap - 2) {
             val wanderWeight = if (settlers.size < 16) 24 else 14
             pool.add(WorldEventType.PENGEMBARA_BIJAK to wanderWeight)
@@ -2674,11 +2670,7 @@ class WorldEngine(
 
     fun syncAmbientNpcs() {
         refreshVillagePoiCaches()
-        val maxCap = when (config.mapSize) {
-            MapSizePreset.SEDERHANA -> 110
-            MapSizePreset.LUAS -> 170
-            MapSizePreset.RAKSASA -> MAX_AMBIENT_NPCS
-        }.coerceAtMost(MAX_AMBIENT_NPCS)
+        val maxCap = MAX_AMBIENT_NPCS
 
         val desiredPerVillage = linkedMapOf<Int, Int>()
         val homesPerVillage = hashMapOf<Int, List<Structure>>()

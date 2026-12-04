@@ -33,22 +33,22 @@ class SocialGenetics(private val rng: FastRng) {
         val pairedThisTick = mutableSetOf<Int>()
         for (a in singles) {
             if (a.id in pairedThisTick || a.gender != Gender.LELAKI) continue
-            // Cari calon paling serasi (bukan firstOrNull yang boleh tersangkut pada calon tidak serasi)
+            // Cari calon paling serasi — benarkan jodoh merentas kampung tanpa had jarak sempit
             val eligible = singles.filter { b ->
                 val sameVillage = b.villageId == a.villageId
                 val dist = hypot(a.x - b.x, a.y - b.y)
                 b.id !in pairedThisTick &&
                     b.gender == Gender.PEREMPUAN &&
                     !areBloodRelatives(a, b) &&
-                    ((sameVillage && dist <= 36f) || (!sameVillage && dist <= 42f && (a.affinityMap[b.id] ?: 10f) > -35f))
+                    ((sameVillage && dist <= 45f) || (!sameVillage && (a.affinityMap[b.id] ?: 10f) > -35f))
             }
             val candidate = eligible.maxByOrNull { computeCompatibility(a, it) } ?: continue
 
             val crossVillage = a.villageId != candidate.villageId
             val compat = computeCompatibility(a, candidate)
-            val threshold = if (crossVillage) 56f else 52f
+            val threshold = if (crossVillage) 50f else 50f
 
-            if (compat >= threshold && rng.nextInt(100) < 58) {
+            if (compat >= threshold && rng.nextInt(100) < 68) {
                 a.spouseId = candidate.id
                 candidate.spouseId = a.id
                 a.adjustAffinity(candidate.id, 45f)
@@ -71,6 +71,19 @@ class SocialGenetics(private val rng: FastRng) {
                         }
                     }
                     candidate.villageId = a.villageId
+                    // Isteri berpindah ke kampung suami supaya pasangan bersatu
+                    if (world.canReach(candidate.x, candidate.y, a.x, a.y)) {
+                        candidate.targetX = a.x
+                        candidate.targetY = a.y
+                        candidate.currentAction = ActionType.MERANTAU
+                    } else {
+                        val destV = world.villages.firstOrNull { it.id == a.villageId }
+                        val (nx, ny) = world.findNearestDryBuildSpot(destV?.centerX ?: a.x, destV?.centerY ?: a.y)
+                        candidate.x = nx
+                        candidate.y = ny
+                        candidate.targetX = nx
+                        candidate.targetY = ny
+                    }
                     if (a.title.isBlank()) a.title = "Pendamai"
                     val msg = "Perkahwinan rentas kampung! ${a.displayName} ($newVillageName) dan ${candidate.displayName} ($oldVillageName) bersatu, meredakan ketegangan dua penempatan."
                     a.addDiary("T${world.currentYear}: Berkahwin rentas kampung dengan ${candidate.displayName}.")
@@ -117,11 +130,7 @@ class SocialGenetics(private val rng: FastRng) {
      */
     private fun updatePregnanciesAndBirths(world: WorldEngine, dt: Float) {
         val newborns = mutableListOf<Settler>()
-        val maxPopCap = when (world.config.mapSize) {
-            MapSizePreset.SEDERHANA -> 105
-            MapSizePreset.LUAS -> 180
-            MapSizePreset.RAKSASA -> 250
-        }
+        val maxPopCap = 500
 
         for (s in world.settlers) {
             if (!s.isAlive || s.gender != Gender.PEREMPUAN) continue
@@ -131,46 +140,65 @@ class SocialGenetics(private val rng: FastRng) {
                 if (s.pregnancyTimer <= 0f) {
                     s.pregnancyTimer = -1f
                     val father = s.spouseId?.let { fid -> world.settlers.firstOrNull { it.id == fid } }
-                    val baby = createBaby(s, father, world)
-                    newborns.add(baby)
-                    world.chronicle.totalBirths++
-                    s.childrenIds.add(baby.id)
-                    father?.childrenIds?.add(baby.id)
+                    val remainingSlots = (maxPopCap - (world.settlers.size + newborns.size)).coerceAtLeast(1)
+                    // Peluang kelahiran: 6% Triplet (kembar 3), 16% Kembar 2, 78% Tunggal
+                    val multiRoll = rng.nextInt(100)
+                    val desiredCount = when {
+                        multiRoll < 6 -> 3
+                        multiRoll < 22 -> 2
+                        else -> 1
+                    }
+                    val birthCount = min(desiredCount, remainingSlots)
+                    val babies = mutableListOf<Settler>()
+                    repeat(birthCount) {
+                        val baby = createBaby(s, father, world)
+                        babies.add(baby)
+                        newborns.add(baby)
+                        world.chronicle.totalBirths++
+                        s.childrenIds.add(baby.id)
+                        father?.childrenIds?.add(baby.id)
+                    }
                     world.spawnFloatingIcon("❤️", s.x, s.y)
 
-                    val msg = "Kelahiran baharu! ${s.displayName} melahirkan ${baby.displayName} (Generasi ${baby.generation}, IQ ${baby.iq})."
-                    s.addDiary("T${world.currentYear}: Melahirkan ${baby.displayName}.")
-                    father?.addDiary("T${world.currentYear}: Menimang cahaya mata, ${baby.displayName}.")
-                    world.chronicle.recordHistoric(world.currentYear, world.currentDay, msg, s.x, s.y, 6)
+                    val namesList = babies.joinToString(", ") { it.displayName }
+                    val firstBaby = babies.first()
+                    val msg = when (birthCount) {
+                        3 -> "Kelahiran Kembar Tiga (Triplet)! ${s.displayName} melahirkan $namesList (Generasi ${firstBaby.generation})!"
+                        2 -> "Kelahiran Kembar Dua! ${s.displayName} melahirkan $namesList (Generasi ${firstBaby.generation})!"
+                        else -> "Kelahiran baharu! ${s.displayName} melahirkan ${firstBaby.displayName} (Generasi ${firstBaby.generation}, IQ ${firstBaby.iq})."
+                    }
+                    s.addDiary("T${world.currentYear}: Melahirkan $namesList.")
+                    father?.addDiary("T${world.currentYear}: Menimang cahaya mata: $namesList.")
+                    world.chronicle.recordHistoric(world.currentYear, world.currentDay, msg, s.x, s.y, if (birthCount >= 2) 7 else 6)
 
                     if (s.childrenIds.size >= 5 && s.title.isBlank()) {
                         s.title = "Ibu Kampung"
                     }
-                    world.broadcastRespect(s.id, s.villageId, 4f)
+                    world.broadcastRespect(s.id, s.villageId, if (birthCount >= 2) 7f else 4f)
                 }
             } else if (
                 world.settlers.size + newborns.size < maxPopCap &&
                 s.spouseId != null &&
-                s.ageYears in world.config.adultAge.toFloat()..46f &&
-                s.health > 60f &&
-                s.hunger < 65f &&
-                s.thirst < 65f &&
-                s.childrenIds.size < 7
+                s.ageYears in world.config.adultAge.toFloat()..48f &&
+                s.health > 55f &&
+                s.hunger < 68f &&
+                s.thirst < 68f &&
+                s.childrenIds.size < 9
             ) {
                 val spouse = world.settlers.firstOrNull { it.id == s.spouseId && it.isAlive }
                 val hasGoodHouse = world.findNearestStructure(s.x, s.y, listOf(StructureType.RUMAH_AGAM, StructureType.RUMAH_BATU), 40f) != null
                 val hasHut = hasGoodHouse || world.findNearestStructure(s.x, s.y, listOf(StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN), 40f) != null
-                if (spouse != null && (hypot(spouse.x - s.x, spouse.y - s.y) < 30f || spouse.villageId == s.villageId)) {
+                if (spouse != null && (hypot(spouse.x - s.x, spouse.y - s.y) < 35f || spouse.villageId == s.villageId)) {
                     val baseChance = when {
-                        hasGoodHouse -> 0.0052f
-                        hasHut -> 0.0040f
-                        else -> 0.0016f
+                        hasGoodHouse -> 0.0062f
+                        hasHut -> 0.0048f
+                        else -> 0.0020f
                     }
-                    // Bonus kesuburan jika kampung masih kecil (< 14 jiwa) supaya kampung baharu cepat berkembang
-                    val vPop = world.settlers.count { it.isAlive && it.villageId == s.villageId }
-                    val chancePerSec = if (vPop < 14) baseChance * 1.35f else baseChance
+                    // Bonus kesuburan rawak semula jadi (tidak bergantung pada stok makanan)
+                    val randomFertilityBoost = 0.85f + rng.nextFloat() * 1.15f
+                    val chancePerSec = baseChance * randomFertilityBoost
                     if (rng.nextFloat() < chancePerSec * dt) {
-                        s.pregnancyTimer = (world.config.daysPerYear * 60f) * 0.60f
+                        s.pregnancyTimer = (world.config.daysPerYear * 60f) * 0.55f
                         s.thoughtText = "Sedang mengandungkan zuriat baharu..."
                     }
                 }
