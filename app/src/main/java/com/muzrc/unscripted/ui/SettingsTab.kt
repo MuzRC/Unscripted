@@ -116,13 +116,15 @@ fun SettingsTabContent(
                     fontSize = 11.sp
                 )
                 Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(2, 6, 12, 24, 48).forEach { hrs ->
-                        FilterChip(
-                            selected = settings.maxOfflineHours == hrs,
-                            onClick = { onUpdateSettings(settings.copy(maxOfflineHours = hrs)) },
-                            label = { Text("$hrs Jam", fontSize = 12.sp) }
-                        )
+                listOf(2, 6, 12, 24, 48).chunked(3).forEach { hourRow ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        hourRow.forEach { hrs ->
+                            FilterChip(
+                                selected = settings.maxOfflineHours == hrs,
+                                onClick = { onUpdateSettings(settings.copy(maxOfflineHours = hrs)) },
+                                label = { Text("$hrs Jam", fontSize = 12.sp) }
+                            )
+                        }
                     }
                 }
             }
