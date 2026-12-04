@@ -1,10 +1,10 @@
 {
-  "versionCode": 40,
-  "versionName": "1.0.40",
-  "latestVersion": "1.0.40",
-  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.40/Unscripted-v1.0.40-signed.apk",
-  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.40/Unscripted-v1.0.40-signed.apk",
+  "versionCode": 41,
+  "versionName": "1.0.41",
+  "latestVersion": "1.0.41",
+  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.41/Unscripted-v1.0.41-signed.apk",
+  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.41/Unscripted-v1.0.41-signed.apk",
   "size": 1272014,
-  "releaseNotes": "- Baiki bug bangunan bertindih di tebing sungai, pangkas binaan berlebihan save lama & licinkan FPS",
+  "releaseNotes": "- Penambahbaikan enjin simulasi, kestabilan AI, dan paparan peta.",
   "updatedAt": "2026-12-04"
 }
