@@ -1,10 +1,10 @@
 {
-  "versionCode": 38,
-  "versionName": "1.0.38",
-  "latestVersion": "1.0.38",
-  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.38/Unscripted-v1.0.38-signed.apk",
-  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.38/Unscripted-v1.0.38-signed.apk",
+  "versionCode": 40,
+  "versionName": "1.0.40",
+  "latestVersion": "1.0.40",
+  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.40/Unscripted-v1.0.40-signed.apk",
+  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.40/Unscripted-v1.0.40-signed.apk",
   "size": 1272014,
-  "releaseNotes": "- Susun rumah dalam zon perumahan ikut IQ, baiki bug jambatan bertabur & bersihkan save lama",
+  "releaseNotes": "- Baiki bug bangunan bertindih di tebing sungai, pangkas binaan berlebihan save lama & licinkan FPS",
   "updatedAt": "2026-12-04"
 }
