@@ -111,6 +111,7 @@ enum class StructureType(val label: String) {
     BATU_NISAN("Pusara"),
     // Bangunan Era Pekan Makmur (Tahap 4+)
     RUMAH_BATU("Rumah Batu"),
+    RUMAH_AGAM("Rumah Bangsawan"),
     JELAPANG("Jelapang Besar"),
     RUMAH_UBAT("Rumah Tabib"),
     PASAR_BARTER("Pasar Pekan"),

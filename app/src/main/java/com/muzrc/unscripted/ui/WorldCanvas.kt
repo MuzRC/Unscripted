@@ -359,6 +359,7 @@ fun WorldCanvas(
         }
 
         // 3. Struktur & Binaan Kampung Lebih Terperinci
+        val fencePosts = engine.structures.filter { it.type == StructureType.PAGAR_KAYU }
         for (st in engine.structures) {
             if (st.x < minGx - 3 || st.x > maxGx + 3 || st.y < minGy - 3 || st.y > maxGy + 3) continue
             val p = toScreen(st.x, st.y)
@@ -492,11 +493,26 @@ fun WorldCanvas(
                     }
                 }
                 StructureType.PAGAR_KAYU -> {
-                    drawLine(Color(0xFF795548), Offset(p.x - z * 0.78f, p.y), Offset(p.x + z * 0.78f, p.y), strokeWidth = max(2.2f, z * 0.16f), cap = StrokeCap.Round)
-                    for (px in listOf(-0.62f, -0.2f, 0.2f, 0.62f)) {
-                        drawCircle(Color(0xFF4E342E), radius = z * 0.14f, center = Offset(p.x + z * px, p.y))
-                        drawCircle(Color(0xFFA1887F), radius = z * 0.06f, center = Offset(p.x + z * px - z * 0.03f, p.y - z * 0.03f))
+                    // Lukis palang penyambung pagar ke tiang bersebelahan membentuk kubu bersambung kemas
+                    var connected = false
+                    for (nb in fencePosts) {
+                        if (nb.id > st.id && abs(nb.x - st.x) < 2.6f && abs(nb.y - st.y) < 2.6f) {
+                            val d = hypot(nb.x - st.x, nb.y - st.y)
+                            if (d <= 2.45f) {
+                                val np = toScreen(nb.x, nb.y)
+                                drawLine(Color(0xFF6D4C41), Offset(p.x, p.y - z * 0.12f), Offset(np.x, np.y - z * 0.12f), strokeWidth = max(1.8f, z * 0.13f), cap = StrokeCap.Round)
+                                drawLine(Color(0xFF8D6E63), Offset(p.x, p.y + z * 0.08f), Offset(np.x, np.y + z * 0.08f), strokeWidth = max(1.6f, z * 0.11f), cap = StrokeCap.Round)
+                                connected = true
+                            }
+                        }
                     }
+                    if (!connected) {
+                        drawLine(Color(0xFF795548), Offset(p.x - z * 0.5f, p.y), Offset(p.x + z * 0.5f, p.y), strokeWidth = max(2f, z * 0.14f), cap = StrokeCap.Round)
+                    }
+                    // Tiang pancang kayu berkepala tajam
+                    drawOval(Color(0x36000000), Offset(p.x - z * 0.20f, p.y + z * 0.06f), Size(z * 0.40f, z * 0.18f))
+                    drawLine(Color(0xFF4E342E), Offset(p.x, p.y + z * 0.14f), Offset(p.x, p.y - z * 0.34f), strokeWidth = max(2.4f, z * 0.18f), cap = StrokeCap.Round)
+                    drawCircle(Color(0xFFBCAAA4), radius = max(1.2f, z * 0.075f), center = Offset(p.x - z * 0.02f, p.y - z * 0.32f))
                 }
                 StructureType.SEMAIAN_POKOK -> {
                     // Tumbuh berperingkat: Tunas kecil (0-33%) -> Anak pokok (34-69%) -> Pokok muda (70-99%)
@@ -633,6 +649,53 @@ fun WorldCanvas(
                             brush = Brush.radialGradient(listOf(Color(0x66FFD54F), Color(0x00FFD54F)), center = Offset(p.x, p.y + z * 0.05f), radius = z * 2.1f),
                             radius = z * 2.1f,
                             center = Offset(p.x, p.y + z * 0.05f)
+                        )
+                    }
+                }
+                StructureType.RUMAH_AGAM -> {
+                    // Rumah Bangsawan 2 Tingkat: Laman batu, tiang marmar, balkoni kayu ukir & bumbung bertingkat hiasan emas
+                    drawOval(Color(0x4C000000), Offset(p.x - z * 1.18f, p.y + z * 0.32f), Size(z * 2.40f, z * 0.72f))
+                    // Laman batu cerah
+                    drawRoundRect(Color(0xFFA8A095), Offset(p.x - z * 1.06f, p.y + z * 0.10f), Size(z * 2.12f, z * 0.66f), CornerRadius(z * 0.12f, z * 0.12f))
+                    // Tingkat bawah (dinding batu putih-krim elegan)
+                    drawRoundRect(Color(0xFFE7DFD3), Offset(p.x - z * 0.94f, p.y - z * 0.24f), Size(z * 1.88f, z * 0.88f), CornerRadius(z * 0.08f, z * 0.08f))
+                    drawRoundRect(Color(0xFF7D7265), Offset(p.x - z * 0.94f, p.y - z * 0.24f), Size(z * 1.88f, z * 0.88f), CornerRadius(z * 0.08f, z * 0.08f), style = Stroke(width = max(1.3f, z * 0.05f)))
+                    // Tingkat atas (balkoni kayu jati gelap berukir)
+                    drawRoundRect(Color(0xFF6D442B), Offset(p.x - z * 0.76f, p.y - z * 0.78f), Size(z * 1.52f, z * 0.58f), CornerRadius(z * 0.06f, z * 0.06f))
+                    // Susur balkoni emas
+                    drawLine(Color(0xFFFFD166), Offset(p.x - z * 0.80f, p.y - z * 0.22f), Offset(p.x + z * 0.80f, p.y - z * 0.22f), strokeWidth = max(1.6f, z * 0.065f))
+                    // Bumbung bawah biru-zamrud diraja + hiasan emas
+                    val mRoofLow = Path().apply {
+                        moveTo(p.x - z * 1.08f, p.y - z * 0.18f)
+                        lineTo(p.x - z * 0.78f, p.y - z * 0.50f)
+                        lineTo(p.x + z * 0.78f, p.y - z * 0.50f)
+                        lineTo(p.x + z * 1.08f, p.y - z * 0.18f)
+                        close()
+                    }
+                    drawPath(mRoofLow, Color(0xFF1F5466))
+                    drawPath(mRoofLow, Color(0xFFD4AF37), style = Stroke(width = max(1.3f, z * 0.055f)))
+                    // Bumbung puncak bertingkat dengan kemuncak emas
+                    val mRoofTop = Path().apply {
+                        moveTo(p.x, p.y - z * 1.32f)
+                        lineTo(p.x - z * 0.88f, p.y - z * 0.70f)
+                        lineTo(p.x + z * 0.88f, p.y - z * 0.70f)
+                        close()
+                    }
+                    drawPath(mRoofTop, Color(0xFF28697E))
+                    drawPath(mRoofTop, Color(0xFFFFD700), style = Stroke(width = max(1.6f, z * 0.07f)))
+                    drawCircle(Color(0xFFFFD700), radius = max(2f, z * 0.11f), center = Offset(p.x, p.y - z * 1.34f))
+                    // Pintu gerbang besar & 4 tingkap bercahaya hangat
+                    drawRoundRect(Color(0xFF3E2216), Offset(p.x - z * 0.22f, p.y + z * 0.12f), Size(z * 0.44f, z * 0.52f), CornerRadius(z * 0.14f, z * 0.14f))
+                    val richWin = if (nightNow) Color(0xFFFFE082) else Color(0xFF5D7B8A)
+                    drawRect(richWin, topLeft = Offset(p.x - z * 0.72f, p.y + z * 0.04f), size = Size(z * 0.28f, z * 0.28f))
+                    drawRect(richWin, topLeft = Offset(p.x + z * 0.44f, p.y + z * 0.04f), size = Size(z * 0.28f, z * 0.28f))
+                    drawRect(richWin, topLeft = Offset(p.x - z * 0.48f, p.y - z * 0.62f), size = Size(z * 0.26f, z * 0.24f))
+                    drawRect(richWin, topLeft = Offset(p.x + z * 0.22f, p.y - z * 0.62f), size = Size(z * 0.26f, z * 0.24f))
+                    if (nightNow) {
+                        drawCircle(
+                            brush = Brush.radialGradient(listOf(Color(0x70FFE082), Color(0x00FFE082)), center = p, radius = z * 3.1f),
+                            radius = z * 3.1f,
+                            center = p
                         )
                     }
                 }
@@ -848,6 +911,48 @@ fun WorldCanvas(
                     // Mata menyala waktu malam
                     val eyeCol = if (nightNow) Color(0xFFFFEE58) else Color(0xFF212121)
                     drawCircle(eyeCol, radius = max(1.3f, z * 0.06f), center = Offset(p.x + r * 0.98f, p.y - r * 0.22f + hop))
+                }
+            }
+        }
+
+        // 4B. Warga Kampung Tambahan (NPC Ultra-Ringan — Viewport Culling + Zoom LOD, jimat GPU & bateri)
+        if (engine.npcCount > 0) {
+            val npcShirtPalette = arrayOf(
+                Color(0xFF6B8E78), Color(0xFF8C7A6B), Color(0xFF5C7E96), Color(0xFFA67C52),
+                Color(0xFF7D6B8E), Color(0xFF966B6B), Color(0xFF6F8A5B), Color(0xFF7A858C)
+            )
+            val npcSkinCol = Color(0xFFD2A074)
+            val npcHairCol = Color(0xFF2B211A)
+            val npcCountNow = engine.npcCount
+            for (i in 0 until npcCountNow) {
+                if (engine.npcState[i] == 1.toByte()) continue // Sedang tidur dalam rumah -> langkau lukis
+                val nx = engine.npcX[i]
+                val ny = engine.npcY[i]
+                if (nx < minGx - 1 || nx > maxGx + 1 || ny < minGy - 1 || ny > maxGy + 1) continue
+                val np = toScreen(nx, ny)
+                val shirt = npcShirtPalette[engine.npcColorIdx[i].toInt() and 7]
+                val zn = z * 0.84f
+
+                if (z < 18f) {
+                    // LOD 1 (Zoom Jauh): 2 bulatan super pantas
+                    drawCircle(shirt, radius = max(1.8f, zn * 0.24f), center = np)
+                    drawCircle(npcSkinCol, radius = max(1.3f, zn * 0.15f), center = Offset(np.x, np.y - zn * 0.22f))
+                } else if (z < 36f) {
+                    // LOD 2 (Zoom Sederhana): bayang + badan + kepala
+                    drawOval(Color(0x36000000), Offset(np.x - zn * 0.24f, np.y + zn * 0.14f), Size(zn * 0.48f, zn * 0.20f))
+                    drawRoundRect(shirt, Offset(np.x - zn * 0.20f, np.y - zn * 0.14f), Size(zn * 0.40f, zn * 0.34f), CornerRadius(zn * 0.12f, zn * 0.12f))
+                    drawCircle(npcSkinCol, radius = zn * 0.18f, center = Offset(np.x, np.y - zn * 0.28f))
+                } else {
+                    // LOD 3 (Zoom Dekat): bayang + kaki berayun + baju + kepala + rambut
+                    val nBob = sin(engine.npcPhase[i].toDouble()).toFloat() * (zn * 0.045f)
+                    val nStride = sin(engine.npcPhase[i].toDouble()).toFloat() * (zn * 0.10f)
+                    drawOval(Color(0x40000000), Offset(np.x - zn * 0.26f, np.y + zn * 0.16f), Size(zn * 0.52f, zn * 0.22f))
+                    val lw = max(1.4f, zn * 0.08f)
+                    drawLine(Color(0xFF3E2723), Offset(np.x - zn * 0.08f, np.y + zn * 0.12f + nBob), Offset(np.x - zn * 0.08f - nStride, np.y + zn * 0.30f), strokeWidth = lw, cap = StrokeCap.Round)
+                    drawLine(Color(0xFF3E2723), Offset(np.x + zn * 0.08f, np.y + zn * 0.12f + nBob), Offset(np.x + zn * 0.08f + nStride, np.y + zn * 0.30f), strokeWidth = lw, cap = StrokeCap.Round)
+                    drawRoundRect(shirt, Offset(np.x - zn * 0.21f, np.y - zn * 0.16f + nBob), Size(zn * 0.42f, zn * 0.34f), CornerRadius(zn * 0.12f, zn * 0.12f))
+                    drawCircle(npcSkinCol, radius = zn * 0.19f, center = Offset(np.x, np.y - zn * 0.30f + nBob))
+                    drawArc(npcHairCol, startAngle = 190f, sweepAngle = 160f, useCenter = true, topLeft = Offset(np.x - zn * 0.20f, np.y - zn * 0.50f + nBob), size = Size(zn * 0.40f, zn * 0.26f))
                 }
             }
         }
@@ -1300,8 +1405,10 @@ fun WorldCanvas(
                     val p = toScreen(v.centerX, v.centerY)
                     if (p.x < -180f || p.x > size.width + 180f || p.y < -100f || p.y > size.height + 100f) continue
                     val popCount = engine.settlers.count { it.isAlive && it.villageId == v.id }
+                    val npcInV = engine.countNpcsInVillage(v.id)
+                    val popTag = if (npcInV > 0) "$popCount+$npcInV" else "$popCount"
                     val fest = if (v.festivalTimer > 0f) " 🎉" else ""
-                    val label = "🏕️ ${v.name} ($popCount)$fest"
+                    val label = "🏕️ ${v.name} ($popTag)$fest"
                     val textW = labelTextPaint.measureText(label)
                     val padX = 18f
                     val boxH = 44f

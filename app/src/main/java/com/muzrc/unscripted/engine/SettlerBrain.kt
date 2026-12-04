@@ -35,7 +35,7 @@ class SettlerBrain(private val rng: SecureRandom) {
             val mother = parents.firstOrNull { it.gender == Gender.PEREMPUAN }
             val primaryParent = mother ?: parents.firstOrNull()
             val fire = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.UNGGUN_API), 42f)
-            val shelter = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.RUMAH_BATU, StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN), 42f)
+            val shelter = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.RUMAH_AGAM, StructureType.RUMAH_BATU, StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN), 42f)
             val anchorX = primaryParent?.x ?: shelter?.x ?: fire?.x ?: settler.x
             val anchorY = primaryParent?.y ?: shelter?.y ?: fire?.y ?: settler.y
 
@@ -256,7 +256,7 @@ class SettlerBrain(private val rng: SecureRandom) {
 
         // 2. Pengsan tenaga kosong atau malam tenang
         if (settler.energy <= 12f || (world.isNight() && settler.energy < 65f && settler.thirst < 75f && settler.hunger < 75f)) {
-            val shelter = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.RUMAH_BATU, StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN), 38f)
+            val shelter = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.RUMAH_AGAM, StructureType.RUMAH_BATU, StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN), 38f)
             val fire = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.UNGGUN_API), 35f)
             val restSpot = shelter ?: fire
             settler.currentAction = ActionType.TIDUR
@@ -565,13 +565,30 @@ class SettlerBrain(private val rng: SecureRandom) {
             })
         }
 
-        // B. Bina struktur penting (termasuk Jambatan Kayu berperingkat, Semaian Pokok & bangunan Era Pekan/Persekutuan)
+        // B. Bina & Naik Taraf struktur (Pagar Perimeter Kampung, Naik Taraf Rumah ikut IQ & Penemuan, Jambatan, Semaian Pokok)
         val localTrees = world.countResourcesNear(settler.x, settler.y, ResourceType.POKOK_BALAK, 40f)
+        val totalHousesNearby = world.countAllHousesNear(settler.x, settler.y, 26f)
+        val hasAdvancedDiscovery = "STRUCT_RUMAH_BATU" in world.chronicle.firstDiscoveries || "STRUCT_PASAR_BARTER" in world.chronicle.firstDiscoveries
         val buildable = CraftRules.structureLaws.filter { law ->
             if (!CraftRules.canBuild(settler, law, world.civStage)) return@filter false
             when (law.output) {
                 StructureType.JAMBATAN_KAYU -> world.needsBridgeSegmentNear(settler.x, settler.y)
+                StructureType.PAGAR_KAYU -> world.needsPerimeterFenceNear(settler.x, settler.y, settler.villageId)
                 StructureType.SEMAIAN_POKOK -> world.countStructuresNear(settler.x, settler.y, StructureType.SEMAIAN_POKOK, 28f) < (if (localTrees < 10) 10 else 5)
+                StructureType.PONDOK_DAUN -> totalHousesNearby < 4 && world.civStage.stageNumber < CivStage.PEKAN.stageNumber
+                StructureType.PONDOK_KEKAL -> {
+                    val canUpgradeLeaf = world.findUpgradeableHouse(settler.x, settler.y, StructureType.PONDOK_KEKAL, 32f) != null
+                    canUpgradeLeaf || totalHousesNearby < 5
+                }
+                StructureType.RUMAH_BATU -> {
+                    val canUpgradeOld = world.findUpgradeableHouse(settler.x, settler.y, StructureType.RUMAH_BATU, 34f) != null
+                    canUpgradeOld || world.countStructuresNear(settler.x, settler.y, StructureType.RUMAH_BATU, 28f) < 4
+                }
+                StructureType.RUMAH_AGAM -> {
+                    hasAdvancedDiscovery &&
+                        world.countStructuresNear(settler.x, settler.y, StructureType.RUMAH_AGAM, 34f) < 3 &&
+                        world.findUpgradeableHouse(settler.x, settler.y, StructureType.RUMAH_AGAM, 34f) != null
+                }
                 else -> world.countStructuresNear(settler.x, settler.y, law.output, 26f) < when (law.output) {
                     StructureType.UNGGUN_API -> 1
                     StructureType.RAK_SALAI -> 1
@@ -583,49 +600,84 @@ class SettlerBrain(private val rng: SecureRandom) {
                     StructureType.BALAI_AGUNG -> 1
                     StructureType.MENARA_KAWAL -> 2
                     StructureType.PETAK_TANAMAN -> 3
-                    StructureType.PAGAR_KAYU -> 3
-                    StructureType.RUMAH_BATU -> 4
                     else -> 4
                 }
             }
         }
         if (buildable.isNotEmpty()) {
-            val hasTierUpgrade = buildable.any { it.minStage.stageNumber >= 4 }
+            val houseUpgradeOptions = buildable.filter { law ->
+                law.output in listOf(StructureType.RUMAH_AGAM, StructureType.RUMAH_BATU, StructureType.PONDOK_KEKAL) &&
+                    world.findUpgradeableHouse(settler.x, settler.y, law.output, 34f) != null
+            }
+            val hasTierUpgrade = buildable.any { it.minStage.stageNumber >= 4 } || houseUpgradeOptions.isNotEmpty()
             val urgentReforest = localTrees < 8 && buildable.any { it.output == StructureType.SEMAIAN_POKOK }
-            val weight = (if (hasTierUpgrade || urgentReforest) 50 else 36) + settler.iq / 2
+            val weight = (if (hasTierUpgrade || urgentReforest) 52 else 36) + settler.iq / 2
             candidates.add(weight.coerceAtLeast(15) to {
                 val saplingLaw = if (urgentReforest) buildable.firstOrNull { it.output == StructureType.SEMAIAN_POKOK } else null
                 val tierPriority = buildable.filter { it.minStage.stageNumber >= 4 }
                 val pool = when {
-                    saplingLaw != null && rng.nextInt(100) < 60 -> listOf(saplingLaw)
+                    saplingLaw != null && rng.nextInt(100) < 55 -> listOf(saplingLaw)
+                    houseUpgradeOptions.isNotEmpty() && rng.nextInt(100) < 62 -> houseUpgradeOptions
                     tierPriority.isNotEmpty() && rng.nextInt(100) < 65 -> tierPriority
                     else -> buildable
                 }
                 val chosen = pool[rng.nextInt(pool.size)]
                 settler.currentAction = ActionType.BINA
-                if (chosen.output == StructureType.JAMBATAN_KAYU) {
-                    val segPlan = world.findNextBridgeSegmentSpot(settler.x, settler.y)
-                    if (segPlan != null) {
-                        val (segPos, bankPos) = segPlan
-                        settler.targetX = bankPos.first
-                        settler.targetY = bankPos.second
-                        CraftRules.consumeForStructure(settler, chosen)
-                        world.spawnStructure(StructureType.JAMBATAN_KAYU, segPos.first, segPos.second, settler)
-                        settler.thoughtText = "Memasang segmen Jambatan Kayu merentas sungai!"
+                when (chosen.output) {
+                    StructureType.JAMBATAN_KAYU -> {
+                        val segPlan = world.findNextBridgeSegmentSpot(settler.x, settler.y)
+                        if (segPlan != null) {
+                            val (segPos, bankPos) = segPlan
+                            settler.targetX = bankPos.first
+                            settler.targetY = bankPos.second
+                            CraftRules.consumeForStructure(settler, chosen)
+                            world.spawnStructure(StructureType.JAMBATAN_KAYU, segPos.first, segPos.second, settler)
+                            settler.thoughtText = "Memasang segmen Jambatan Kayu merentas sungai!"
+                        }
                     }
-                } else {
-                    val spread = if (chosen.output == StructureType.SEMAIAN_POKOK) 9f else 5f
-                    val rawX = (settler.x + (rng.nextFloat() - 0.5f) * spread).coerceIn(4f, world.gridSize - 5f)
-                    val rawY = (settler.y + (rng.nextFloat() - 0.5f) * spread).coerceIn(4f, world.gridSize - 5f)
-                    val (dryX, dryY) = world.findNearestDryBuildSpot(rawX, rawY)
-                    settler.targetX = dryX
-                    settler.targetY = dryY
-                    CraftRules.consumeForStructure(settler, chosen)
-                    world.spawnStructure(chosen.output, dryX, dryY, settler)
-                    settler.thoughtText = if (chosen.output == StructureType.SEMAIAN_POKOK) {
-                        "Menanam anak pokok balak supaya hutan kekal subur."
-                    } else {
-                        "Membina ${chosen.output.label} untuk kemajuan kampung."
+                    StructureType.PAGAR_KAYU -> {
+                        val fenceSpot = world.findNextPerimeterFenceSpot(settler.x, settler.y, settler.villageId)
+                        if (fenceSpot != null) {
+                            settler.targetX = fenceSpot.first
+                            settler.targetY = fenceSpot.second
+                            CraftRules.consumeForStructure(settler, chosen)
+                            world.spawnStructure(StructureType.PAGAR_KAYU, fenceSpot.first, fenceSpot.second, settler)
+                            settler.thoughtText = "Memasang Pagar Pancang di sekeliling perimeter kampung!"
+                        }
+                    }
+                    StructureType.PONDOK_KEKAL, StructureType.RUMAH_BATU, StructureType.RUMAH_AGAM -> {
+                        val upgradeTarget = world.findUpgradeableHouse(settler.x, settler.y, chosen.output, 34f)
+                        if (upgradeTarget != null) {
+                            settler.targetX = upgradeTarget.x
+                            settler.targetY = upgradeTarget.y
+                            CraftRules.consumeForStructure(settler, chosen)
+                            world.upgradeStructure(upgradeTarget, chosen.output, settler)
+                            settler.thoughtText = "Menaik taraf ${upgradeTarget.type.label} menjadi ${chosen.output.label}!"
+                        } else if (chosen.output != StructureType.RUMAH_AGAM) {
+                            val rawX = (settler.x + (rng.nextFloat() - 0.5f) * 5f).coerceIn(4f, world.gridSize - 5f)
+                            val rawY = (settler.y + (rng.nextFloat() - 0.5f) * 5f).coerceIn(4f, world.gridSize - 5f)
+                            val (dryX, dryY) = world.findNearestDryBuildSpot(rawX, rawY)
+                            settler.targetX = dryX
+                            settler.targetY = dryY
+                            CraftRules.consumeForStructure(settler, chosen)
+                            world.spawnStructure(chosen.output, dryX, dryY, settler)
+                            settler.thoughtText = "Membina ${chosen.output.label} untuk kemajuan kampung."
+                        }
+                    }
+                    else -> {
+                        val spread = if (chosen.output == StructureType.SEMAIAN_POKOK) 9f else 5f
+                        val rawX = (settler.x + (rng.nextFloat() - 0.5f) * spread).coerceIn(4f, world.gridSize - 5f)
+                        val rawY = (settler.y + (rng.nextFloat() - 0.5f) * spread).coerceIn(4f, world.gridSize - 5f)
+                        val (dryX, dryY) = world.findNearestDryBuildSpot(rawX, rawY)
+                        settler.targetX = dryX
+                        settler.targetY = dryY
+                        CraftRules.consumeForStructure(settler, chosen)
+                        world.spawnStructure(chosen.output, dryX, dryY, settler)
+                        settler.thoughtText = if (chosen.output == StructureType.SEMAIAN_POKOK) {
+                            "Menanam anak pokok balak supaya hutan kekal subur."
+                        } else {
+                            "Membina ${chosen.output.label} untuk kemajuan kampung."
+                        }
                     }
                 }
                 settler.decisionCooldown = 3.5f

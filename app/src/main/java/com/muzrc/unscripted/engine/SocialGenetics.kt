@@ -157,7 +157,7 @@ class SocialGenetics(private val rng: SecureRandom) {
                 s.childrenIds.size < 6
             ) {
                 val spouse = world.settlers.firstOrNull { it.id == s.spouseId && it.isAlive }
-                val hasHut = world.findNearestStructure(s.x, s.y, listOf(StructureType.RUMAH_BATU, StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN), 35f) != null
+                val hasHut = world.findNearestStructure(s.x, s.y, listOf(StructureType.RUMAH_AGAM, StructureType.RUMAH_BATU, StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN), 35f) != null
                 if (spouse != null && hypot(spouse.x - s.x, spouse.y - s.y) < 16f) {
                     val chancePerSec = if (hasHut) 0.0018f else 0.00075f
                     if (rng.nextFloat() < chancePerSec * dt) {

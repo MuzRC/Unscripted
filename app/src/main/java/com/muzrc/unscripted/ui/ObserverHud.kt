@@ -108,7 +108,7 @@ fun ObserverHud(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "👥${stats.population} 🍖${stats.totalFood} 🏕️${stats.villageCount} G${stats.maxGeneration}",
+                    text = "👥${stats.population}${if (stats.npcCount > 0) "(+${stats.npcCount})" else ""} 🍖${stats.totalFood} 🏕️${stats.villageCount} G${stats.maxGeneration}",
                     color = Color(0xFFFFD166),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold

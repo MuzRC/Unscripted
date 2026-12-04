@@ -145,9 +145,9 @@ object CraftRules {
         ),
         StructureLaw(
             output = StructureType.PAGAR_KAYU,
-            ingredients = mapOf(ItemType.KAYU to 3, ItemType.ROTAN to 1),
+            ingredients = mapOf(ItemType.KAYU to 2, ItemType.ROTAN to 1),
             minIq = 38,
-            discoveryNote = "memacakkan Pagar Pancang kayu untuk melindungi kampung daripada pemangsa malam"
+            discoveryNote = "memacakkan Pagar Pancang berkubu mengelilingi kampung untuk menahan pemangsa malam"
         ),
         StructureLaw(
             output = StructureType.SEMAIAN_POKOK,
@@ -186,6 +186,13 @@ object CraftRules {
             ingredients = mapOf(ItemType.BATU_BULAT to 4, ItemType.TANAH_LIAT to 3, ItemType.KAYU to 3),
             minIq = 62,
             discoveryNote = "menyusun batu dan tanah liat membina Rumah Batu yang kalis api dan ribut",
+            minStage = CivStage.PEKAN
+        ),
+        StructureLaw(
+            output = StructureType.RUMAH_AGAM,
+            ingredients = mapOf(ItemType.BATU_BULAT to 4, ItemType.TANAH_LIAT to 3, ItemType.KAYU to 4),
+            minIq = 74,
+            discoveryNote = "menaik taraf kediaman menjadi Rumah Bangsawan bertingkat yang mewah dan megah",
             minStage = CivStage.PEKAN
         ),
         StructureLaw(
