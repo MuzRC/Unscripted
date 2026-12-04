@@ -50,6 +50,7 @@ fun HistoryTabContent(
     var selectedTombIdx by remember { mutableStateOf<Int?>(null) }
     var majorOnly by remember { mutableStateOf(false) }
     var activeStatDetail by remember { mutableStateOf<StatDetailType?>(null) }
+    var showResourceStockDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -236,6 +237,47 @@ fun HistoryTabContent(
                         StatTile("Penemuan", "${engine.chronicle.firstDiscoveries.size}", Modifier.weight(1f)) {
                             activeStatDetail = StatDetailType.PENEMUAN
                         }
+                    }
+
+                    val liveStats = engine.getHudStats()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xCC131F19))
+                            .border(1.dp, Color(0x384FC3F7), RoundedCornerShape(12.dp))
+                            .clickable { showResourceStockDialog = true }
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "📦 Khazanah & Stok Sumber",
+                                color = Color(0xFF4FC3F7),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                text = "Pecahan Penuh ›",
+                                color = Color(0xFFFFD166),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Text(
+                            text = "🍖 Makanan ${liveStats.totalFood}  •  🪵 Kayu ${liveStats.totalWood}  •  🪨 Batu ${liveStats.totalStone}  •  🧱 Liat ${liveStats.totalClay}",
+                            color = Color(0xFFE0EAE4),
+                            fontSize = 11.sp
+                        )
+                        Text(
+                            text = "🌿 Herba ${liveStats.totalHerbs}  •  ⛏️ Bijih ${liveStats.totalMetal}  •  🛠️ Alatan ${liveStats.totalTools}  •  ⚔️ Gangsa ${liveStats.totalBronze}  •  🛶 Perahu ${liveStats.totalBoats}",
+                            color = Color(0xFF9BB2A3),
+                            fontSize = 11.sp
+                        )
                     }
 
                     if (engine.kingdoms.isNotEmpty()) {
@@ -467,6 +509,21 @@ fun HistoryTabContent(
                 }
             )
         }
+    }
+
+    if (showResourceStockDialog) {
+        ResourceStockDialog(
+            engine = engine,
+            onDismiss = { showResourceStockDialog = false },
+            onJumpToVillage = { x, y ->
+                showResourceStockDialog = false
+                onJumpToMap(x, y)
+            },
+            onFocusSettler = { s ->
+                showResourceStockDialog = false
+                onFocusSettler(s)
+            }
+        )
     }
 
     activeStatDetail?.let { detailType ->

@@ -23,6 +23,14 @@ data class HudStats(
     val npcCount: Int = 0,
     val maxGeneration: Int = 1,
     val totalFood: Int = 0,
+    val totalWood: Int = 0,
+    val totalStone: Int = 0,
+    val totalClay: Int = 0,
+    val totalHerbs: Int = 0,
+    val totalMetal: Int = 0,
+    val totalTools: Int = 0,
+    val totalBronze: Int = 0,
+    val totalBoats: Int = 0,
     val structureCount: Int = 0,
     val villageCount: Int = 1,
     val activeFires: Int = 0,
@@ -3655,8 +3663,46 @@ class WorldEngine(
 
     @Synchronized
     fun getHudStats(): HudStats {
-        val food = settlers.sumOf { it.totalFoodInBag() } + structures.sumOf { it.storedFood }
-        val mainChief = settlers.firstOrNull { it.isChief && it.villageId == 1 }?.displayName ?: ""
+        var food = structures.sumOf { it.storedFood }
+        var wood = 0
+        var stone = 0
+        var clay = 0
+        var herbs = 0
+        var metal = 0
+        var tools = 0
+        var bronze = 0
+        var boats = 0
+        var maxGen = 1
+        var mainChief = ""
+
+        for (s in settlers) {
+            if (s.generation > maxGen) maxGen = s.generation
+            if (mainChief.isEmpty() && s.isChief && s.villageId == 1) mainChief = s.displayName
+            for ((item, qty) in s.inventory) {
+                if (qty <= 0) continue
+                when (item) {
+                    ItemType.BUAH, ItemType.DAGING_MENTAH, ItemType.DAGING_SALAI -> food += qty
+                    ItemType.KAYU, ItemType.RANTING -> wood += qty
+                    ItemType.BATU_TAJAM, ItemType.BATU_BULAT -> stone += qty
+                    ItemType.TANAH_LIAT -> clay += qty
+                    ItemType.HERBA -> herbs += qty
+                    ItemType.BIJIH_LOGAM -> metal += qty
+                    ItemType.ALAT_GANGSA -> {
+                        bronze += qty
+                        tools += qty
+                    }
+                    ItemType.PERAHU_KAYU -> {
+                        boats += qty
+                        tools += qty
+                    }
+                    ItemType.KAPAK_BATU, ItemType.LEMBING, ItemType.PISAU_BATU,
+                    ItemType.TUKUL_BATU, ItemType.OBOR_API, ItemType.PERIUK_TANAH,
+                    ItemType.KENDI_AIR, ItemType.PAKAIAN_KULIT, ItemType.CANGKUL -> tools += qty
+                    else -> {}
+                }
+            }
+        }
+
         return HudStats(
             year = currentYear,
             day = currentDay,
@@ -3666,8 +3712,16 @@ class WorldEngine(
             temperatureC = temperatureC,
             population = settlers.size,
             npcCount = npcCount,
-            maxGeneration = settlers.maxOfOrNull { it.generation } ?: 1,
+            maxGeneration = maxGen,
             totalFood = food,
+            totalWood = wood,
+            totalStone = stone,
+            totalClay = clay,
+            totalHerbs = herbs,
+            totalMetal = metal,
+            totalTools = tools,
+            totalBronze = bronze,
+            totalBoats = boats,
             structureCount = structures.size,
             villageCount = villages.size,
             activeFires = wildfires.size,

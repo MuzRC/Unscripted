@@ -68,6 +68,7 @@ fun ObserverHud(
     var activeTab by remember { mutableStateOf(SimTab.PETA) }
     var inspectorExpanded by remember { mutableStateOf(false) }
     var tickerExpanded by remember { mutableStateOf(true) }
+    var showResourceDialog by remember { mutableStateOf(false) }
     val screenCfg = LocalConfiguration.current
     val isLandscape = screenCfg.screenWidthDp > screenCfg.screenHeightDp || screenCfg.screenHeightDp < 500
 
@@ -111,7 +112,8 @@ fun ObserverHud(
                     text = "👥${stats.population}${if (stats.npcCount > 0) "(+${stats.npcCount})" else ""} 🍖${stats.totalFood} 🏕️${stats.villageCount} G${stats.maxGeneration}",
                     color = Color(0xFFFFD166),
                     fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable { showResourceDialog = true }
                 )
             }
 
@@ -153,6 +155,15 @@ fun ObserverHud(
                     HudPill(text = "💾", active = false, onClick = onOpenSaveMenu)
                 }
             }
+        }
+
+        // JALUR SUMBER TAMADUN NIPIS (Sentiasa nampak di peta & boleh ketik untuk pecahan penuh)
+        if (activeTab == SimTab.PETA) {
+            ResourceHudStrip(
+                stats = stats,
+                onClick = { showResourceDialog = true },
+                modifier = Modifier.padding(bottom = 3.dp)
+            )
         }
 
         // BANNER FENOMENA ALAM AKTIF (Bencana / Rahmat — ketik untuk fokus lokasi)
@@ -473,6 +484,24 @@ fun ObserverHud(
                 }
             }
         }
+    }
+
+    if (showResourceDialog) {
+        ResourceStockDialog(
+            engine = engine,
+            onDismiss = { showResourceDialog = false },
+            onJumpToVillage = { x, y ->
+                showResourceDialog = false
+                activeTab = SimTab.PETA
+                onJumpTo(x, y)
+            },
+            onFocusSettler = { s ->
+                showResourceDialog = false
+                activeTab = SimTab.PETA
+                onSelectSettler(s)
+                onJumpTo(s.x, s.y)
+            }
+        )
     }
 }
 
