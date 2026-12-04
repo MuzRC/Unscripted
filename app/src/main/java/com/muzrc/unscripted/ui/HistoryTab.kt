@@ -47,6 +47,7 @@ fun HistoryTabContent(
     modifier: Modifier = Modifier
 ) {
     var subTab by remember { mutableIntStateOf(0) } // 0=Kronik, 1=Pusara, 2=Ringkas, 3=Graf
+    var selectedTombIdx by remember { mutableStateOf<Int?>(null) }
     var majorOnly by remember { mutableStateOf(false) }
     var activeStatDetail by remember { mutableStateOf<StatDetailType?>(null) }
 
@@ -167,22 +168,37 @@ fun HistoryTabContent(
                     if (engine.chronicle.tombstones.isEmpty()) {
                         Text("Tiada penduduk meninggal dunia setakat ini.", color = Color(0xFF9BB2A3), fontSize = 12.sp)
                     }
-                    engine.chronicle.tombstones.forEach { t ->
+                    engine.chronicle.tombstones.forEachIndexed { idx, t ->
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(Color(0xCC17241D))
-                                .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(10.dp))
+                                .border(1.dp, Color(0x33FFD166), RoundedCornerShape(10.dp))
+                                .clickable { selectedTombIdx = idx }
                                 .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Text(
-                                text = "🪦 ${t.name} (T${t.birthYear} – T${t.deathYear})",
-                                color = Color(0xFFE0EAE4),
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "🪦 ${t.name} (T${t.birthYear} – T${t.deathYear})",
+                                    color = Color(0xFFE0EAE4),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "📜 Riwayat ›",
+                                    color = Color(0xFFFFD166),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(start = 6.dp)
+                                )
+                            }
                             Text("Klan: ${t.clanName}", color = Color(0xFFFFD166), fontSize = 11.sp)
                             Text(t.legacySummary, color = Color(0xFF9BB2A3), fontSize = 11.sp)
                         }
@@ -340,6 +356,25 @@ fun HistoryTabContent(
     }
 
     // Dialog Butiran Interaktif untuk Setiap Kad Statistik
+    selectedTombIdx?.let { idx ->
+        val tomb = engine.chronicle.tombstones.getOrNull(idx)
+        if (tomb != null) {
+            PusaraLifeCardDialog(
+                tombName = tomb.name,
+                clanName = tomb.clanName,
+                birthYear = tomb.birthYear,
+                deathYear = tomb.deathYear,
+                legacySummary = tomb.legacySummary,
+                engine = engine,
+                onDismiss = { selectedTombIdx = null },
+                onJumpToMap = { x, y ->
+                    selectedTombIdx = null
+                    onJumpToMap(x, y)
+                }
+            )
+        }
+    }
+
     activeStatDetail?.let { detailType ->
         StatDetailDialog(
             type = detailType,
@@ -949,4 +984,171 @@ private fun ExportChipButton(label: String, onClick: () -> Unit) {
     ) {
         Text(label, color = Color(0xFFFFD166), fontSize = 10.sp, fontWeight = FontWeight.Bold)
     }
+}
+
+@Composable
+private fun PusaraLifeCardDialog(
+    tombName: String,
+    clanName: String,
+    birthYear: Int,
+    deathYear: Int,
+    legacySummary: String,
+    engine: WorldEngine,
+    onDismiss: () -> Unit,
+    onJumpToMap: (Float, Float) -> Unit
+) {
+    val lifespan = (deathYear - birthYear).coerceAtLeast(0)
+    // Ekstrak nama asas (perkataan pertama sebelum "dari" / "bin" / "binti" / "(") untuk padanan rekod sejarah
+    val baseToken = tombName
+        .substringBefore(" dari ")
+        .substringBefore(" bin ")
+        .substringBefore(" binti ")
+        .substringBefore(" (")
+        .trim()
+
+    val lifeEvents = engine.chronicle.permanentBook
+        .filter { entry ->
+            entry.year in birthYear..deathYear && (
+                entry.narrative.contains(tombName, ignoreCase = true) ||
+                    (baseToken.length >= 3 && entry.narrative.contains(baseToken, ignoreCase = true))
+                )
+        }
+        .sortedWith(compareBy<ChronicleEntry> { it.year }.thenBy { it.day })
+
+    val deathEntry = lifeEvents.lastOrNull {
+        it.year == deathYear && (
+            it.narrative.contains("meninggal", ignoreCase = true) ||
+                it.narrative.contains("terkorban", ignoreCase = true) ||
+                it.narrative.contains("pergi", ignoreCase = true)
+            )
+    }
+
+    val graveStruct = engine.structures.firstOrNull { st ->
+        st.type == StructureType.BATU_NISAN && (
+            st.inscription.contains(tombName, ignoreCase = true) ||
+                (baseToken.length >= 3 && st.inscription.contains(baseToken, ignoreCase = true) && st.clanName.equals(clanName, ignoreCase = true))
+            )
+    }
+
+    val locX = graveStruct?.x ?: deathEntry?.x ?: -1f
+    val locY = graveStruct?.y ?: deathEntry?.y ?: -1f
+    val hasLoc = locX >= 0f && locY >= 0f
+
+    val livingClanMembers = engine.settlers.count { it.isAlive && it.clanName.equals(clanName, ignoreCase = true) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF101C16),
+        titleContentColor = Color(0xFFFFD166),
+        textContentColor = Color(0xFFE0EAE4),
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "🪦 Kad Riwayat Hidup",
+                    fontSize = 12.sp,
+                    color = Color(0xFF81C784),
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = tombName,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFFFD166)
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                DetailSummaryBox {
+                    DetailRow("Hayat", "Tahun $birthYear – Tahun $deathYear (~$lifespan tahun)", Color(0xFFE0EAE4))
+                    DetailRow("Klan", clanName, Color(0xFFFFD166))
+                    DetailRow("Waris Klan Hidup", "$livingClanMembers jiwa", Color(0xFF81C784))
+                    if (legacySummary.isNotBlank()) {
+                        DetailRow("Legasi", legacySummary, Color(0xFFB5C7BC))
+                    }
+                }
+
+                if (deathEntry != null) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0x33FF7043))
+                            .border(1.dp, Color(0x44FF7043), RoundedCornerShape(8.dp))
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Catatan Pemergian (T${deathEntry.year} H${deathEntry.day})",
+                            color = Color(0xFFFFAB91),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = deathEntry.narrative,
+                            color = Color(0xFFE0EAE4),
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+
+                Text(
+                    text = "📜 Jejak Sejarah (${lifeEvents.size} catatan)",
+                    color = Color(0xFFFFD166),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp
+                )
+
+                if (lifeEvents.isEmpty()) {
+                    Text(
+                        text = "Tiada catatan sejarah tambahan ditemui dalam Buku Tawarikh untuk $tombName.",
+                        color = Color(0xFF9BB2A3),
+                        fontSize = 11.sp
+                    )
+                } else {
+                    lifeEvents.forEach { ev ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xAA17241D))
+                                .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(8.dp))
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Tahun ${ev.year} • Hari ${ev.day}",
+                                color = Color(0xFF81C784),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = ev.narrative,
+                                color = Color(0xFFE0EAE4),
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (hasLoc) {
+                    TextButton(onClick = { onJumpToMap(locX, locY) }) {
+                        Text("📍 Lokasi Pusara", color = Color(0xFF81C784), fontWeight = FontWeight.Bold)
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Tutup", color = Color(0xFFFFD166), fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    )
 }
