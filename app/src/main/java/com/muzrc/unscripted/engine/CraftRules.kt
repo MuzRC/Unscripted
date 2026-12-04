@@ -11,7 +11,8 @@ enum class MaterialTag {
     BOLEH_BENTUK,
     PERUBATAN,
     MAKANAN,
-    KULIT_TEBAT
+    KULIT_TEBAT,
+    LOGAM
 }
 
 data class CraftLaw(
@@ -43,7 +44,8 @@ object CraftRules {
         ItemType.TANAH_LIAT to setOf(MaterialTag.BOLEH_BENTUK),
         ItemType.HERBA to setOf(MaterialTag.PERUBATAN),
         ItemType.KULIT to setOf(MaterialTag.KULIT_TEBAT, MaterialTag.MELINDUNG),
-        ItemType.TULANG to setOf(MaterialTag.TAJAM)
+        ItemType.TULANG to setOf(MaterialTag.TAJAM),
+        ItemType.BIJIH_LOGAM to setOf(MaterialTag.LOGAM, MaterialTag.BERAT_TUMPUL)
     )
 
     val craftLaws: List<CraftLaw> = listOf(
@@ -109,6 +111,20 @@ object CraftRules {
             ingredients = mapOf(ItemType.KULIT to 2, ItemType.ROTAN to 1),
             minIq = 50,
             discoveryNote = "menjahit kulit haiwan menjadi Pakaian Kulit penebat sejuk"
+        ),
+        CraftLaw(
+            output = ItemType.PERAHU_KAYU,
+            requiredTags = setOf(MaterialTag.PANJANG, MaterialTag.MENGIKAT),
+            ingredients = mapOf(ItemType.KAYU to 3, ItemType.ROTAN to 2),
+            minIq = 52,
+            discoveryNote = "menebuk balak dan mengikat cadik rotan menjadi Perahu Kayu untuk belayar di sungai"
+        ),
+        CraftLaw(
+            output = ItemType.ALAT_GANGSA,
+            requiredTags = setOf(MaterialTag.LOGAM, MaterialTag.PANJANG),
+            ingredients = mapOf(ItemType.BIJIH_LOGAM to 2, ItemType.KAYU to 1, ItemType.RANTING to 1),
+            minIq = 68,
+            discoveryNote = "melebur bijih logam di bara api hingga tercipta Alat Gangsa yang tajam dan ampuh"
         )
     )
 
@@ -223,6 +239,20 @@ object CraftRules {
             minIq = 75,
             discoveryNote = "menyiapkan Balai Persekutuan yang megah sebagai pusat ilmu, muafakat dan perayaan",
             minStage = CivStage.PERSEKUTUAN
+        ),
+        StructureLaw(
+            output = StructureType.JETI_KAYU,
+            ingredients = mapOf(ItemType.KAYU to 3, ItemType.ROTAN to 2),
+            minIq = 50,
+            discoveryNote = "membina Jeti Sungai di tebing untuk perahu berlabuh dan melancarkan pelayaran",
+            minStage = CivStage.KAMPUNG
+        ),
+        StructureLaw(
+            output = StructureType.PONDOK_SINGGAH,
+            ingredients = mapOf(ItemType.KAYU to 2, ItemType.DEDAUN to 2, ItemType.ROTAN to 1),
+            minIq = 46,
+            discoveryNote = "mendirikan Pondok Singgah di laluan perantauan sebagai tempat rehat pedagang & peneroka",
+            minStage = CivStage.KAMPUNG
         )
     )
 
@@ -264,6 +294,9 @@ object CraftRules {
             ItemType.CANGKUL -> if (settler.countItem(ItemType.CANGKUL) == 0) 65f else 18f
             ItemType.PAKAIAN_KULIT -> if (settler.countItem(ItemType.PAKAIAN_KULIT) == 0 && settler.bodyTemp < 38f) 85f else 25f
             ItemType.KENDI_AIR -> if (settler.countItem(ItemType.KENDI_AIR) == 0) 60f else 15f
+            ItemType.ALAT_GANGSA -> if (settler.countItem(ItemType.ALAT_GANGSA) == 0) 110f else 35f
+            ItemType.BIJIH_LOGAM -> 65f
+            ItemType.PERAHU_KAYU -> if (settler.countItem(ItemType.PERAHU_KAYU) == 0) 75f else 20f
             else -> 15f
         }
         // Lebihan stok menurunkan nilai jika sudah banyak dalam beg

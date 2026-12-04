@@ -250,6 +250,16 @@ fun WorldCanvas(
                         }
                     }
                     else -> {
+                        // Tona halus ikut Bioma Wilayah (Lembah Subur / Bukit Berbatu / Hutan Rimba / Padang Buruan)
+                        val bCode = if (idx < engine.biomes.size) engine.biomes[idx].toInt() else 0
+                        if (bCode != 0) {
+                            val biomeTint = when (bCode) {
+                                1 -> Color(0x286A6E62)
+                                2 -> Color(0x3214361C)
+                                else -> Color(0x229C8B48)
+                            }
+                            drawRect(biomeTint, topLeft = pos, size = Size(tileDrawSize, tileDrawSize))
+                        }
                         // Tompokan rumput organik & bunga liar halus supaya padang tak nampak rata
                         if (z >= 11f) {
                             when (hash % 17) {
@@ -369,6 +379,13 @@ fun WorldCanvas(
                     drawCircle(Color(0xFFA7FFEB), radius = max(1.4f, z * 0.08f), center = Offset(p.x - z * 0.06f, p.y - z * 0.08f))
                     drawCircle(Color(0xFFE0F7FA), radius = max(1.2f, z * 0.06f), center = Offset(p.x + z * 0.09f, p.y + z * 0.04f))
                 }
+                ResourceType.BIJIH_LOGAM -> {
+                    drawOval(Color(0x3D000000), Offset(p.x - z * 0.34f, p.y + z * 0.04f), Size(z * 0.72f, z * 0.36f))
+                    drawCircle(Color(0xFF4E5B61), radius = z * 0.32f, center = p)
+                    drawCircle(Color(0xFFD98A3A), radius = max(1.8f, z * 0.12f), center = Offset(p.x - z * 0.10f, p.y - z * 0.08f))
+                    drawCircle(Color(0xFFFFD166), radius = max(1.4f, z * 0.08f), center = Offset(p.x + z * 0.10f, p.y + z * 0.04f))
+                    drawCircle(Color(0xFFE6A24C), radius = max(1.4f, z * 0.07f), center = Offset(p.x + z * 0.02f, p.y - z * 0.15f))
+                }
                 ResourceType.ROTAN, ResourceType.RANTING, ResourceType.RUMPUT_KERING -> {
                     val col = when (node.type) {
                         ResourceType.ROTAN -> Color(0xFF8FA354)
@@ -379,6 +396,63 @@ fun WorldCanvas(
                     drawLine(col, Offset(p.x - z * 0.12f, p.y + z * 0.14f), Offset(p.x + z * 0.18f, p.y - z * 0.1f), strokeWidth = max(1.3f, z * 0.08f), cap = StrokeCap.Round)
                 }
             }
+        }
+
+        // 2B. Tapak Misteri Purba & Sarang Pemangsa Hutan Liar
+        for (site in engine.mysterySites) {
+            if (site.x < minGx - 4 || site.x > maxGx + 4 || site.y < minGy - 4 || site.y > maxGy + 4) continue
+            val p = toScreen(site.x, site.y)
+            val pulse = 0.5f + 0.5f * sin(tickRead * 0.12 + site.id).toFloat()
+            if (!site.discovered) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(Color(0x66CE93D8).copy(alpha = 0.25f + pulse * 0.25f), Color(0x00CE93D8)),
+                        center = p,
+                        radius = z * 2.2f
+                    ),
+                    radius = z * 2.2f,
+                    center = p
+                )
+            }
+            when (site.type) {
+                MysterySiteType.GUA_PURBA -> {
+                    drawOval(Color(0xFF455A64), Offset(p.x - z * 0.85f, p.y - z * 0.65f), Size(z * 1.7f, z * 1.25f))
+                    drawOval(Color(0xFF12181C), Offset(p.x - z * 0.42f, p.y - z * 0.15f), Size(z * 0.84f, z * 0.68f))
+                    drawCircle(Color(0xFFFFD166).copy(alpha = 0.5f + pulse * 0.4f), radius = max(1.6f, z * 0.10f), center = Offset(p.x, p.y - z * 0.35f))
+                }
+                MysterySiteType.MATA_AIR_PANAS -> {
+                    drawOval(Color(0xFF78909C), Offset(p.x - z * 0.88f, p.y - z * 0.55f), Size(z * 1.76f, z * 1.1f))
+                    drawOval(Color(0xFF26C6DA), Offset(p.x - z * 0.68f, p.y - z * 0.38f), Size(z * 1.36f, z * 0.76f))
+                    drawCircle(Color(0xAAFFFFFF), radius = max(1.6f, z * (0.14f + pulse * 0.08f)), center = Offset(p.x - z * 0.15f, p.y - z * 0.12f))
+                }
+                MysterySiteType.BATU_MONOLIT -> {
+                    drawOval(Color(0x44000000), Offset(p.x - z * 0.55f, p.y + z * 0.18f), Size(z * 1.1f, z * 0.42f))
+                    val mono = Path().apply {
+                        moveTo(p.x, p.y - z * 1.25f)
+                        lineTo(p.x - z * 0.36f, p.y + z * 0.32f)
+                        lineTo(p.x + z * 0.36f, p.y + z * 0.32f)
+                        close()
+                    }
+                    drawPath(mono, Color(0xFF546E7A))
+                    drawLine(Color(0xFF80DEEA).copy(alpha = 0.6f + pulse * 0.4f), Offset(p.x, p.y - z * 0.85f), Offset(p.x, p.y - z * 0.05f), strokeWidth = max(1.8f, z * 0.08f), cap = StrokeCap.Round)
+                }
+                MysterySiteType.LOMBONG_LAMA -> {
+                    drawOval(Color(0xFF5D4037), Offset(p.x - z * 0.8f, p.y - z * 0.5f), Size(z * 1.6f, z * 1.0f))
+                    drawRect(Color(0xFF1B1410), topLeft = Offset(p.x - z * 0.38f, p.y - z * 0.32f), size = Size(z * 0.76f, z * 0.66f))
+                    drawLine(Color(0xFF8D6E63), Offset(p.x - z * 0.44f, p.y - z * 0.36f), Offset(p.x + z * 0.44f, p.y - z * 0.36f), strokeWidth = max(2f, z * 0.12f))
+                    drawCircle(Color(0xFFFFB74D), radius = max(1.8f, z * 0.11f), center = Offset(p.x + z * 0.52f, p.y + z * 0.18f))
+                }
+            }
+        }
+
+        for (den in engine.predatorDens) {
+            if (den.x < minGx - 3 || den.x > maxGx + 3 || den.y < minGy - 3 || den.y > maxGy + 3) continue
+            val p = toScreen(den.x, den.y)
+            drawOval(Color(0xFF3E2723), Offset(p.x - z * 0.72f, p.y - z * 0.48f), Size(z * 1.44f, z * 0.96f))
+            drawOval(Color(0xFF140D0B), Offset(p.x - z * 0.36f, p.y - z * 0.18f), Size(z * 0.72f, z * 0.52f))
+            val eyeCol = if (nightNow) Color(0xFFFF5252) else Color(0xAAFFAB40)
+            drawCircle(eyeCol, radius = max(1.4f, z * 0.07f), center = Offset(p.x - z * 0.12f, p.y + z * 0.02f))
+            drawCircle(eyeCol, radius = max(1.4f, z * 0.07f), center = Offset(p.x + z * 0.12f, p.y + z * 0.02f))
         }
 
         // 3. Struktur & Binaan Kampung Lebih Terperinci
@@ -875,6 +949,37 @@ fun WorldCanvas(
                         )
                     }
                 }
+                StructureType.JETI_KAYU -> {
+                    drawRect(Color(0x38000000), topLeft = Offset(p.x - z * 0.72f, p.y - z * 0.42f), size = Size(z * 1.48f, z * 0.92f))
+                    drawRect(Color(0xFF8D6E63), topLeft = Offset(p.x - z * 0.68f, p.y - z * 0.44f), size = Size(z * 1.36f, z * 0.88f))
+                    for (px in listOf(-0.42f, 0f, 0.42f)) {
+                        drawLine(Color(0xFF4E342E), Offset(p.x + z * px, p.y - z * 0.44f), Offset(p.x + z * px, p.y + z * 0.44f), strokeWidth = max(1.3f, z * 0.07f))
+                    }
+                    drawCircle(Color(0xFFD7CCC8), radius = max(1.8f, z * 0.11f), center = Offset(p.x - z * 0.56f, p.y - z * 0.34f))
+                    drawCircle(Color(0xFFD7CCC8), radius = max(1.8f, z * 0.11f), center = Offset(p.x + z * 0.56f, p.y - z * 0.34f))
+                    drawOval(Color(0xFFA1887F), Offset(p.x - z * 0.40f, p.y + z * 0.32f), Size(z * 0.80f, z * 0.28f))
+                }
+                StructureType.PONDOK_SINGGAH -> {
+                    drawOval(Color(0x36000000), Offset(p.x - z * 0.68f, p.y + z * 0.16f), Size(z * 1.36f, z * 0.48f))
+                    drawRoundRect(Color(0xFF795548), Offset(p.x - z * 0.55f, p.y - z * 0.25f), Size(z * 1.10f, z * 0.66f), CornerRadius(z * 0.08f, z * 0.08f))
+                    val wRoof = Path().apply {
+                        moveTo(p.x, p.y - z * 0.78f)
+                        lineTo(p.x - z * 0.72f, p.y - z * 0.18f)
+                        lineTo(p.x + z * 0.72f, p.y - z * 0.18f)
+                        close()
+                    }
+                    drawPath(wRoof, Color(0xFF2E7D32))
+                    drawPath(wRoof, Color(0xFFFFD166), style = Stroke(width = max(1.3f, z * 0.06f)))
+                    val lampPos = Offset(p.x + z * 0.46f, p.y + z * 0.06f)
+                    drawCircle(Color(0xFFFFD54F), radius = max(1.8f, z * 0.10f), center = lampPos)
+                    if (nightNow) {
+                        drawCircle(
+                            brush = Brush.radialGradient(listOf(Color(0x66FFD54F), Color(0x00FFD54F)), center = lampPos, radius = z * 2.2f),
+                            radius = z * 2.2f,
+                            center = lampPos
+                        )
+                    }
+                }
             }
         }
 
@@ -1022,12 +1127,33 @@ fun WorldCanvas(
                 )
             }
 
-            // Bayang kaki lembut
-            drawOval(
-                color = Color(0x48000000),
-                topLeft = Offset(p.x - zs * 0.30f, p.y + zs * 0.16f),
-                size = Size(zs * 0.60f, zs * 0.24f)
-            )
+            // Jika sedang belayar di atas sungai (bukan atas jambatan), lukis Perahu Kayu + riak air!
+            val sailingNow = engine.isWater(s.x, s.y) && !engine.isOnCompletedBridge(s.x, s.y)
+            if (sailingNow) {
+                drawOval(
+                    color = Color(0x55B3E5FC),
+                    topLeft = Offset(p.x - zs * 0.68f, p.y + zs * 0.14f),
+                    size = Size(zs * 1.36f, zs * 0.44f),
+                    style = Stroke(width = max(1.2f, zs * 0.05f))
+                )
+                drawOval(
+                    color = Color(0xFF6D4C41),
+                    topLeft = Offset(p.x - zs * 0.56f, p.y + zs * 0.12f),
+                    size = Size(zs * 1.12f, zs * 0.36f)
+                )
+                drawOval(
+                    color = Color(0xFFA1887F),
+                    topLeft = Offset(p.x - zs * 0.42f, p.y + zs * 0.17f),
+                    size = Size(zs * 0.84f, zs * 0.22f)
+                )
+            } else {
+                // Bayang kaki lembut
+                drawOval(
+                    color = Color(0x48000000),
+                    topLeft = Offset(p.x - zs * 0.30f, p.y + zs * 0.16f),
+                    size = Size(zs * 0.60f, zs * 0.24f)
+                )
+            }
 
             // Kaki kecil yang berayun semasa berjalan + kasut bila zoom dekat
             if (z >= 12f && s.currentAction != ActionType.TIDUR) {
@@ -1333,6 +1459,11 @@ fun WorldCanvas(
                         drawLine(Color(0xFF795548), handStart, handEnd, strokeWidth = max(1.8f, zs * 0.075f), cap = StrokeCap.Round)
                         drawRect(Color(0xFFB0BEC5), topLeft = Offset(handEnd.x - zs * 0.09f, handEnd.y - zs * 0.08f), size = Size(zs * 0.18f, zs * 0.13f))
                     }
+                    ItemType.ALAT_GANGSA -> {
+                        drawLine(Color(0xFF5D4037), handStart, handEnd, strokeWidth = max(2f, zs * 0.08f), cap = StrokeCap.Round)
+                        drawCircle(Color(0xFFFFB74D), radius = max(2.2f, zs * 0.11f), center = handEnd)
+                        drawCircle(Color(0xFFFFF59D), radius = max(1.1f, zs * 0.055f), center = handEnd)
+                    }
                     else -> {
                         drawLine(Color(0xFFCFD8DC), handStart, handEnd, strokeWidth = max(1.8f, zs * 0.07f), cap = StrokeCap.Round)
                     }
@@ -1434,7 +1565,10 @@ fun WorldCanvas(
                     val npcInV = engine.countNpcsInVillage(v.id)
                     val popTag = if (npcInV > 0) "$popCount+$npcInV" else "$popCount"
                     val fest = if (v.festivalTimer > 0f) " 🎉" else ""
-                    val label = "🏕️ ${v.name} ($popTag)$fest"
+                    val kingdom = v.kingdomId?.let { kid -> engine.kingdoms.firstOrNull { it.id == kid } }
+                    val isCapital = kingdom != null && kingdom.capitalVillageId == v.id
+                    val iconPrefix = if (isCapital) "👑" else "🏕️"
+                    val label = "$iconPrefix ${v.name} ($popTag)$fest"
                     val textW = labelTextPaint.measureText(label)
                     val padX = 18f
                     val boxH = 44f
@@ -1631,6 +1765,16 @@ private fun DrawScope.drawAtmosphereOverlay(engine: WorldEngine, tick: Long, z: 
                 drawCircle(Color(0x88A7FFEB), radius = 3f, center = Offset(sx, sy))
             }
         }
+        WorldEventType.NOMAD_ASING -> {
+            val ep = toScreen(ev.epicentreX, ev.epicentreY)
+            val pulse = 0.5f + 0.5f * sin(tick * 0.16).toFloat()
+            drawCircle(
+                color = Color(0xFFFFB74D).copy(alpha = 0.25f + pulse * 0.25f),
+                radius = z * (2.2f + pulse * 0.9f),
+                center = ep,
+                style = Stroke(width = 3f)
+            )
+        }
     }
 }
 
@@ -1730,6 +1874,36 @@ private fun DrawScope.drawHeatmapOverlay(
                 val vCol = villageAccentColor(v.id).copy(alpha = 0.27f)
                 drawCircle(vCol, radius = z * 12f, center = p)
                 drawCircle(vCol.copy(alpha = 0.85f), radius = z * 12f, center = p, style = Stroke(width = 2.5f))
+            }
+        }
+
+        MapOverlayMode.WILAYAH -> {
+            drawRect(Color(0x55080F14), size = size)
+            for (v in engine.villages) {
+                val p = toScreen(v.centerX, v.centerY)
+                val k = v.kingdomId?.let { kid -> engine.kingdoms.firstOrNull { it.id == kid } }
+                val baseCol = if (k != null) Color(k.colorHex) else villageAccentColor(v.id)
+                val rad = if (k != null && k.capitalVillageId == v.id) z * 22f else z * 16f
+                drawCircle(baseCol.copy(alpha = 0.22f), radius = rad, center = p)
+                drawCircle(baseCol.copy(alpha = 0.85f), radius = rad, center = p, style = Stroke(width = 3f))
+            }
+            for (k in engine.kingdoms) {
+                val cap = engine.villages.firstOrNull { it.id == k.capitalVillageId } ?: continue
+                val kCol = Color(k.colorHex).copy(alpha = 0.8f)
+                for (mv in engine.villages) {
+                    if (mv.kingdomId == k.id && mv.id != cap.id) {
+                        drawLine(kCol, toScreen(cap.centerX, cap.centerY), toScreen(mv.centerX, mv.centerY), strokeWidth = 4f, cap = StrokeCap.Round)
+                    }
+                }
+            }
+            for (site in engine.mysterySites) {
+                val p = toScreen(site.x, site.y)
+                val col = if (site.discovered) Color(0xAA69F0AE) else Color(0xCCCE93D8)
+                drawCircle(col, radius = z * 3.0f, center = p, style = Stroke(width = 2.5f))
+            }
+            for (den in engine.predatorDens) {
+                val p = toScreen(den.x, den.y)
+                drawCircle(Color(0xCCFF5252), radius = z * 3.0f, center = p, style = Stroke(width = 2.5f))
             }
         }
 

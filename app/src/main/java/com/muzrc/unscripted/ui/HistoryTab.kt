@@ -238,6 +238,100 @@ fun HistoryTabContent(
                         }
                     }
 
+                    if (engine.kingdoms.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xCC131F19))
+                                .border(1.dp, Color(0x38FFD166), RoundedCornerShape(12.dp))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "👑 Kerajaan & Wilayah (${engine.kingdoms.size})",
+                                color = Color(0xFFFFD166),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                            engine.kingdoms.forEach { k ->
+                                val cap = engine.villages.firstOrNull { it.id == k.capitalVillageId }
+                                val memberCount = engine.villages.count { it.kingdomId == k.id }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF1D2C24))
+                                        .clickable(enabled = cap != null) {
+                                            if (cap != null) onJumpToMap(cap.centerX, cap.centerY)
+                                        }
+                                        .padding(9.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("👑 ${k.name} (T${k.foundedYear})", color = Color(k.colorHex), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        Text(
+                                            "Ibu Kota: ${cap?.name ?: "-"} • $memberCount penempatan",
+                                            color = Color(0xFFB5C7BC),
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                    if (cap != null) {
+                                        Text("📍 Ibu Kota", color = Color(0xFFFFD166), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (engine.mysterySites.isNotEmpty()) {
+                        val foundCount = engine.mysterySites.count { it.discovered }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xCC131F19))
+                                .border(1.dp, Color(0x38CE93D8), RoundedCornerShape(12.dp))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "🗺️ Tapak Misteri Purba ($foundCount / ${engine.mysterySites.size} ditemui)",
+                                color = Color(0xFFCE93D8),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                            engine.mysterySites.forEach { site ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF1A2622))
+                                        .clickable { onJumpToMap(site.x, site.y) }
+                                        .padding(8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "${site.type.icon} ${site.type.label}",
+                                            color = if (site.discovered) Color(0xFF81C784) else Color(0xFFE0EAE4),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp
+                                        )
+                                        Text(
+                                            if (site.discovered) "Ditemui oleh ${site.discoveredBy} (T${site.discoveredYear})" else "Belum diteroka — menanti ekspedisi",
+                                            color = Color(0xFF9BB2A3),
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                    Text("📍 Lihat", color = Color(0xFFCE93D8), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()

@@ -17,6 +17,7 @@ class SocialGenetics(private val rng: FastRng) {
         evaluateVillageChiefs(world)
         evaluateSatelliteMigration(world)
         evaluateCaravanTrade(world)
+        evaluateKingdoms(world)
         evaluateInterVillageConflict(world)
         evaluateDiseaseContagion(world)
     }
@@ -350,7 +351,8 @@ class SocialGenetics(private val rng: FastRng) {
         val tradeables = listOf(
             ItemType.DAGING_SALAI, ItemType.BUAH, ItemType.HERBA,
             ItemType.LEMBING, ItemType.KAPAK_BATU, ItemType.CANGKUL,
-            ItemType.PAKAIAN_KULIT, ItemType.KENDI_AIR
+            ItemType.PAKAIAN_KULIT, ItemType.KENDI_AIR,
+            ItemType.BIJIH_LOGAM, ItemType.ALAT_GANGSA, ItemType.PERAHU_KAYU
         )
 
         val aOffers = tradeables.filter { a.countItem(it) >= 2 }
@@ -559,7 +561,7 @@ class SocialGenetics(private val rng: FastRng) {
         val fromMembers = world.settlers.filter { it.isAlive && it.villageId == fromV.id }
         if (fromMembers.isEmpty()) return
 
-        if (!world.canReach(fromV.centerX, fromV.centerY, toV.centerX, toV.centerY)) return
+        if (!world.canReach(fromV.centerX, fromV.centerY, toV.centerX, toV.centerY, hasBoat = world.hasAnyJetty())) return
         val avgAff = computeInterVillageRelation(fromV.id, toV.id, world)
         if (avgAff < -15f) return
 
@@ -570,7 +572,7 @@ class SocialGenetics(private val rng: FastRng) {
                 s.ailment == AilmentType.NONE &&
                 s.hunger < 55f &&
                 s.thirst < 55f &&
-                s.currentAction !in listOf(ActionType.KARAVAN, ActionType.HIJRAH, ActionType.SERBU, ActionType.LARI, ActionType.JAGA_ANAK, ActionType.LINDUNG) &&
+                s.currentAction !in listOf(ActionType.KARAVAN, ActionType.HIJRAH, ActionType.SERBU, ActionType.LARI, ActionType.JAGA_ANAK, ActionType.LINDUNG, ActionType.EKSPEDISI, ActionType.SERANG_SARANG) &&
                 s.inventory.values.any { it >= 2 }
         } ?: return
 
@@ -628,7 +630,7 @@ class SocialGenetics(private val rng: FastRng) {
             ItemType.KAPAK_BATU, ItemType.LEMBING, ItemType.PISAU_BATU,
             ItemType.TUKUL_BATU, ItemType.CANGKUL, ItemType.OBOR_API,
             ItemType.PERIUK_TANAH, ItemType.KENDI_AIR, ItemType.PAKAIAN_KULIT,
-            ItemType.DAGING_SALAI, ItemType.HERBA
+            ItemType.DAGING_SALAI, ItemType.HERBA, ItemType.ALAT_GANGSA, ItemType.PERAHU_KAYU, ItemType.BIJIH_LOGAM
         )
         val heirloom = dead.inventory.filter { (k, v) -> k in valuableTypes && v > 0 }
         if (heirloom.isEmpty()) return
@@ -805,5 +807,81 @@ class SocialGenetics(private val rng: FastRng) {
         raider.targetX = home?.centerX ?: (world.gridSize / 2f)
         raider.targetY = home?.centerY ?: (world.gridSize / 2f)
         raider.decisionCooldown = 4f
+    }
+
+    /**
+     * 11. Pembentukan Kerajaan, Ibu Kota & Sempadan Wilayah Organik
+     */
+    private fun evaluateKingdoms(world: WorldEngine) {
+        if (world.villages.size < 2) return
+        if (world.civStage.stageNumber < CivStage.PEKAN.stageNumber && world.villages.size < 3) return
+
+        val kingdomNames = listOf(
+            "Kerajaan Kinabalu", "Kesultanan Lembah", "Persekutuan Rimba",
+            "Kerajaan Sungai Emas", "Negeri Tanjung", "Kerajaan Bayu"
+        )
+        val kingdomColors = listOf(
+            0xFFFFD166L, 0xFF4FC3F7L, 0xFF69F0AEL, 0xFFFF8A80L, 0xFFCE93D8L, 0xFFFFB74DL
+        )
+
+        for (v in world.villages) {
+            if (v.kingdomId != null && world.kingdoms.any { it.id == v.kingdomId }) continue
+
+            val friendlyKingdom = world.kingdoms.firstOrNull { k ->
+                val cap = world.villages.firstOrNull { it.id == k.capitalVillageId } ?: return@firstOrNull false
+                computeInterVillageRelation(v.id, cap.id, world) >= 12f
+            }
+            if (friendlyKingdom != null) {
+                v.kingdomId = friendlyKingdom.id
+                world.chronicle.recordHistoric(
+                    world.currentYear, world.currentDay,
+                    "👑 ${v.name} bersetuju menyertai panji ${friendlyKingdom.name}!",
+                    v.centerX, v.centerY, 7
+                )
+                continue
+            }
+
+            val vPop = world.settlers.count { it.isAlive && it.villageId == v.id }
+            if (world.kingdoms.isEmpty() || vPop >= 8) {
+                val newKid = (world.kingdoms.maxOfOrNull { it.id } ?: 0) + 1
+                val usedNames = world.kingdoms.map { it.name }.toSet()
+                val kName = kingdomNames.firstOrNull { it !in usedNames } ?: "Kerajaan ${v.name}"
+                val kCol = kingdomColors[(newKid - 1) % kingdomColors.size]
+                val newK = KingdomInfo(
+                    id = newKid,
+                    name = kName,
+                    colorHex = kCol,
+                    capitalVillageId = v.id,
+                    foundedYear = world.currentYear
+                )
+                world.kingdoms.add(newK)
+                v.kingdomId = newKid
+                world.spawnFloatingIcon("👑", v.centerX, v.centerY)
+                world.chronicle.recordHistoric(
+                    world.currentYear, world.currentDay,
+                    "👑 Lahirnya $kName! ${v.name} diisytiharkan sebagai Ibu Kota pertama.",
+                    v.centerX, v.centerY, 9
+                )
+            }
+        }
+
+        for (k in world.kingdoms) {
+            val memberVillages = world.villages.filter { it.kingdomId == k.id }
+            if (memberVillages.isEmpty()) continue
+            val bestCap = memberVillages.maxByOrNull { v ->
+                val pop = world.settlers.count { it.isAlive && it.villageId == v.id }
+                val structs = world.structures.count { it.villageId == v.id && it.type != StructureType.BATU_NISAN }
+                val hasHall = if (world.structures.any { it.villageId == v.id && it.type == StructureType.BALAI_AGUNG }) 15 else 0
+                pop * 3 + structs + hasHall
+            }
+            if (bestCap != null && bestCap.id != k.capitalVillageId) {
+                k.capitalVillageId = bestCap.id
+                world.chronicle.recordHistoric(
+                    world.currentYear, world.currentDay,
+                    "👑 ${bestCap.name} berkembang pesat lalu diangkat menjadi Ibu Kota baharu ${k.name}!",
+                    bestCap.centerX, bestCap.centerY, 8
+                )
+            }
+        }
     }
 }

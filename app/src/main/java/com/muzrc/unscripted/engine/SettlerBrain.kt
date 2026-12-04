@@ -21,12 +21,33 @@ class SettlerBrain(private val rng: FastRng) {
         if (settler.currentAction == ActionType.KARAVAN && settler.caravanTargetVillageId != null && settler.hunger < 85f && settler.thirst < 85f) {
             return
         }
+        if (settler.currentAction == ActionType.EKSPEDISI && settler.expeditionSiteId != null && settler.health > 35f && settler.hunger < 88f && settler.thirst < 88f) {
+            val site = world.mysterySites.firstOrNull { it.id == settler.expeditionSiteId && !it.discovered }
+            if (site != null) {
+                settler.targetX = site.x
+                settler.targetY = site.y
+                return
+            } else {
+                settler.expeditionSiteId = null
+            }
+        }
+        if (settler.currentAction == ActionType.SERANG_SARANG && settler.targetDenId != null && settler.health > 40f && settler.hunger < 85f) {
+            val den = world.predatorDens.firstOrNull { it.id == settler.targetDenId }
+            if (den != null) {
+                settler.targetX = den.x
+                settler.targetY = den.y
+                return
+            } else {
+                settler.targetDenId = null
+            }
+        }
 
         // Reset target lama bila buat keputusan baharu
         settler.targetNodeId = null
         settler.targetStructureId = null
         settler.targetWildlifeId = null
         settler.targetSettlerId = null
+        settler.targetDenId = null
 
         // 0. Kanak-kanak kecil (< 8 tahun): selamatkan diri, minum air, makan, rawat & sentiasa rapat dengan ibu bapa
         if (settler.ageYears < 8f) {
@@ -217,7 +238,8 @@ class SettlerBrain(private val rng: FastRng) {
         }
         val nearPredator = predatorNearKid ?: world.findNearestPredator(settler.x, settler.y, 12f)
         if (nearPredator != null) {
-            val isArmed = settler.countItem(ItemType.LEMBING) > 0 ||
+            val isArmed = settler.countItem(ItemType.ALAT_GANGSA) > 0 ||
+                settler.countItem(ItemType.LEMBING) > 0 ||
                 settler.countItem(ItemType.KAPAK_BATU) > 0 ||
                 settler.countItem(ItemType.OBOR_API) > 0 ||
                 settler.countItem(ItemType.PISAU_BATU) > 0 ||
@@ -255,7 +277,7 @@ class SettlerBrain(private val rng: FastRng) {
 
         // 2. Pengsan tenaga kosong atau malam tenang
         if (settler.energy <= 12f || (world.isNight() && settler.energy < 65f && settler.thirst < 75f && settler.hunger < 75f)) {
-            val shelter = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.RUMAH_AGAM, StructureType.RUMAH_BATU, StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN), 38f)
+            val shelter = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.RUMAH_AGAM, StructureType.RUMAH_BATU, StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN, StructureType.PONDOK_SINGGAH), 38f)
             val fire = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.UNGGUN_API), 35f)
             val restSpot = shelter ?: fire
             settler.currentAction = ActionType.TIDUR
@@ -502,7 +524,7 @@ class SettlerBrain(private val rng: FastRng) {
                 return
             }
             val berry = world.findNearestResource(settler.x, settler.y, listOf(ResourceType.SEMAK_BUAH), 65f)
-            val prey = if (settler.ageYears >= world.config.adultAge && settler.countItem(ItemType.LEMBING) > 0 && settler.pregnancyTimer < 0f) {
+            val prey = if (settler.ageYears >= world.config.adultAge && (settler.countItem(ItemType.ALAT_GANGSA) > 0 || settler.countItem(ItemType.LEMBING) > 0) && settler.pregnancyTimer < 0f) {
                 world.findNearestPrey(settler.x, settler.y, 45f)
             } else null
 
@@ -576,6 +598,8 @@ class SettlerBrain(private val rng: FastRng) {
             when (law.output) {
                 StructureType.JAMBATAN_KAYU -> world.needsBridgeSegmentNear(settler.x, settler.y, settler.villageId)
                 StructureType.PAGAR_KAYU -> world.needsPerimeterFenceNear(settler.x, settler.y, settler.villageId)
+                StructureType.JETI_KAYU -> world.countStructuresInVillage(settler.villageId, StructureType.JETI_KAYU) < 1 && world.findNearestJettySpot(settler.villageId) != null
+                StructureType.PONDOK_SINGGAH -> world.countStructuresInVillage(settler.villageId, StructureType.PONDOK_SINGGAH) < 1 && world.findWaystationSpot(settler.villageId) != null
                 StructureType.SEMAIAN_POKOK -> world.countStructuresInVillage(settler.villageId, StructureType.SEMAIAN_POKOK) < (if (localTrees < 10) 10 else 5)
                 StructureType.PONDOK_DAUN -> villageHouses < 5 && world.civStage.stageNumber < CivStage.PEKAN.stageNumber
                 StructureType.PONDOK_KEKAL -> {
@@ -647,6 +671,26 @@ class SettlerBrain(private val rng: FastRng) {
                             settler.thoughtText = "Memasang Pagar Pancang di sekeliling perimeter kampung!"
                         }
                     }
+                    StructureType.JETI_KAYU -> {
+                        val jettySpot = world.findNearestJettySpot(settler.villageId)
+                        if (jettySpot != null) {
+                            settler.targetX = jettySpot.first
+                            settler.targetY = jettySpot.second
+                            CraftRules.consumeForStructure(settler, chosen)
+                            world.spawnStructure(StructureType.JETI_KAYU, jettySpot.first, jettySpot.second, settler)
+                            settler.thoughtText = "Membina Jeti Sungai di tebing untuk pelayaran perahu!"
+                        }
+                    }
+                    StructureType.PONDOK_SINGGAH -> {
+                        val waySpot = world.findWaystationSpot(settler.villageId)
+                        if (waySpot != null) {
+                            settler.targetX = waySpot.first
+                            settler.targetY = waySpot.second
+                            CraftRules.consumeForStructure(settler, chosen)
+                            world.spawnStructure(StructureType.PONDOK_SINGGAH, waySpot.first, waySpot.second, settler)
+                            settler.thoughtText = "Mendirikan Pondok Singgah di laluan perantauan jauh!"
+                        }
+                    }
                     StructureType.PONDOK_KEKAL, StructureType.RUMAH_BATU, StructureType.RUMAH_AGAM -> {
                         val upgradeTarget = world.findUpgradeableHouse(refX, refY, chosen.output, 34f)
                         if (upgradeTarget != null) {
@@ -698,7 +742,8 @@ class SettlerBrain(private val rng: FastRng) {
         val gatherWeight = if (settler.traits.contains(Trait.RAJIN)) 50 else if (settler.traits.contains(Trait.PEMALAS)) 15 else 34
         candidates.add(gatherWeight to {
             val desiredTypes = pickDesiredResources(settler, world)
-            val node = world.findNearestResource(settler.x, settler.y, desiredTypes, 60f)
+            val searchDist = if (ResourceType.BIJIH_LOGAM in desiredTypes) 115f else 62f
+            val node = world.findNearestResource(settler.x, settler.y, desiredTypes, searchDist, hasBoat = world.hasRiverTransport(settler))
             if (node != null) {
                 settler.currentAction = if (node.type == ResourceType.POKOK_BALAK) ActionType.TEBANG_KAYU else ActionType.KUTIP_SUMBER
                 settler.targetNodeId = node.id
@@ -752,6 +797,64 @@ class SettlerBrain(private val rng: FastRng) {
                 settler.thoughtText = "Menziarahi pusara ${ancestorGrave.inscription.ifBlank { "leluhur klan" }}."
                 settler.decisionCooldown = 3.2f
             })
+        }
+
+        // E3. Misi Ekspedisi Peneroka ke Tapak Misteri di hujung peta (tiada had jarak!)
+        val activeExplorers = world.settlers.count { it.isAlive && it.currentAction == ActionType.EKSPEDISI }
+        if (activeExplorers < 3 &&
+            settler.ageYears >= world.config.adultAge &&
+            !settler.isChief &&
+            settler.pregnancyTimer < 0f &&
+            settler.health > 75f &&
+            settler.hunger < 55f &&
+            settler.thirst < 55f &&
+            settler.energy > 55f
+        ) {
+            val hasBoat = world.hasRiverTransport(settler)
+            val targetSite = world.mysterySites
+                .filter { !it.discovered && world.canReach(settler.x, settler.y, it.x, it.y, hasBoat) }
+                .minByOrNull { hypot(it.x - settler.x, it.y - settler.y) }
+            if (targetSite != null) {
+                val isExplorerType = settler.traits.contains(Trait.INGIN_TAHU) || settler.traits.contains(Trait.BERANI) || settler.iq >= 64
+                val expWeight = if (isExplorerType) 34 else 14
+                candidates.add(expWeight to {
+                    if (settler.totalFoodInBag() < 2) settler.addItem(ItemType.DAGING_SALAI, 2)
+                    settler.expeditionSiteId = targetSite.id
+                    settler.currentAction = ActionType.EKSPEDISI
+                    settler.targetX = targetSite.x
+                    settler.targetY = targetSite.y
+                    settler.thoughtText = "Memulakan ekspedisi jauh merentas peta mencari ${targetSite.type.label}!"
+                    settler.decisionCooldown = 6.0f
+                    world.spawnFloatingIcon("🗺️", settler.x, settler.y)
+                })
+            }
+        }
+
+        // E4. Misi Berani: Bersihkan Sarang Pemangsa di pinggir hutan liar
+        val isWellArmed = settler.countItem(ItemType.ALAT_GANGSA) > 0 || settler.countItem(ItemType.LEMBING) > 0 || settler.countItem(ItemType.KAPAK_BATU) > 0
+        if (isWellArmed &&
+            settler.ageYears >= world.config.adultAge &&
+            settler.pregnancyTimer < 0f &&
+            settler.health > 75f &&
+            (settler.traits.contains(Trait.BERANI) || settler.countItem(ItemType.ALAT_GANGSA) > 0) &&
+            world.settlers.count { it.isAlive && it.currentAction == ActionType.SERANG_SARANG } < 2
+        ) {
+            val hasBoat = world.hasRiverTransport(settler)
+            val den = world.predatorDens
+                .filter { world.canReach(settler.x, settler.y, it.x, it.y, hasBoat) }
+                .minByOrNull { hypot(it.x - settler.x, it.y - settler.y) }
+            if (den != null && hypot(den.x - settler.x, den.y - settler.y) <= 130f) {
+                candidates.add(22 to {
+                    if (settler.totalFoodInBag() < 2) settler.addItem(ItemType.DAGING_SALAI, 1)
+                    settler.targetDenId = den.id
+                    settler.currentAction = ActionType.SERANG_SARANG
+                    settler.targetX = den.x
+                    settler.targetY = den.y
+                    settler.thoughtText = "Berangkat menghapuskan Sarang Pemangsa di hutan liar!"
+                    settler.decisionCooldown = 5.0f
+                    world.spawnFloatingIcon("🔥", settler.x, settler.y)
+                })
+            }
         }
 
         // F. Merantau / Meneroka
@@ -829,6 +932,9 @@ class SettlerBrain(private val rng: FastRng) {
         }
         if (settler.countItem(ItemType.TANAH_LIAT) < clayTarget && settler.iq >= 50) {
             list.add(ResourceType.TANAH_LIAT)
+        }
+        if (settler.countItem(ItemType.BIJIH_LOGAM) < 2 && (settler.iq >= 58 || world.civStage.stageNumber >= CivStage.TUKANG.stageNumber)) {
+            list.add(ResourceType.BIJIH_LOGAM)
         }
         val herbTarget = if (isAdvancedEra && settler.iq >= 62) 3 else 2
         val hasYoungKids = settler.childrenIds.isNotEmpty()

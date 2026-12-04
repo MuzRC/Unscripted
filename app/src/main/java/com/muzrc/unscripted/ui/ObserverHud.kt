@@ -226,6 +226,7 @@ fun ObserverHud(
                                 MapOverlayMode.KESUBURAN -> "Hijau: Subur • Emas: Kebun"
                                 MapOverlayMode.DENAI -> "Oren: Denai • Biru: Jambatan"
                                 MapOverlayMode.HUBUNGAN -> "Hijau: Damai • Merah: Musuh"
+                                MapOverlayMode.WILAYAH -> "Warna: Kerajaan • Ungu: Misteri • Merah: Sarang"
                                 MapOverlayMode.NORMAL -> ""
                             }
                             Box(
@@ -589,12 +590,28 @@ private fun MinimapOverlay(
                 }
             }
 
-            for (v in engine.villages) {
+            for (site in engine.mysterySites) {
                 drawCircle(
-                    color = when (v.id) { 1 -> Color(0xFFFFD166); 2 -> Color(0xFF4FC3F7); else -> Color(0xFF69F0AE) },
-                    radius = 4f,
+                    color = if (site.discovered) Color(0xFF69F0AE) else Color(0xFFCE93D8),
+                    radius = 2.8f,
+                    center = Offset(site.x * sx, site.y * sy)
+                )
+            }
+            for (den in engine.predatorDens) {
+                drawCircle(
+                    color = Color(0xFFFF5252),
+                    radius = 2.5f,
+                    center = Offset(den.x * sx, den.y * sy)
+                )
+            }
+            for (v in engine.villages) {
+                val k = v.kingdomId?.let { kid -> engine.kingdoms.firstOrNull { it.id == kid } }
+                val col = if (k != null) Color(k.colorHex) else when (v.id) { 1 -> Color(0xFFFFD166); 2 -> Color(0xFF4FC3F7); else -> Color(0xFF69F0AE) }
+                drawCircle(
+                    color = col,
+                    radius = if (k != null && k.capitalVillageId == v.id) 5f else 4f,
                     center = Offset(v.centerX * sx, v.centerY * sy),
-                    style = Stroke(width = 1.5f)
+                    style = Stroke(width = 1.6f)
                 )
             }
 

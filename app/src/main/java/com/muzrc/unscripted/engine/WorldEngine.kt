@@ -67,6 +67,7 @@ class WorldEngine(
 
     // Lightweight terrain arrays: 0=rumput, 1=air sungai, 2=pasir/tebing, 3=batu
     lateinit var terrain: ByteArray
+    lateinit var biomes: ByteArray
     lateinit var footpaths: ByteArray
     private var riverMinY: IntArray = IntArray(1)
     private var riverMaxY: IntArray = IntArray(1)
@@ -102,6 +103,9 @@ class WorldEngine(
     val structures = mutableListOf<Structure>()
     val wildlife = mutableListOf<Wildlife>()
     val villages = mutableListOf<VillageInfo>()
+    val kingdoms = mutableListOf<KingdomInfo>()
+    val mysterySites = mutableListOf<MysterySite>()
+    val predatorDens = mutableListOf<PredatorDen>()
     val wildfires = mutableListOf<FireSpot>()
     val floatingIcons = mutableListOf<FloatingIcon>()
     val particles = mutableListOf<WorldParticle>()
@@ -218,12 +222,16 @@ class WorldEngine(
         config = newConfig
         val n = gridSize
         terrain = ByteArray(n * n)
+        biomes = ByteArray(n * n)
         footpaths = ByteArray(n * n)
         settlers.clear()
         resources.clear()
         structures.clear()
         wildlife.clear()
         villages.clear()
+        kingdoms.clear()
+        mysterySites.clear()
+        predatorDens.clear()
         wildfires.clear()
         floatingIcons.clear()
         particles.clear()
@@ -277,6 +285,7 @@ class WorldEngine(
         }
 
         computeRiverBounds()
+        generateBiomesGrid(n)
         NativeSimBridge.setTerrain(n, terrain)
         completedBridgeSegmentIds.clear()
         completedBridgeCrossings.clear()
@@ -307,6 +316,8 @@ class WorldEngine(
         spawnNodes(ResourceType.TANAH_LIAT, clayCount, 5, mapRng, preferBank = true)
         spawnNodes(ResourceType.HERBA, herbCount, 3, mapRng, preferBank = false)
         spawnNodes(ResourceType.RUMPUT_KERING, (n * 0.35f).toInt(), 4, mapRng, preferBank = false)
+        spawnBiomeNodes(ResourceType.BIJIH_LOGAM, BiomeType.BUKIT_BERBATU, (n * 0.16f).toInt().coerceIn(14, 52), 5, mapRng)
+        spawnBiomeNodes(ResourceType.HERBA, BiomeType.HUTAN_RIMBA, (n * 0.14f).toInt().coerceIn(10, 36), 4, mapRng)
 
         // 3. Zon mendarat dekat tebing sungai
         val centerX = n / 2f
@@ -410,6 +421,8 @@ class WorldEngine(
             "${config.pioneerCount} perintis melangkah ke ${config.terrainPreset.label} $toolDesc. Kisah tamadun bermula.",
             centerX, spawnY, 9
         )
+        spawnMysterySites(mapRng, centerX, spawnY)
+        spawnPredatorDens(mapRng, centerX, spawnY)
         recordCurrentYearMetrics()
         syncAmbientNpcs()
     }
@@ -514,6 +527,7 @@ class WorldEngine(
             updateSettlers(dt)
             socialGenetics.updateAll(this, dt)
             updateWildlife(dt)
+            updatePredatorDens(dt)
             updateResources(dt)
             updateAmbientNpcs(dt)
 
@@ -584,6 +598,7 @@ class WorldEngine(
                 updateSettlers(dt)
                 socialGenetics.updateAll(this, dt)
                 updateWildlife(dt)
+            updatePredatorDens(dt)
                 updateResources(dt)
 
                 for (v in villages) {
@@ -840,6 +855,9 @@ class WorldEngine(
         val sickCount = settlers.count { it.isAlive && (it.ailment != AilmentType.NONE || it.health < 70f) }
         val healWeight = if (sickCount >= 2 || currentSeason == Season.KEMARAU) 26 else 12
         pool.add(WorldEventType.HUJAN_PENAWAR to healWeight)
+        if (villages.isNotEmpty() && currentYear >= 2) {
+            pool.add(WorldEventType.NOMAD_ASING to 16)
+        }
 
         // --- CALON BENCANA (Hanya bermula Tahun 2+, dan tidak melampau bila populasi kecil) ---
         val allowDisasters = currentYear >= 2 && settlers.size >= 6
@@ -887,6 +905,7 @@ class WorldEngine(
             WorldEventType.RIBUT_TAUFAN -> 45f
             WorldEventType.SERANGAN_BELALANG -> 45f
             WorldEventType.MUSIM_BUAH -> 55f
+            WorldEventType.NOMAD_ASING -> 26f
         }
 
         var headline = ""
@@ -1067,6 +1086,43 @@ class WorldEngine(
                 playDiscoverySound()
                 spawnFloatingIcon("🌈", ex, ey)
             }
+            WorldEventType.NOMAD_ASING -> {
+                val targetV = anchorVillage
+                val vName = targetV?.name ?: "Tebing Sungai"
+                val isFriendly = cryptoRng.nextInt(100) < 68
+                if (isFriendly) {
+                    headline = "Kumpulan Nomad Asing singgah berdagang di $vName! Mereka menghadiahkan bijih logam & herba langka."
+                    val recipient = settlers.firstOrNull { it.isAlive && it.villageId == (targetV?.id ?: 1) }
+                    recipient?.addItem(ItemType.BIJIH_LOGAM, 2)
+                    recipient?.addItem(ItemType.HERBA, 2)
+                    recipient?.addItem(ItemType.DAGING_SALAI, 2)
+                    for (s in settlers) {
+                        if (s.isAlive && s.villageId == (targetV?.id ?: 1)) {
+                            s.morale = (s.morale + 10f).coerceAtMost(100f)
+                        }
+                    }
+                    playDiscoverySound()
+                    spawnFloatingIcon("🐪", ex, ey)
+                } else {
+                    val hasDefense = structures.any {
+                        (it.type == StructureType.MENARA_KAWAL || it.type == StructureType.PAGAR_KAYU) &&
+                            hypot(it.x - ex, it.y - ey) <= 22f
+                    }
+                    if (hasDefense) {
+                        headline = "Kumpulan Nomad penceroboh cuba menghampiri $vName, namun berundur melihat kawalan pagar & menara!"
+                    } else {
+                        val store = structures.firstOrNull {
+                            (it.type == StructureType.JELAPANG || it.type == StructureType.RAK_SALAI) &&
+                                it.villageId == (targetV?.id ?: 1) && it.storedFood > 0
+                        }
+                        if (store != null) {
+                            store.storedFood = (store.storedFood - 4).coerceAtLeast(0)
+                        }
+                        headline = "Kumpulan Nomad Asing menceroboh pinggir $vName dan melarikan sedikit bekalan stor!"
+                    }
+                    spawnFloatingIcon("⚔️", ex, ey)
+                }
+            }
         }
 
         activeEvent = ActiveWorldEvent(type, durationSec, durationSec, ex, ey, headline)
@@ -1182,7 +1238,8 @@ class WorldEngine(
                         Season.KEMARAU -> 0.35f
                         Season.DINGIN -> 0.7f
                     }
-                    st.cropProgress = (st.cropProgress + growthRate * dt).coerceAtMost(100f)
+                    val biomeBoost = if (getBiomeAt(st.x, st.y) == BiomeType.LEMBAH_SUBUR) 1.4f else 1.0f
+                    st.cropProgress = (st.cropProgress + growthRate * biomeBoost * dt).coerceAtMost(100f)
                 }
                 StructureType.SEMAIAN_POKOK -> {
                     // Membesar perlahan dari tunas -> pokok muda -> pokok matang (~1 hingga 2 tahun simulasi)
@@ -1251,7 +1308,7 @@ class WorldEngine(
             val code = when (st.type) {
                 StructureType.RUMAH_AGAM -> 1
                 StructureType.RUMAH_BATU -> 2
-                StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN -> 3
+                StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN, StructureType.PONDOK_SINGGAH -> 3
                 StructureType.UNGGUN_API -> 4
                 StructureType.BALAI_AGUNG -> 5
                 StructureType.RUMAH_UBAT -> 6
@@ -1468,7 +1525,7 @@ class WorldEngine(
             }
 
             // Bekalan perjalanan automatik semasa ekspedisi Hijrah supaya perintis selamat sampai
-            if (s.currentAction == ActionType.HIJRAH) {
+            if (s.currentAction == ActionType.HIJRAH || s.currentAction == ActionType.EKSPEDISI || s.currentAction == ActionType.SERANG_SARANG || s.currentAction == ActionType.KARAVAN) {
                 if (s.hunger >= 68f) {
                     when {
                         s.removeItem(ItemType.DAGING_SALAI, 1) -> s.hunger = (s.hunger - 52f).coerceAtLeast(10f)
@@ -1484,6 +1541,17 @@ class WorldEngine(
             }
 
             // Halakan laluan melalui Jambatan Kayu bersambung penuh jika sasaran di seberang sungai
+            // Singgah pantas di Pondok Singgah semasa perantauan jauh untuk pulihkan tenaga
+            if ((s.currentAction == ActionType.EKSPEDISI || s.currentAction == ActionType.KARAVAN || s.currentAction == ActionType.HIJRAH) && (s.energy < 70f || s.hunger > 55f)) {
+                val nearWaystation = structures.any { it.type == StructureType.PONDOK_SINGGAH && abs(it.x - s.x) < 4.5f && abs(it.y - s.y) < 4.5f }
+                if (nearWaystation) {
+                    s.energy = (s.energy + 12f * dt).coerceAtMost(100f)
+                    s.hunger = (s.hunger - 8f * dt).coerceAtLeast(15f)
+                    s.thirst = (s.thirst - 10f * dt).coerceAtLeast(10f)
+                }
+            }
+
+            val hasBoat = hasRiverTransport(s)
             val mySide = getRiverSide(s.x, s.y)
             val tgtSide = getRiverSide(s.targetX, s.targetY)
             var navX = s.targetX
@@ -1491,7 +1559,10 @@ class WorldEngine(
             var blockedByRiver = false
             if (mySide != 0 && tgtSide != 0 && mySide != tgtSide) {
                 val bridge = completedBridgeCrossings.minByOrNull { abs(it.first - s.x) + abs(it.first - s.targetX) }
-                if (bridge != null) {
+                if (hasBoat) {
+                    navX = s.targetX
+                    navY = s.targetY
+                } else if (bridge != null) {
                     val (bx, northY, southY) = bridge
                     val entryY = if (mySide < 0) northY else southY
                     val exitY = if (mySide < 0) southY else northY
@@ -1531,10 +1602,13 @@ class WorldEngine(
             val onWater = isWater(s.x, s.y)
             val onBridge = onWater && isOnCompletedBridge(s.x, s.y)
             val moveSpeed = when {
+                onWater && !onBridge && hasBoat -> 6.4f
                 onBridge -> 4.6f
                 onWater -> 1.8f
                 s.currentAction == ActionType.LARI -> 6.8f
                 s.currentAction == ActionType.LINDUNG -> 5.9f
+                s.currentAction == ActionType.EKSPEDISI -> 5.2f
+                s.currentAction == ActionType.SERANG_SARANG -> 5.4f
                 s.currentAction == ActionType.HIJRAH -> 4.9f
                 s.currentAction == ActionType.JAGA_ANAK -> 4.8f
                 s.ailment != AilmentType.NONE -> 2.4f
@@ -1544,7 +1618,8 @@ class WorldEngine(
             }
 
             val arrivalThreshold = when (s.currentAction) {
-                ActionType.LINDUNG -> 2.5f
+                ActionType.LINDUNG, ActionType.SERANG_SARANG -> 2.6f
+                ActionType.EKSPEDISI -> 2.2f
                 ActionType.JAGA_ANAK, ActionType.RAWAT_RAKAN -> 2.4f
                 else -> 0.7f
             }
@@ -1552,7 +1627,7 @@ class WorldEngine(
                 val stepDist = min(navDist, moveSpeed * dt)
                 val nx = (s.x + (dx / navDist) * stepDist).coerceIn(2f, gridSize - 3f)
                 val ny = (s.y + (dy / navDist) * stepDist).coerceIn(2f, gridSize - 3f)
-                val canStep = !isWater(nx, ny) || isOnCompletedBridge(nx, ny)
+                val canStep = !isWater(nx, ny) || isOnCompletedBridge(nx, ny) || hasBoat
                 if (canStep) {
                     s.x = nx
                     s.y = ny
@@ -1624,6 +1699,98 @@ class WorldEngine(
 
     private fun executeArrivalAction(s: Settler, dt: Float) {
         when (s.currentAction) {
+            ActionType.EKSPEDISI -> {
+                val site = s.expeditionSiteId?.let { sid -> mysterySites.firstOrNull { it.id == sid } }
+                if (site != null && !site.discovered) {
+                    site.discovered = true
+                    site.discoveredBy = s.displayName
+                    site.discoveredYear = currentYear
+                    val rewardText = when (site.type) {
+                        MysterySiteType.GUA_PURBA -> {
+                            s.iq = (s.iq + 10).coerceAtMost(99)
+                            s.knownCrafts.add(ItemType.ALAT_GANGSA)
+                            s.knownCrafts.add(ItemType.PERAHU_KAYU)
+                            if (s.title.isBlank()) s.title = "Peneroka Purba"
+                            "IQ +10 & membuka rahsia Perahu Kayu serta Alat Gangsa"
+                        }
+                        MysterySiteType.MATA_AIR_PANAS -> {
+                            s.health = 100f
+                            s.ailment = AilmentType.NONE
+                            s.ailmentSeverity = 0f
+                            s.addItem(ItemType.HERBA, 3)
+                            if (s.title.isBlank()) s.title = "Pencari Penawar"
+                            "kesihatan pulih penuh & membawa pulang 3 Herba langka"
+                        }
+                        MysterySiteType.BATU_MONOLIT -> {
+                            s.iq = (s.iq + 12).coerceAtMost(99)
+                            s.curiosity = 100f
+                            if (s.title.isBlank()) s.title = "Ahli Bintang"
+                            "IQ +12 & inspirasi ilmu bintang"
+                        }
+                        MysterySiteType.LOMBONG_LAMA -> {
+                            s.addItem(ItemType.BIJIH_LOGAM, 4)
+                            resources.add(ResourceNode(nextEntityId++, ResourceType.BIJIH_LOGAM, (site.x + 2f).coerceIn(4f, gridSize - 5f), (site.y + 1.5f).coerceIn(4f, gridSize - 5f), 8, 8))
+                            if (s.title.isBlank()) s.title = "Peneroka Lombong"
+                            "membawa pulang 4 Bijih Logam & membuka urat lombong"
+                        }
+                    }
+                    s.morale = 100f
+                    broadcastRespect(s.id, s.villageId, 16f)
+                    playDiscoverySound()
+                    spawnFloatingIcon(site.type.icon, site.x, site.y)
+                    s.addDiary("T$currentYear: Menemui ${site.type.label} ($rewardText).")
+                    chronicle.recordHistoric(
+                        currentYear, currentDay,
+                        "${site.type.icon} Penemuan Agung! ${s.displayName} ${site.type.loreNote} ($rewardText)!",
+                        site.x, site.y, 9
+                    )
+                    s.thoughtText = "Berjaya menemui ${site.type.label}! Pulang membawa berita agung!"
+                }
+                s.expeditionSiteId = null
+                val homeV = villages.firstOrNull { it.id == s.villageId }
+                s.targetX = homeV?.centerX ?: s.x
+                s.targetY = homeV?.centerY ?: s.y
+                s.currentAction = ActionType.MERANTAU
+                s.decisionCooldown = 2.5f
+            }
+            ActionType.SERANG_SARANG -> {
+                val den = s.targetDenId?.let { did -> predatorDens.firstOrNull { it.id == did } }
+                if (den != null && hypot(den.x - s.x, den.y - s.y) <= 3.2f) {
+                    val dmg = when {
+                        s.countItem(ItemType.ALAT_GANGSA) > 0 -> 65f
+                        s.countItem(ItemType.LEMBING) > 0 -> 45f
+                        else -> 32f
+                    }
+                    den.hp -= dmg
+                    spawnFloatingIcon("🔥", den.x, den.y)
+                    playGatherSound()
+                    if (cryptoRng.nextInt(100) < 30) {
+                        s.health = (s.health - 8f).coerceAtLeast(15f)
+                    }
+                    if (den.hp <= 0f) {
+                        predatorDens.remove(den)
+                        s.addItem(ItemType.DAGING_MENTAH, 2)
+                        s.addItem(ItemType.KULIT, 2)
+                        s.huntsCompleted++
+                        broadcastRespect(s.id, s.villageId, 14f)
+                        if (s.title.isBlank()) s.title = "Pemusnah Sarang"
+                        s.addDiary("T$currentYear: Memusnahkan Sarang Pemangsa di hutan liar.")
+                        chronicle.recordHistoric(
+                            currentYear, currentDay,
+                            "🔥 ${s.displayName} berjaya memusnahkan Sarang Pemangsa di hutan liar demi keselamatan kampung!",
+                            den.x, den.y, 8
+                        )
+                        playDiscoverySound()
+                        s.targetDenId = null
+                        s.currentAction = ActionType.IDLE
+                        s.decisionCooldown = 1.5f
+                    }
+                } else {
+                    s.targetDenId = null
+                    s.currentAction = ActionType.IDLE
+                    s.decisionCooldown = 0f
+                }
+            }
             ActionType.HIJRAH -> {
                 s.migrationTargetX = -1f
                 s.migrationTargetY = -1f
@@ -1745,6 +1912,7 @@ class WorldEngine(
                     val dPred = hypot(pred.x - s.x, pred.y - s.y)
                     if (dPred <= 3.0f) {
                         val weaponDmg = when {
+                            s.countItem(ItemType.ALAT_GANGSA) > 0 -> 82f
                             s.countItem(ItemType.LEMBING) > 0 -> 58f
                             s.countItem(ItemType.KAPAK_BATU) > 0 -> 48f
                             s.countItem(ItemType.OBOR_API) > 0 -> 46f
@@ -1912,7 +2080,7 @@ class WorldEngine(
                 }
                 val node = s.targetNodeId?.let { id -> resources.firstOrNull { it.id == id } }
                 if (node != null && node.amount > 0) {
-                    val hasAxe = s.countItem(ItemType.KAPAK_BATU) > 0
+                    val hasAxe = s.countItem(ItemType.ALAT_GANGSA) > 0 || s.countItem(ItemType.KAPAK_BATU) > 0
                     val chance = if (node.type == ResourceType.POKOK_BALAK && !hasAxe) 35 else 85
                     if (cryptoRng.nextInt(100) < chance) {
                         node.amount--
@@ -1935,6 +2103,10 @@ class WorldEngine(
                             ResourceType.ROTAN -> ItemType.ROTAN
                             ResourceType.HERBA -> ItemType.HERBA
                             ResourceType.RUMPUT_KERING -> ItemType.RUMPUT_KERING
+                            ResourceType.BIJIH_LOGAM -> {
+                                playGatherSound()
+                                ItemType.BIJIH_LOGAM
+                            }
                         }
                         s.addItem(gained, 1)
                         if (node.amount <= 0 && (node.type == ResourceType.POKOK_BALAK || node.type == ResourceType.SEMAK_BUAH)) {
@@ -1963,7 +2135,7 @@ class WorldEngine(
                 if (prey != null) {
                     val dist = hypot(prey.x - s.x, prey.y - s.y)
                     if (dist < 2.2f) {
-                        val successRate = if (s.countItem(ItemType.LEMBING) > 0) 75 else 35
+                        val successRate = when { s.countItem(ItemType.ALAT_GANGSA) > 0 -> 90; s.countItem(ItemType.LEMBING) > 0 -> 75; else -> 35 }
                         if (cryptoRng.nextInt(100) < successRate) {
                             wildlife.remove(prey)
                             s.addItem(ItemType.DAGING_MENTAH, 2)
@@ -2147,6 +2319,8 @@ class WorldEngine(
                     ItemType.KAPAK_BATU -> "Pengukir Batu Pertama"
                     ItemType.PERIUK_TANAH -> "Bapa Pertukangan"
                     ItemType.CANGKUL -> "Perintis Tani"
+                    ItemType.ALAT_GANGSA -> "Pandai Besi Pertama"
+                    ItemType.PERAHU_KAYU -> "Nakhoda Pertama"
                     else -> "Perintis Cipta"
                 }
             }
@@ -2173,6 +2347,8 @@ class WorldEngine(
         val floatEmoji = when (type) {
             StructureType.SEMAIAN_POKOK -> "🌱"
             StructureType.JAMBATAN_KAYU -> "🌉"
+            StructureType.JETI_KAYU -> "⚓"
+            StructureType.PONDOK_SINGGAH -> "🏕️"
             else -> "💡"
         }
         spawnFloatingIcon(floatEmoji, placeX, placeY)
@@ -2190,6 +2366,8 @@ class WorldEngine(
                     StructureType.PASAR_BARTER -> "Saudagar Perintis"
                     StructureType.MENARA_KAWAL -> "Benteng Sempadan"
                     StructureType.BALAI_AGUNG -> "Arkitek Persekutuan"
+                    StructureType.JETI_KAYU -> "Pembina Pelabuhan"
+                    StructureType.PONDOK_SINGGAH -> "Penjaga Laluan"
                     else -> ""
                 }
             }
@@ -2439,7 +2617,7 @@ class WorldEngine(
     private fun reorganizeStrayBuildings() {
         val avgIq = if (settlers.isEmpty()) 55 else settlers.map { it.iq }.average().toInt()
         val houseTypes = setOf(StructureType.PONDOK_DAUN, StructureType.PONDOK_KEKAL, StructureType.RUMAH_BATU, StructureType.RUMAH_AGAM)
-        val staticTypes = setOf(StructureType.JAMBATAN_KAYU, StructureType.PAGAR_KAYU, StructureType.BATU_NISAN, StructureType.SEMAIAN_POKOK)
+        val staticTypes = setOf(StructureType.JAMBATAN_KAYU, StructureType.PAGAR_KAYU, StructureType.BATU_NISAN, StructureType.SEMAIAN_POKOK, StructureType.JETI_KAYU, StructureType.PONDOK_SINGGAH)
 
         // Fasa 1: Pangkas binaan berlebihan per kampung daripada save lama (selamatkan stok makanan!)
         val keptAll = mutableListOf<Structure>()
@@ -2448,7 +2626,7 @@ class WorldEngine(
         for (vid in villageIds) {
             val vStructs = structures.filter { it.villageId == vid }
             // Kekalkan jambatan, pagar, pusara & semaian (had 10 semaian)
-            keptAll.addAll(vStructs.filter { it.type in setOf(StructureType.JAMBATAN_KAYU, StructureType.PAGAR_KAYU, StructureType.BATU_NISAN) })
+            keptAll.addAll(vStructs.filter { it.type in setOf(StructureType.JAMBATAN_KAYU, StructureType.PAGAR_KAYU, StructureType.BATU_NISAN, StructureType.JETI_KAYU, StructureType.PONDOK_SINGGAH) })
             keptAll.addAll(vStructs.filter { it.type == StructureType.SEMAIAN_POKOK }.take(10))
 
             // Kekalkan sehingga 10 rumah terbaik per kampung (utamakan taraf paling tinggi)
@@ -3033,11 +3211,16 @@ class WorldEngine(
         return false
     }
 
-    fun canReach(fromX: Float, fromY: Float, toX: Float, toY: Float): Boolean {
+    fun hasAnyJetty(): Boolean = structures.any { it.type == StructureType.JETI_KAYU }
+
+    fun hasRiverTransport(s: Settler): Boolean =
+        s.countItem(ItemType.PERAHU_KAYU) > 0 || hasAnyJetty()
+
+    fun canReach(fromX: Float, fromY: Float, toX: Float, toY: Float, hasBoat: Boolean = false): Boolean {
         val s1 = getRiverSide(fromX, fromY)
         val s2 = getRiverSide(toX, toY)
         if (s1 == 0 || s2 == 0 || s1 == s2) return true
-        return completedBridgeCrossings.isNotEmpty()
+        return completedBridgeCrossings.isNotEmpty() || hasBoat || hasAnyJetty()
     }
 
     fun rebuildBridgeConnectivity() {
@@ -3370,7 +3553,9 @@ class WorldEngine(
             // Bonus sumber pokok & buah berdekatan
             val nearTrees = resources.count { it.amount > 0 && it.type == ResourceType.POKOK_BALAK && hypot(it.x - dryX, it.y - dryY) <= 24f }
             val nearFood = resources.count { it.amount > 0 && it.type == ResourceType.SEMAK_BUAH && hypot(it.x - dryX, it.y - dryY) <= 24f }
-            score += min(nearTrees, 8) * 3f + min(nearFood, 6) * 4f
+            val nearMetal = resources.count { it.amount > 0 && it.type == ResourceType.BIJIH_LOGAM && hypot(it.x - dryX, it.y - dryY) <= 26f }
+            val nearDiscoveredSite = mysterySites.any { it.discovered && hypot(it.x - dryX, it.y - dryY) <= 28f }
+            score += min(nearTrees, 8) * 3f + min(nearFood, 6) * 4f + min(nearMetal, 4) * 7f + (if (nearDiscoveredSite) 28f else 0f)
             // Jangan pilih terlalu jauh hujung dunia jika ada tempat bagus yang lebih munasabah untuk berjalan kaki
             if (fromX >= 0f && fromY >= 0f) {
                 val marchDist = hypot(dryX - fromX, dryY - fromY)
@@ -3424,12 +3609,12 @@ class WorldEngine(
         return bestX to bestY
     }
 
-    fun findNearestResource(x: Float, y: Float, types: List<ResourceType>, maxDist: Float): ResourceNode? {
+    fun findNearestResource(x: Float, y: Float, types: List<ResourceType>, maxDist: Float, hasBoat: Boolean = false): ResourceNode? {
         var best: ResourceNode? = null
         var bestD = maxDist
         for (r in resources) {
             if (r.amount <= 0 || r.type !in types) continue
-            if (!canReach(x, y, r.x, r.y)) continue
+            if (!canReach(x, y, r.x, r.y, hasBoat)) continue
             val d = hypot(r.x - x, r.y - y)
             if (d < bestD) {
                 bestD = d
@@ -3499,6 +3684,174 @@ class WorldEngine(
         )
     }
 
+
+    fun getBiomeAt(x: Float, y: Float): BiomeType {
+        if (!::biomes.isInitialized || biomes.isEmpty()) return BiomeType.LEMBAH_SUBUR
+        val n = gridSize
+        val gx = x.toInt().coerceIn(0, n - 1)
+        val gy = y.toInt().coerceIn(0, n - 1)
+        return BiomeType.fromCode(biomes[gy * n + gx])
+    }
+
+    private fun generateBiomesGrid(n: Int) {
+        biomes = ByteArray(n * n)
+        val seed = config.seedToLong()
+        val phaseA = ((seed and 0xFFL).toFloat() / 255f) * 6.28f
+        val phaseB = (((seed ushr 8) and 0xFFL).toFloat() / 255f) * 6.28f
+        val scale = (2.0 * PI) / max(40, n)
+        for (gy in 0 until n) {
+            for (gx in 0 until n) {
+                val distRiver = min(abs(gy - riverMinY[gx]), abs(gy - riverMaxY[gx]))
+                val bCode: Byte = if (distRiver <= 14) {
+                    BiomeType.LEMBAH_SUBUR.code
+                } else {
+                    val v1 = sin(gx * scale * 1.4 + phaseA) * cos(gy * scale * 1.3 + phaseB)
+                    val v2 = sin((gx + gy) * scale * 0.9 + phaseB)
+                    val nVal = (v1 + v2 * 0.6).toFloat()
+                    when {
+                        nVal > 0.36f -> BiomeType.BUKIT_BERBATU.code
+                        nVal < -0.28f -> BiomeType.HUTAN_RIMBA.code
+                        else -> BiomeType.PADANG_BURUAN.code
+                    }
+                }
+                biomes[gy * n + gx] = bCode
+            }
+        }
+    }
+
+    private fun spawnBiomeNodes(type: ResourceType, targetBiome: BiomeType, count: Int, maxAmt: Int, rng: Random) {
+        val n = gridSize
+        var placed = 0
+        var tries = 0
+        while (placed < count && tries < count * 20) {
+            tries++
+            val x = 6 + rng.nextInt(max(1, n - 12))
+            val y = 6 + rng.nextInt(max(1, n - 12))
+            val idx = y * n + x
+            if (terrain[idx] == 1.toByte()) continue
+            if (biomes[idx] != targetBiome.code && tries < count * 14) continue
+            resources.add(
+                ResourceNode(
+                    id = nextEntityId++,
+                    type = type,
+                    x = x + rng.nextFloat(),
+                    y = y + rng.nextFloat(),
+                    amount = maxAmt,
+                    maxAmount = maxAmt
+                )
+            )
+            placed++
+        }
+    }
+
+    private fun spawnMysterySites(rng: Random, avoidX: Float, avoidY: Float) {
+        val n = gridSize
+        val targetCount = when (config.mapSize) {
+            MapSizePreset.SEDERHANA -> 4
+            MapSizePreset.LUAS -> 5
+            MapSizePreset.RAKSASA -> 6
+        }
+        val minDistFromStart = n * 0.28f
+        val types = MysterySiteType.entries
+        for (i in 0 until targetCount) {
+            val sType = types[i % types.size]
+            for (attempt in 0..80) {
+                val rx = 12f + rng.nextFloat() * (n - 24f)
+                val ry = 12f + rng.nextFloat() * (n - 24f)
+                if (isWater(rx, ry)) continue
+                val (dx, dy) = findNearestDryBuildSpot(rx, ry)
+                if (hypot(dx - avoidX, dy - avoidY) < minDistFromStart) continue
+                if (mysterySites.any { hypot(it.x - dx, it.y - dy) < n * 0.22f }) continue
+                mysterySites.add(MysterySite(nextEntityId++, sType, dx, dy))
+                break
+            }
+        }
+    }
+
+    private fun spawnPredatorDens(rng: Random, avoidX: Float, avoidY: Float) {
+        if (config.wildlifePreset == WildlifePreset.JINAK) return
+        val n = gridSize
+        val targetDens = when (config.mapSize) {
+            MapSizePreset.SEDERHANA -> 2
+            MapSizePreset.LUAS -> 3
+            MapSizePreset.RAKSASA -> 4
+        }
+        val minDist = n * 0.30f
+        for (i in 0 until targetDens) {
+            for (attempt in 0..80) {
+                val rx = 10f + rng.nextFloat() * (n - 20f)
+                val ry = 10f + rng.nextFloat() * (n - 20f)
+                if (isWater(rx, ry)) continue
+                val (dx, dy) = findNearestDryBuildSpot(rx, ry)
+                if (hypot(dx - avoidX, dy - avoidY) < minDist) continue
+                if (villages.any { hypot(it.centerX - dx, it.centerY - dy) < 35f }) continue
+                if (predatorDens.any { hypot(it.x - dx, it.y - dy) < 40f }) continue
+                predatorDens.add(PredatorDen(nextEntityId++, dx, dy, hp = 100f, spawnCooldown = 45f + rng.nextFloat() * 40f))
+                break
+            }
+        }
+    }
+
+    private fun updatePredatorDens(dt: Float) {
+        if (predatorDens.isEmpty() || config.wildlifePreset == WildlifePreset.JINAK) return
+        val maxPredators = when (config.wildlifePreset) {
+            WildlifePreset.GANAS -> 14
+            WildlifePreset.SEIMBANG -> 7
+            WildlifePreset.JINAK -> 0
+        }
+        val curPreds = wildlife.count { it.kind.isPredator }
+        for (den in predatorDens) {
+            den.spawnCooldown -= dt
+            if (den.spawnCooldown <= 0f) {
+                den.spawnCooldown = 95f + cryptoRng.nextFloat() * 65f
+                if (curPreds < maxPredators) {
+                    wildlife.add(Wildlife(nextEntityId++, WildlifeKind.PEMANGSA_MALAM, den.x, den.y, den.x, den.y))
+                }
+            }
+        }
+    }
+
+    fun findNearestJettySpot(villageId: Int): Pair<Float, Float>? {
+        val v = villages.firstOrNull { it.id == villageId } ?: return null
+        val n = gridSize
+        val vSide = getRiverSide(v.centerX, v.centerY)
+        val cx = v.centerX.toInt().coerceIn(8, n - 9)
+        var bestSpot: Pair<Float, Float>? = null
+        var bestDist = 42f
+        for (tx in max(6, cx - 24)..min(n - 7, cx + 24) step 2) {
+            val edgeY = if (vSide < 0) (riverMinY[tx] - 1).coerceIn(3, n - 4) else (riverMaxY[tx] + 1).coerceIn(3, n - 4)
+            if (terrain[edgeY * n + tx] == 1.toByte()) continue
+            val fx = tx + 0.5f
+            val fy = edgeY + 0.5f
+            if (structures.any { hypot(it.x - fx, it.y - fy) < 3.5f }) continue
+            val d = hypot(fx - v.centerX, fy - v.centerY)
+            if (d < bestDist) {
+                bestDist = d
+                bestSpot = fx to fy
+            }
+        }
+        return bestSpot
+    }
+
+    fun findWaystationSpot(villageId: Int): Pair<Float, Float>? {
+        val v = villages.firstOrNull { it.id == villageId } ?: return null
+        val otherV = villages.filter { it.id != villageId }.minByOrNull { hypot(it.centerX - v.centerX, it.centerY - v.centerY) }
+        val targetX: Float
+        val targetY: Float
+        if (otherV != null && hypot(otherV.centerX - v.centerX, otherV.centerY - v.centerY) >= 34f) {
+            targetX = (v.centerX + otherV.centerX) / 2f
+            targetY = (v.centerY + otherV.centerY) / 2f
+        } else {
+            val site = mysterySites.minByOrNull { hypot(it.x - v.centerX, it.y - v.centerY) } ?: return null
+            targetX = (v.centerX + site.x) / 2f
+            targetY = (v.centerY + site.y) / 2f
+        }
+        val (dx, dy) = findNearestDryBuildSpot(targetX, targetY)
+        if (structures.any { it.type == StructureType.PONDOK_SINGGAH && hypot(it.x - dx, it.y - dy) < 24f }) return null
+        if (villages.any { hypot(it.centerX - dx, it.centerY - dy) < 16f }) return null
+        return dx to dy
+    }
+
     @Synchronized
     fun exportStateJson(): JSONObject = JSONObject().apply {
         put("formatVersion", 2)
@@ -3518,6 +3871,9 @@ class WorldEngine(
         put("structures", JSONArray(structures.map { it.toJson() }))
         put("wildlife", JSONArray(wildlife.map { it.toJson() }))
         put("villages", JSONArray(villages.map { it.toJson() }))
+        put("kingdoms", JSONArray(kingdoms.map { it.toJson() }))
+        put("mysterySites", JSONArray(mysterySites.map { it.toJson() }))
+        put("predatorDens", JSONArray(predatorDens.map { it.toJson() }))
         put("wildfires", JSONArray(wildfires.map { it.toJson() }))
         put("chronicle", chronicle.toJson())
         activeEvent?.let { put("activeEvent", it.toJson()) }
@@ -3593,8 +3949,36 @@ class WorldEngine(
             }
         }
 
-        // Bina semula sempadan sungai, semak jambatan bersambung penuh & alihkan binaan save lama keluar dari sungai
+        kingdoms.clear()
+        root.optJSONArray("kingdoms")?.let { arr ->
+            for (i in 0 until arr.length()) kingdoms.add(KingdomInfo.fromJson(arr.getJSONObject(i)))
+        }
+        val loadedSites = root.optJSONArray("mysterySites")
+        if (loadedSites != null && loadedSites.length() > 0) {
+            mysterySites.clear()
+            for (i in 0 until loadedSites.length()) mysterySites.add(MysterySite.fromJson(loadedSites.getJSONObject(i)))
+        }
+        val loadedDens = root.optJSONArray("predatorDens")
+        if (loadedDens != null) {
+            predatorDens.clear()
+            for (i in 0 until loadedDens.length()) predatorDens.add(PredatorDen.fromJson(loadedDens.getJSONObject(i)))
+        }
+
+        // Bina semula sempadan sungai, bioma, tapak misteri (jika save lama) & alihkan binaan save lama keluar dari sungai
         computeRiverBounds()
+        generateBiomesGrid(gridSize)
+        val upgradeRng = Random(config.seedToLong() xor 0x5A3CL)
+        if (resources.none { it.type == ResourceType.BIJIH_LOGAM }) {
+            spawnBiomeNodes(ResourceType.BIJIH_LOGAM, BiomeType.BUKIT_BERBATU, (gridSize * 0.14f).toInt().coerceIn(12, 42), 5, upgradeRng)
+        }
+        if (mysterySites.isEmpty()) {
+            val v1 = villages.firstOrNull()
+            spawnMysterySites(upgradeRng, v1?.centerX ?: (gridSize / 2f), v1?.centerY ?: (gridSize / 2f))
+        }
+        if (loadedDens == null && predatorDens.isEmpty()) {
+            val v1 = villages.firstOrNull()
+            spawnPredatorDens(upgradeRng, v1?.centerX ?: (gridSize / 2f), v1?.centerY ?: (gridSize / 2f))
+        }
         NativeSimBridge.setTerrain(gridSize, terrain)
         cleanupScatteredBridges()
         sanitizeStructuresAndSettlersOutOfWater()

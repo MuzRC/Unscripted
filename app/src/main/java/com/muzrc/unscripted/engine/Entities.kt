@@ -7,7 +7,8 @@ enum class MapOverlayMode(val label: String, val shortLabel: String) {
     NORMAL("Peta Biasa", "Biasa"),
     KESUBURAN("Peta Kesuburan", "Subur"),
     DENAI("Peta Denai & Laluan", "Denai"),
-    HUBUNGAN("Peta Hubungan Kampung", "Hubungan")
+    HUBUNGAN("Peta Hubungan Kampung", "Hubungan"),
+    WILAYAH("Peta Wilayah & Kerajaan", "Wilayah")
 }
 
 enum class Gender(val symbol: String) {
@@ -48,6 +49,17 @@ enum class WeatherType(val label: String) {
     KEMARAU_TERIK("Kemarau Terik"),
     MALAM_DINGIN("Malam Dingin")
 }
+enum class BiomeType(val code: Byte, val label: String) {
+    LEMBAH_SUBUR(0, "Lembah Subur"),
+    BUKIT_BERBATU(1, "Bukit Berbatu"),
+    HUTAN_RIMBA(2, "Hutan Rimba"),
+    PADANG_BURUAN(3, "Padang Buruan");
+
+    companion object {
+        fun fromCode(c: Byte): BiomeType = entries.firstOrNull { it.code == c } ?: LEMBAH_SUBUR
+    }
+}
+
 
 enum class CivStage(val stageNumber: Int, val label: String) {
     NOMAD(1, "Kelompok Nomad"),
@@ -66,7 +78,8 @@ enum class ResourceType(val label: String) {
     TANAH_LIAT("Tanah Liat"),
     ROTAN("Rotan & Akar"),
     HERBA("Herba Hutan"),
-    RUMPUT_KERING("Rumput Kering")
+    RUMPUT_KERING("Rumput Kering"),
+    BIJIH_LOGAM("Bijih Logam")
 }
 
 enum class ItemType(val label: String) {
@@ -94,7 +107,10 @@ enum class ItemType(val label: String) {
     PERIUK_TANAH("Periuk Tanah"),
     KENDI_AIR("Kendi Air"),
     PAKAIAN_KULIT("Pakaian Kulit"),
-    CANGKUL("Cangkul Primitif")
+    CANGKUL("Cangkul Primitif"),
+    BIJIH_LOGAM("Bijih Logam"),
+    ALAT_GANGSA("Alat Gangsa"),
+    PERAHU_KAYU("Perahu Kayu")
 }
 
 enum class StructureType(val label: String) {
@@ -117,7 +133,9 @@ enum class StructureType(val label: String) {
     PASAR_BARTER("Pasar Pekan"),
     // Bangunan Era Persekutuan Penempatan (Tahap 5)
     MENARA_KAWAL("Menara Kawalan"),
-    BALAI_AGUNG("Balai Persekutuan")
+    BALAI_AGUNG("Balai Persekutuan"),
+    JETI_KAYU("Jeti Sungai"),
+    PONDOK_SINGGAH("Pondok Singgah")
 }
 
 enum class ActionType(val label: String, val icon: String) {
@@ -144,7 +162,9 @@ enum class ActionType(val label: String, val icon: String) {
     MERANTAU("Meneroka kawasan", "🧭"),
     JAGA_ANAK("Menjaga & menyuap anak", "🍼"),
     LINDUNG("Melindungi dari pemangsa!", "🛡️"),
-    LARI("Melarikan diri!", "⚠️")
+    LARI("Melarikan diri!", "⚠️"),
+    EKSPEDISI("Ekspedisi Peneroka", "🗺️"),
+    SERANG_SARANG("Bersihkan Sarang Pemangsa!", "🔥")
 }
 
 enum class WildlifeKind(val label: String, val isPredator: Boolean) {
@@ -209,7 +229,8 @@ data class VillageInfo(
     val foundedYear: Int,
     var chiefId: Int? = null,
     var festivalTimer: Float = 0f,
-    var festivalReason: String = ""
+    var festivalReason: String = "",
+    var kingdomId: Int? = null
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -221,6 +242,7 @@ data class VillageInfo(
         if (chiefId != null) put("chiefId", chiefId)
         put("festivalTimer", festivalTimer.toDouble())
         put("festivalReason", festivalReason)
+        if (kingdomId != null) put("kingdomId", kingdomId)
     }
 
     companion object {
@@ -233,7 +255,99 @@ data class VillageInfo(
             foundedYear = obj.optInt("foundedYear", 1),
             chiefId = if (obj.has("chiefId")) obj.getInt("chiefId") else null,
             festivalTimer = obj.optDouble("festivalTimer", 0.0).toFloat(),
-            festivalReason = obj.optString("festivalReason", "")
+            festivalReason = obj.optString("festivalReason", ""),
+            kingdomId = if (obj.has("kingdomId")) obj.getInt("kingdomId") else null
+        )
+    }
+}
+
+enum class MysterySiteType(val label: String, val icon: String, val loreNote: String) {
+    GUA_PURBA("Gua Purba", "🕳️", "menemui lukisan dinding & rahsia ilmu kuno di Gua Purba"),
+    MATA_AIR_PANAS("Mata Air Panas", "♨️", "menemui kolam Mata Air Panas berkhasiat penyembuh"),
+    BATU_MONOLIT("Batu Monolit", "🗿", "mentafsir ukiran bintang pada Batu Monolit gergasi"),
+    LOMBONG_LAMA("Lombong Lama", "⛏️", "menjumpai urat bijih logam berharga di Lombong Lama")
+}
+
+data class MysterySite(
+    val id: Int,
+    val type: MysterySiteType,
+    val x: Float,
+    val y: Float,
+    var discovered: Boolean = false,
+    var discoveredBy: String = "",
+    var discoveredYear: Int = 0
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("type", type.name)
+        put("x", x.toDouble())
+        put("y", y.toDouble())
+        put("discovered", discovered)
+        put("discoveredBy", discoveredBy)
+        put("discoveredYear", discoveredYear)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): MysterySite = MysterySite(
+            id = obj.getInt("id"),
+            type = runCatching { MysterySiteType.valueOf(obj.getString("type")) }.getOrDefault(MysterySiteType.GUA_PURBA),
+            x = obj.getDouble("x").toFloat(),
+            y = obj.getDouble("y").toFloat(),
+            discovered = obj.optBoolean("discovered", false),
+            discoveredBy = obj.optString("discoveredBy", ""),
+            discoveredYear = obj.optInt("discoveredYear", 0)
+        )
+    }
+}
+
+data class PredatorDen(
+    val id: Int,
+    val x: Float,
+    val y: Float,
+    var hp: Float = 100f,
+    var spawnCooldown: Float = 35f
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("x", x.toDouble())
+        put("y", y.toDouble())
+        put("hp", hp.toDouble())
+        put("spawnCooldown", spawnCooldown.toDouble())
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): PredatorDen = PredatorDen(
+            id = obj.getInt("id"),
+            x = obj.getDouble("x").toFloat(),
+            y = obj.getDouble("y").toFloat(),
+            hp = obj.optDouble("hp", 100.0).toFloat(),
+            spawnCooldown = obj.optDouble("spawnCooldown", 35.0).toFloat()
+        )
+    }
+}
+
+data class KingdomInfo(
+    val id: Int,
+    var name: String,
+    var colorHex: Long,
+    var capitalVillageId: Int,
+    val foundedYear: Int
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("name", name)
+        put("colorHex", colorHex)
+        put("capitalVillageId", capitalVillageId)
+        put("foundedYear", foundedYear)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): KingdomInfo = KingdomInfo(
+            id = obj.getInt("id"),
+            name = obj.optString("name", "Kerajaan Lembah"),
+            colorHex = obj.optLong("colorHex", 0xFFFFD166),
+            capitalVillageId = obj.optInt("capitalVillageId", 1),
+            foundedYear = obj.optInt("foundedYear", 1)
         )
     }
 }
@@ -248,7 +362,8 @@ enum class WorldEventType(val label: String, val icon: String, val isDisaster: B
     MUSIM_BUAH("Musim Buah Melimpah", "🌸", false),
     HUJAN_METEOR("Hujan Meteor Bertuah", "🌠", false),
     PENGEMBARA_BIJAK("Pengembara Bijaksana", "🧭", false),
-    HUJAN_PENAWAR("Embun Penawar", "🌈", false)
+    HUJAN_PENAWAR("Embun Penawar", "🌈", false),
+    NOMAD_ASING("Kumpulan Nomad Asing", "🐪", false)
 }
 
 data class ActiveWorldEvent(
@@ -432,7 +547,7 @@ data class Settler(
     val gender: Gender,
     val generation: Int = 1,
     var ageYears: Float = 18f,
-    val iq: Int = 60,
+    var iq: Int = 60,
     val traits: MutableSet<Trait> = mutableSetOf(),
     val skinColorHex: Long = 0xFFD9A679,
     val clothesColorHex: Long = 0xFF4A7C59,
@@ -464,6 +579,8 @@ data class Settler(
     var migrationTargetX: Float = -1f,
     var migrationTargetY: Float = -1f,
     var caravanTargetVillageId: Int? = null,
+    var expeditionSiteId: Int? = null,
+    var targetDenId: Int? = null,
 
     // State & Brain Guards
     var currentAction: ActionType = ActionType.IDLE,
@@ -498,7 +615,9 @@ data class Settler(
 ) {
     fun addItem(item: ItemType, qty: Int = 1) {
         inventory[item] = (inventory[item] ?: 0) + qty
-        if (equippedTool == null && item in listOf(
+        if (item == ItemType.ALAT_GANGSA) {
+            equippedTool = item
+        } else if (equippedTool == null && item in listOf(
                 ItemType.KAPAK_BATU, ItemType.LEMBING, ItemType.PISAU_BATU, ItemType.OBOR_API, ItemType.TUKUL_BATU, ItemType.CANGKUL
             )
         ) {
@@ -584,6 +703,7 @@ data class Settler(
         put("knownCrafts", JSONArray(knownCrafts.map { it.name }))
         put("knownStructures", JSONArray(knownStructures.map { it.name }))
         if (equippedTool != null) put("equippedTool", equippedTool!!.name)
+        if (expeditionSiteId != null) put("expeditionSiteId", expeditionSiteId)
         if (spouseId != null) put("spouseId", spouseId)
         put("parentIds", JSONArray(parentIds))
         put("childrenIds", JSONArray(childrenIds))
@@ -680,6 +800,7 @@ data class Settler(
                 thoughtText = obj.optString("thoughtText", "Meninjau kawasan..."),
                 villageId = obj.optInt("villageId", 1),
                 title = obj.optString("title", ""),
+                expeditionSiteId = if (obj.has("expeditionSiteId")) obj.getInt("expeditionSiteId") else null,
                 inventory = invMap,
                 knownCrafts = kc,
                 knownStructures = ks,
