@@ -30,6 +30,11 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
+private val NPC_SHIRT_PALETTE = arrayOf(
+    Color(0xFF6B8E78), Color(0xFF8C7A6B), Color(0xFF5C7E96), Color(0xFFA67C52),
+    Color(0xFF7D6B8E), Color(0xFF966B6B), Color(0xFF6F8A5B), Color(0xFF7A858C)
+)
+
 class CameraState(
     var worldX: Float = 125f,
     var worldY: Float = 125f,
@@ -572,14 +577,14 @@ fun WorldCanvas(
                     val isComplete = st.id in engine.completedBridgeSegmentIds
                     val deckCol = if (isComplete) Color(0xFF8B634B) else Color(0xCC5E4638)
                     val railCol = if (isComplete) Color(0xFFD7CCC8) else Color(0xAAFFB74D)
-                    drawRect(Color(0x40000000), topLeft = Offset(p.x - z * 0.62f, p.y - z * 0.76f), size = Size(z * 1.32f, z * 1.62f))
-                    drawRect(deckCol, topLeft = Offset(p.x - z * 0.58f, p.y - z * 0.80f), size = Size(z * 1.16f, z * 1.60f))
-                    for (py in listOf(-0.58f, -0.20f, 0.20f, 0.58f)) {
+                    drawRect(Color(0x40000000), topLeft = Offset(p.x - z * 0.62f, p.y - z * 0.84f), size = Size(z * 1.32f, z * 1.78f))
+                    drawRect(deckCol, topLeft = Offset(p.x - z * 0.58f, p.y - z * 0.88f), size = Size(z * 1.16f, z * 1.76f))
+                    for (py in listOf(-0.62f, -0.22f, 0.22f, 0.62f)) {
                         drawLine(Color(0xFF4E342E), Offset(p.x - z * 0.58f, p.y + z * py), Offset(p.x + z * 0.58f, p.y + z * py), strokeWidth = max(1.4f, z * 0.08f))
                     }
                     // Susur kayu kiri & kanan
-                    drawLine(railCol, Offset(p.x - z * 0.58f, p.y - z * 0.80f), Offset(p.x - z * 0.58f, p.y + z * 0.80f), strokeWidth = max(2f, z * 0.10f))
-                    drawLine(railCol, Offset(p.x + z * 0.58f, p.y - z * 0.80f), Offset(p.x + z * 0.58f, p.y + z * 0.80f), strokeWidth = max(2f, z * 0.10f))
+                    drawLine(railCol, Offset(p.x - z * 0.58f, p.y - z * 0.88f), Offset(p.x - z * 0.58f, p.y + z * 0.88f), strokeWidth = max(2f, z * 0.10f))
+                    drawLine(railCol, Offset(p.x + z * 0.58f, p.y - z * 0.88f), Offset(p.x + z * 0.58f, p.y + z * 0.88f), strokeWidth = max(2f, z * 0.10f))
                     if (!isComplete) {
                         // Tanda pembinaan dalam proses (belum bersambung penuh ke tebing seberang)
                         drawCircle(Color(0xDDFFB74D), radius = max(1.8f, z * 0.10f), center = p)
@@ -917,10 +922,7 @@ fun WorldCanvas(
 
         // 4B. Warga Kampung Tambahan (NPC Ultra-Ringan — Viewport Culling + Zoom LOD, jimat GPU & bateri)
         if (engine.npcCount > 0) {
-            val npcShirtPalette = arrayOf(
-                Color(0xFF6B8E78), Color(0xFF8C7A6B), Color(0xFF5C7E96), Color(0xFFA67C52),
-                Color(0xFF7D6B8E), Color(0xFF966B6B), Color(0xFF6F8A5B), Color(0xFF7A858C)
-            )
+
             val npcSkinCol = Color(0xFFD2A074)
             val npcHairCol = Color(0xFF2B211A)
             val npcCountNow = engine.npcCount
@@ -930,7 +932,7 @@ fun WorldCanvas(
                 val ny = engine.npcY[i]
                 if (nx < minGx - 1 || nx > maxGx + 1 || ny < minGy - 1 || ny > maxGy + 1) continue
                 val np = toScreen(nx, ny)
-                val shirt = npcShirtPalette[engine.npcColorIdx[i].toInt() and 7]
+                val shirt = NPC_SHIRT_PALETTE[engine.npcColorIdx[i].toInt() and 7]
                 val zn = z * 0.84f
 
                 if (z < 18f) {

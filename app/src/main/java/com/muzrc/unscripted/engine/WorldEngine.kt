@@ -2173,17 +2173,27 @@ class WorldEngine(
 
     /**
      * Perancangan Zon Kampung berasaskan IQ & Tahap Tamadun:
-     * - IQ tinggi (>=48) / Kampung+: Rumah disusun kemas berderet dalam 1 Zon Perumahan di dalam pagar kampung.
-     * - Kemudahan teras (Unggun, Pasar, Balai, Perigi) di tengah kampung.
-     * - Kebun, Stor & Bengkel di zon kemudahan bersebelahan.
-     * - Semaian Pokok di zon luar pagar supaya hutan tumbuh tanpa menyemakkan kawasan rumah.
+     * - Semua zon mengembang MENJAUHI sungai (ke daratan kering) — tidak sesekali menembak ke dalam air.
+     * - Zon Teras (Unggun, Balai, Pasar, Perigi) di pusat kampung.
+     * - Zon Perumahan berderet kemas di kawasan kediaman (Baris 1 & 2).
+     * - Zon Kemudahan & Kebun di sayap Barat & Timur pada sebelah darat yang sama.
+     * - Spiral carian anti-tindih memastikan TIADA bangunan bertindih atas satu sama lain.
      */
-    fun findOrganizedBuildSpot(type: StructureType, villageId: Int, builderIq: Int, fallbackX: Float, fallbackY: Float): Pair<Float, Float> {
+    fun findOrganizedBuildSpot(
+        type: StructureType,
+        villageId: Int,
+        builderIq: Int,
+        fallbackX: Float,
+        fallbackY: Float,
+        occupiedList: List<Structure> = structures
+    ): Pair<Float, Float> {
         val v = villages.firstOrNull { it.id == villageId } ?: return findNearestDryBuildSpot(fallbackX, fallbackY)
         val cx = v.centerX
         val cy = v.centerY
         val villageSide = getRiverSide(cx, cy)
         val n = gridSize
+        // Arah menjauhi sungai (-1 = ke Utara jika kampung di Utara sungai, +1 = ke Selatan jika di Selatan sungai)
+        val dirAway = if (villageSide < 0) -1f else 1f
 
         fun isValidPlot(px: Float, py: Float, minSpacing: Float): Boolean {
             if (px < 4f || px > n - 5f || py < 4f || py > n - 5f) return false
@@ -2197,51 +2207,45 @@ class WorldEngine(
             if (touchesWater) return false
             val side = getRiverSide(px, py)
             if (villageSide != 0 && side != 0 && side != villageSide) return false
-            return structures.none { st ->
+            return occupiedList.none { st ->
                 st.type != StructureType.BATU_NISAN && hypot(st.x - px, st.y - py) < minSpacing
             }
         }
 
-        // 1. Zon Hutan Semula (Luar Pagar Kampung, radius 15..25)
+        // 1. Zon Hutan Semula (Luar Pagar Kampung, radius 15..25 di sebelah darat yang sama)
         if (type == StructureType.SEMAIAN_POKOK) {
-            for (attempt in 0..24) {
+            for (attempt in 0..28) {
                 val ang = cryptoRng.nextFloat() * 6.283f
                 val dist = 15.5f + cryptoRng.nextFloat() * 10f
                 val px = (cx + cos(ang.toDouble()).toFloat() * dist).coerceIn(5f, n - 6f)
                 val py = (cy + sin(ang.toDouble()).toFloat() * dist).coerceIn(5f, n - 6f)
                 if (isValidPlot(px, py, 2.4f)) return px to py
             }
-            return findNearestDryBuildSpot(fallbackX, fallbackY)
         }
 
-        // 2. Zon Perumahan Terancang (Rumah berkumpul rapat & teratur di satu kawasan kediaman)
+        // 2. Zon Perumahan Terancang (Berderet kemas menjauhi sungai dengan lorong kampung)
         val isHouse = type in listOf(StructureType.PONDOK_DAUN, StructureType.PONDOK_KEKAL, StructureType.RUMAH_BATU, StructureType.RUMAH_AGAM)
         if (isHouse) {
             val isOrganized = builderIq >= 48 || civStage.stageNumber >= CivStage.KAMPUNG.stageNumber
             if (isOrganized) {
-                // Tentukan arah zon perumahan yang menjauhi sungai (utara jika kampung di utara sungai, selatan jika di selatan)
-                val dirY = if (villageSide < 0) -1f else 1f
-                // Grid lot perumahan kemas: 2-3 baris berderet, jarak 3.2 petak, ada lorong di tengah, semua dalam pagar (±11)
                 val residentialPlots = listOf(
                     // Baris 1 (kawasan utama kediaman)
-                    -7.2f to (dirY * 4.2f),
-                    -4.0f to (dirY * 4.2f),
-                    -0.8f to (dirY * 4.2f),
-                    2.4f to (dirY * 4.2f),
-                    5.6f to (dirY * 4.2f),
-                    8.8f to (dirY * 4.2f),
+                    -6.4f to (dirAway * 3.8f),
+                    -3.2f to (dirAway * 3.8f),
+                    0.0f to (dirAway * 3.8f),
+                    3.2f to (dirAway * 3.8f),
+                    6.4f to (dirAway * 3.8f),
                     // Baris 2 (seberang lorong kampung)
-                    -7.2f to (dirY * 7.8f),
-                    -4.0f to (dirY * 7.8f),
-                    -0.8f to (dirY * 7.8f),
-                    2.4f to (dirY * 7.8f),
-                    5.6f to (dirY * 7.8f),
-                    8.8f to (dirY * 7.8f),
-                    // Baris sandaran (sisi Barat/Timur jika baris utama penuh)
-                    -8.5f to 0.2f,
-                    -8.5f to (-dirY * 3.4f),
-                    8.5f to 0.2f,
-                    8.5f to (-dirY * 3.4f)
+                    -6.4f to (dirAway * 7.4f),
+                    -3.2f to (dirAway * 7.4f),
+                    0.0f to (dirAway * 7.4f),
+                    3.2f to (dirAway * 7.4f),
+                    6.4f to (dirAway * 7.4f),
+                    // Baris 3 (tambahan dalam pagar)
+                    -4.8f to (dirAway * 10.4f),
+                    -1.6f to (dirAway * 10.4f),
+                    1.6f to (dirAway * 10.4f),
+                    4.8f to (dirAway * 10.4f)
                 )
                 for ((ox, oy) in residentialPlots) {
                     val px = cx + ox
@@ -2249,13 +2253,12 @@ class WorldEngine(
                     if (isValidPlot(px, py, 2.55f)) return px to py
                 }
             } else {
-                // IQ masih rendah & zaman nomad -> masih dalam lingkungan kampung (tidak lagi di hujung hutan)
-                for (attempt in 0..20) {
+                for (attempt in 0..24) {
                     val ang = cryptoRng.nextFloat() * 6.283f
-                    val dist = 4.2f + cryptoRng.nextFloat() * 5.2f
+                    val dist = 3.5f + cryptoRng.nextFloat() * 5.8f
                     val px = cx + cos(ang.toDouble()).toFloat() * dist
                     val py = cy + sin(ang.toDouble()).toFloat() * dist
-                    if (isValidPlot(px, py, 2.5f)) return px to py
+                    if (isValidPlot(px, py, 2.55f)) return px to py
                 }
             }
         }
@@ -2264,67 +2267,151 @@ class WorldEngine(
         val isCore = type in listOf(StructureType.UNGGUN_API, StructureType.BALAI_AGUNG, StructureType.PASAR_BARTER, StructureType.PERIGI)
         if (isCore) {
             val coreSlots = listOf(
-                0f to 0f,
-                3.2f to 0f,
-                -3.2f to 0f,
-                0f to -2.8f,
-                0f to 2.8f,
-                3.4f to -2.6f,
-                -3.4f to -2.6f
+                0f to (dirAway * 0.4f),
+                3.2f to (dirAway * 0.6f),
+                -3.2f to (dirAway * 0.6f),
+                0f to (dirAway * 2.6f),
+                6.2f to (dirAway * 0.8f),
+                -6.2f to (dirAway * 0.8f)
             )
             for ((ox, oy) in coreSlots) {
                 val px = cx + ox
                 val py = cy + oy
-                if (isValidPlot(px, py, 2.4f)) return px to py
+                if (isValidPlot(px, py, 2.5f)) return px to py
             }
         }
 
-        // 4. Zon Kemudahan & Pertanian (berkelompok kemas berhampiran pusat, dalam pagar)
-        val dirFarmY = if (villageSide < 0) 1f else -1f
+        // 4. Zon Kemudahan & Pertanian (Sayap Barat & Timur di daratan kering — sentiasa menjauhi sungai!)
         val utilitySlots = listOf(
-            -6.8f to (dirFarmY * 3.2f),
-            -3.6f to (dirFarmY * 3.2f),
-            -0.4f to (dirFarmY * 3.2f),
-            2.8f to (dirFarmY * 3.2f),
-            6.0f to (dirFarmY * 3.2f),
-            -6.8f to (dirFarmY * 6.4f),
-            -3.6f to (dirFarmY * 6.4f),
-            -0.4f to (dirFarmY * 6.4f),
-            2.8f to (dirFarmY * 6.4f),
-            6.0f to (dirFarmY * 6.4f),
-            -9.2f to (dirFarmY * 1.2f),
-            9.2f to (dirFarmY * 1.2f)
+            // Sayap Barat (Kebun & Bengkel)
+            -9.6f to (dirAway * 2.2f),
+            -9.6f to (dirAway * 5.4f),
+            -9.6f to (dirAway * 8.6f),
+            -6.4f to (dirAway * 1.0f),
+            // Sayap Timur (Stor, Jelapang & Klinik)
+            9.6f to (dirAway * 2.2f),
+            9.6f to (dirAway * 5.4f),
+            9.6f to (dirAway * 8.6f),
+            6.4f to (dirAway * 1.0f),
+            // Barisan belakang dalam pagar
+            -8.2f to (dirAway * 10.6f),
+            8.2f to (dirAway * 10.6f),
+            -3.0f to (dirAway * 1.2f),
+            3.0f to (dirAway * 1.2f)
         )
         for ((ox, oy) in utilitySlots) {
             val px = cx + ox
             val py = cy + oy
-            if (isValidPlot(px, py, 2.35f)) return px to py
+            if (isValidPlot(px, py, 2.45f)) return px to py
         }
 
-        // Sandaran: cari tanah kering terdekat dengan pusat kampung (bukan tempat rawak)
-        return findNearestDryBuildSpot(cx + (cryptoRng.nextFloat() - 0.5f) * 8f, cy + (cryptoRng.nextFloat() - 0.5f) * 8f)
+        // 5. Sandaran Spiral Anti-Tindih (Cari petak darat kosong berjarak >= 2.4 petak supaya TIADA bangunan bertindih!)
+        for (radiusStep in 3..20) {
+            val r = radiusStep.toFloat() * 1.35f
+            val points = max(8, radiusStep * 4)
+            for (k in 0 until points) {
+                val ang = (2.0 * PI * k) / points
+                val px = (cx + cos(ang).toFloat() * r).coerceIn(4f, n - 5f)
+                val py = (cy + sin(ang).toFloat() * r).coerceIn(4f, n - 5f)
+                if (isValidPlot(px, py, 2.4f)) return px to py
+            }
+        }
+        return findNearestDryBuildSpot(cx, cy + dirAway * 5f)
     }
 
     /**
-     * Untuk save lama: tarik masuk rumah & kemudahan kampung yang tersesat jauh ke dalam zon kampung yang terancang.
+     * Untuk save lama:
+     * 1) Pangkas binaan berlebihan hasil sistem lama (kekalkan yang terbaik & pindahkan stok makanan stor supaya tidak hilang).
+     * 2) Urai binaan yang bertindih di pusat kampung, tersesat jauh, atau berada di seberang sungai ke lot zon kampung yang bersih.
      */
     private fun reorganizeStrayBuildings() {
         val avgIq = if (settlers.isEmpty()) 55 else settlers.map { it.iq }.average().toInt()
         val houseTypes = setOf(StructureType.PONDOK_DAUN, StructureType.PONDOK_KEKAL, StructureType.RUMAH_BATU, StructureType.RUMAH_AGAM)
-        val keepFarTypes = setOf(StructureType.JAMBATAN_KAYU, StructureType.PAGAR_KAYU, StructureType.BATU_NISAN, StructureType.SEMAIAN_POKOK, StructureType.MENARA_KAWAL)
+        val staticTypes = setOf(StructureType.JAMBATAN_KAYU, StructureType.PAGAR_KAYU, StructureType.BATU_NISAN, StructureType.SEMAIAN_POKOK)
 
-        for (i in structures.indices) {
-            val st = structures[i]
-            if (st.type in keepFarTypes) continue
-            val v = villages.firstOrNull { it.id == st.villageId } ?: villages.firstOrNull() ?: continue
-            val dCenter = hypot(st.x - v.centerX, st.y - v.centerY)
-            // Jika rumah atau kemudahan kampung berada terlalu jauh (> 12.5 petak dari pusat kampung), susun masuk ke zon kampung
-            val maxAllowed = if (st.type in houseTypes) 11.5f else 13.0f
-            if (dCenter > maxAllowed) {
-                val (nx, ny) = findOrganizedBuildSpot(st.type, v.id, max(avgIq, 55), v.centerX, v.centerY)
-                structures[i] = st.copy(x = nx, y = ny)
+        // Fasa 1: Pangkas binaan berlebihan per kampung daripada save lama (selamatkan stok makanan!)
+        val keptAll = mutableListOf<Structure>()
+        val villageIds = structures.map { it.villageId }.distinct()
+
+        for (vid in villageIds) {
+            val vStructs = structures.filter { it.villageId == vid }
+            // Kekalkan jambatan, pagar, pusara & semaian (had 10 semaian)
+            keptAll.addAll(vStructs.filter { it.type in setOf(StructureType.JAMBATAN_KAYU, StructureType.PAGAR_KAYU, StructureType.BATU_NISAN) })
+            keptAll.addAll(vStructs.filter { it.type == StructureType.SEMAIAN_POKOK }.take(10))
+
+            // Kekalkan sehingga 10 rumah terbaik per kampung (utamakan taraf paling tinggi)
+            val housesSorted = vStructs
+                .filter { it.type in houseTypes }
+                .sortedByDescending {
+                    when (it.type) {
+                        StructureType.RUMAH_AGAM -> 4
+                        StructureType.RUMAH_BATU -> 3
+                        StructureType.PONDOK_KEKAL -> 2
+                        else -> 1
+                    }
+                }
+            keptAll.addAll(housesSorted.take(10))
+
+            // Kumpul semua stok makanan dari stor sebelum pangkas stor berlebihan
+            val extraFoodPool = vStructs.filter { it.type == StructureType.RAK_SALAI || it.type == StructureType.JELAPANG }
+            val keptJelapang = extraFoodPool.filter { it.type == StructureType.JELAPANG }.sortedByDescending { it.storedFood }.take(1)
+            val keptRak = extraFoodPool.filter { it.type == StructureType.RAK_SALAI }.sortedByDescending { it.storedFood }.take(2)
+            val keptStores = keptJelapang + keptRak
+            val prunedFood = extraFoodPool.filter { it !in keptStores }.sumOf { it.storedFood }
+            if (prunedFood > 0 && keptStores.isNotEmpty()) {
+                keptStores.first().storedFood += prunedFood
+            }
+            keptAll.addAll(keptStores)
+
+            // Hadkan binaan fungsi lain mengikut had per kampung
+            val perTypeCaps = mapOf(
+                StructureType.UNGGUN_API to 1,
+                StructureType.PERIGI to 1,
+                StructureType.BENGKEL_TUKANG to 1,
+                StructureType.RUMAH_UBAT to 1,
+                StructureType.PASAR_BARTER to 1,
+                StructureType.BALAI_AGUNG to 1,
+                StructureType.MENARA_KAWAL to 2,
+                StructureType.PETAK_TANAMAN to 4
+            )
+            for ((t, cap) in perTypeCaps) {
+                val list = vStructs.filter { it.type == t }
+                    .sortedByDescending { if (t == StructureType.UNGGUN_API) it.fuel else if (t == StructureType.PETAK_TANAMAN) it.cropProgress else it.durability }
+                keptAll.addAll(list.take(cap))
             }
         }
+
+        // Fasa 2: Urai mana-mana bangunan yang bertindih, terlalu jauh, atau di seberang sungai ke lot terancang
+        val placed = mutableListOf<Structure>()
+        // Masukkan jambatan, pagar, pusara & semaian dahulu
+        placed.addAll(keptAll.filter { it.type in staticTypes })
+
+        val toPlace = keptAll.filter { it.type !in staticTypes }
+        for (st in toPlace) {
+            val v = villages.firstOrNull { it.id == st.villageId } ?: villages.firstOrNull()
+            if (v == null) {
+                placed.add(st)
+                continue
+            }
+            val villageSide = getRiverSide(v.centerX, v.centerY)
+            val stSide = getRiverSide(st.x, st.y)
+            val wrongSide = villageSide != 0 && stSide != 0 && stSide != villageSide
+            val dCenter = hypot(st.x - v.centerX, st.y - v.centerY)
+            val maxAllowed = if (st.type in houseTypes) 11.5f else 12.5f
+            val overlapsExisting = placed.any { o ->
+                o.type != StructureType.BATU_NISAN && hypot(o.x - st.x, o.y - st.y) < 2.25f
+            }
+
+            if (wrongSide || dCenter > maxAllowed || overlapsExisting) {
+                val (nx, ny) = findOrganizedBuildSpot(st.type, v.id, max(avgIq, 55), v.centerX, v.centerY, occupiedList = placed)
+                placed.add(st.copy(x = nx, y = ny))
+            } else {
+                placed.add(st)
+            }
+        }
+
+        structures.clear()
+        structures.addAll(placed)
     }
 
     // --- SISTEM PAGAR PERIMETER KAMPUNG (SEGI EMPAT & OKTAGON + 2 PINTU GERBANG) ---
@@ -2337,8 +2424,8 @@ class WorldEngine(
 
         if (v.id % 2 == 1) {
             // Bentuk 1: Kubu Segi Empat Berkubu di sekeliling kampung (2 pintu gerbang di Timur & Barat)
-            val hw = 13.5f
-            val hh = 11.5f
+            val hw = 14.0f
+            val hh = 12.5f
             val step = 1.9f
             var x = cx - hw
             while (x <= cx + hw + 0.1f) {
@@ -2492,9 +2579,9 @@ class WorldEngine(
             for (h in houses) {
                 target += when (h.type) {
                     StructureType.PONDOK_DAUN -> 2
-                    StructureType.PONDOK_KEKAL -> 4
-                    StructureType.RUMAH_BATU -> 7
-                    StructureType.RUMAH_AGAM -> 12
+                    StructureType.PONDOK_KEKAL -> 3
+                    StructureType.RUMAH_BATU -> 5
+                    StructureType.RUMAH_AGAM -> 8
                     else -> 0
                 }
             }
@@ -2853,7 +2940,7 @@ class WorldEngine(
                 val cur = queue.removeFirst()
                 comp.add(cur)
                 for (other in bridges) {
-                    if (other.id !in visited && hypot(other.x - cur.x, other.y - cur.y) <= 2.25f) {
+                    if (other.id !in visited && hypot(other.x - cur.x, other.y - cur.y) <= 1.85f) {
                         visited.add(other.id)
                         queue.add(other)
                     }
