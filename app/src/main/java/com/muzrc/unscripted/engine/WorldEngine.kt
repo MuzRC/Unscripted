@@ -607,7 +607,7 @@ class WorldEngine(
     @Synchronized
     fun runOfflineCatchUp(
         elapsedRealSec: Long,
-        maxHours: Int = 6,
+        maxHours: Int = 48,
         onProgress: (Float) -> Unit = {}
     ): OfflineCatchUpReport {
         val maxSec = maxHours.coerceIn(1, 48) * 3600L

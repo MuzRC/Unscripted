@@ -10,26 +10,39 @@ data class UserSettings(
     val showVillageLabels: Boolean = true,
     val autoSaveIntervalYears: Int = 3,
     val offlineCatchUp: Boolean = true,
-    val maxOfflineHours: Int = 6
+    val maxOfflineHours: Int = 48
 )
 
 class AppPreferences(context: Context) {
     private val prefs = context.getSharedPreferences("unscripted_prefs", Context.MODE_PRIVATE)
 
-    fun load(): UserSettings = UserSettings(
-        isMuted = prefs.getBoolean("isMuted", false),
-        volumeScale = prefs.getFloat("volumeScale", 0.85f).coerceIn(0f, 1f),
-        keepScreenOn = prefs.getBoolean("keepScreenOn", true),
-        showMinimap = prefs.getBoolean("showMinimap", true),
-        showVillageLabels = prefs.getBoolean("showVillageLabels", true),
-        autoSaveIntervalYears = prefs.getInt("autoSaveIntervalYears", 3).let {
-            if (it in listOf(1, 3, 5)) it else 3
-        },
-        offlineCatchUp = prefs.getBoolean("offlineCatchUp", true),
-        maxOfflineHours = prefs.getInt("maxOfflineHours", 6).let {
-            if (it in listOf(2, 6, 12)) it else 6
+    fun load(): UserSettings {
+        val migrated48 = prefs.getBoolean("migrated_offline_48h_default", false)
+        val loadedMaxHours = if (!migrated48) {
+            prefs.edit()
+                .putInt("maxOfflineHours", 48)
+                .putBoolean("migrated_offline_48h_default", true)
+                .apply()
+            48
+        } else {
+            prefs.getInt("maxOfflineHours", 48).let {
+                if (it in listOf(2, 6, 12, 24, 48)) it else 48
+            }
         }
-    )
+
+        return UserSettings(
+            isMuted = prefs.getBoolean("isMuted", false),
+            volumeScale = prefs.getFloat("volumeScale", 0.85f).coerceIn(0f, 1f),
+            keepScreenOn = prefs.getBoolean("keepScreenOn", true),
+            showMinimap = prefs.getBoolean("showMinimap", true),
+            showVillageLabels = prefs.getBoolean("showVillageLabels", true),
+            autoSaveIntervalYears = prefs.getInt("autoSaveIntervalYears", 3).let {
+                if (it in listOf(1, 3, 5)) it else 3
+            },
+            offlineCatchUp = prefs.getBoolean("offlineCatchUp", true),
+            maxOfflineHours = loadedMaxHours
+        )
+    }
 
     fun save(settings: UserSettings) {
         prefs.edit()
@@ -41,6 +54,7 @@ class AppPreferences(context: Context) {
             .putInt("autoSaveIntervalYears", settings.autoSaveIntervalYears)
             .putBoolean("offlineCatchUp", settings.offlineCatchUp)
             .putInt("maxOfflineHours", settings.maxOfflineHours)
+            .putBoolean("migrated_offline_48h_default", true)
             .apply()
     }
 
