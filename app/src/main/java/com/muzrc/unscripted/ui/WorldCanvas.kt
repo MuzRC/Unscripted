@@ -30,6 +30,24 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
+private fun villageAccentColor(villageId: Int): Color = when ((villageId - 1).coerceAtLeast(0) % 6) {
+    0 -> Color(0xFFFFD166) // Emas
+    1 -> Color(0xFF4FC3F7) // Biru Langit
+    2 -> Color(0xFF69F0AE) // Hijau Pudina
+    3 -> Color(0xFFFF8A80) // Merah Karang
+    4 -> Color(0xFFCE93D8) // Ungu Lavender
+    else -> Color(0xFFFFB74D) // Jingga Hangat
+}
+
+private fun villageBorderAndroidColor(villageId: Int): Int = when ((villageId - 1).coerceAtLeast(0) % 6) {
+    0 -> android.graphics.Color.parseColor("#88FFD166")
+    1 -> android.graphics.Color.parseColor("#884FC3F7")
+    2 -> android.graphics.Color.parseColor("#8869F0AE")
+    3 -> android.graphics.Color.parseColor("#88FF8A80")
+    4 -> android.graphics.Color.parseColor("#88CE93D8")
+    else -> android.graphics.Color.parseColor("#88FFB74D")
+}
+
 private val NPC_SHIRT_PALETTE = arrayOf(
     Color(0xFF6B8E78), Color(0xFF8C7A6B), Color(0xFF5C7E96), Color(0xFFA67C52),
     Color(0xFF7D6B8E), Color(0xFF966B6B), Color(0xFF6F8A5B), Color(0xFF7A858C)
@@ -787,7 +805,7 @@ fun WorldCanvas(
                     // Pelantar tinjau atas
                     drawRoundRect(Color(0xFF4E342E), Offset(p.x - z * 0.54f, p.y - z * 1.15f), Size(z * 1.08f, z * 0.30f), CornerRadius(z * 0.06f, z * 0.06f))
                     // Panji warna kampung
-                    val flagCol = when (st.villageId) { 1 -> Color(0xFFFFD166); 2 -> Color(0xFF4FC3F7); else -> Color(0xFF69F0AE) }
+                    val flagCol = villageAccentColor(st.villageId)
                     val flag = Path().apply {
                         moveTo(p.x - z * 0.42f, p.y - z * 1.15f)
                         lineTo(p.x - z * 0.42f, p.y - z * 1.52f)
@@ -1111,7 +1129,7 @@ fun WorldCanvas(
             }
 
             if (s.villageId > 1) {
-                val vCol = if (s.villageId == 2) Color(0xFF4FC3F7) else Color(0xFF69F0AE)
+                val vCol = villageAccentColor(s.villageId)
                 drawCircle(vCol, radius = zs * 0.31f, center = Offset(p.x, p.y + bob), style = Stroke(width = max(1.3f, min(4f, z * 0.045f))))
             }
 
@@ -1416,11 +1434,7 @@ fun WorldCanvas(
                     val boxH = 44f
                     val topY = p.y - min(170f, max(32f, z * 1.9f)) - boxH
                     val rect = RectF(p.x - textW / 2f - padX, topY, p.x + textW / 2f + padX, topY + boxH)
-                    labelBorderPaint.color = when (v.id) {
-                        1 -> android.graphics.Color.parseColor("#88FFD166")
-                        2 -> android.graphics.Color.parseColor("#884FC3F7")
-                        else -> android.graphics.Color.parseColor("#8869F0AE")
-                    }
+                    labelBorderPaint.color = villageBorderAndroidColor(v.id)
                     native.drawRoundRect(rect, 18f, 18f, labelBgPaint)
                     native.drawRoundRect(rect, 18f, 18f, labelBorderPaint)
                     native.drawText(label, p.x, topY + 30f, labelTextPaint)
@@ -1707,11 +1721,7 @@ private fun DrawScope.drawHeatmapOverlay(
             }
             for (v in engine.villages) {
                 val p = toScreen(v.centerX, v.centerY)
-                val vCol = when (v.id) {
-                    1 -> Color(0x44FFD166)
-                    2 -> Color(0x444FC3F7)
-                    else -> Color(0x4469F0AE)
-                }
+                val vCol = villageAccentColor(v.id).copy(alpha = 0.27f)
                 drawCircle(vCol, radius = z * 12f, center = p)
                 drawCircle(vCol.copy(alpha = 0.85f), radius = z * 12f, center = p, style = Stroke(width = 2.5f))
             }

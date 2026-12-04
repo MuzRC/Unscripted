@@ -76,7 +76,7 @@ class WorldEngine(
 
     // Kolam NPC Warga Kampung Ultra-Ringan (Primitive Arrays / Zero-GC, sehingga 180 NPC tanpa panaskan telefon)
     companion object {
-        const val MAX_AMBIENT_NPCS = 180
+        const val MAX_AMBIENT_NPCS = 240
     }
     var npcCount: Int = 0
     val npcX = FloatArray(MAX_AMBIENT_NPCS)
@@ -810,9 +810,9 @@ class WorldEngine(
         pool.add(WorldEventType.HUJAN_METEOR to 18)
 
         val maxPopCap = when (config.mapSize) {
-            MapSizePreset.SEDERHANA -> 95
-            MapSizePreset.LUAS -> 160
-            MapSizePreset.RAKSASA -> 220
+            MapSizePreset.SEDERHANA -> 105
+            MapSizePreset.LUAS -> 180
+            MapSizePreset.RAKSASA -> 250
         }
         if (villages.isNotEmpty() && settlers.size < maxPopCap - 2) {
             val wanderWeight = if (settlers.size < 16) 24 else 14
@@ -1379,6 +1379,22 @@ class WorldEngine(
                 }
             }
 
+            // Bekalan perjalanan automatik semasa ekspedisi Hijrah supaya perintis selamat sampai
+            if (s.currentAction == ActionType.HIJRAH) {
+                if (s.hunger >= 68f) {
+                    when {
+                        s.removeItem(ItemType.DAGING_SALAI, 1) -> s.hunger = (s.hunger - 52f).coerceAtLeast(10f)
+                        s.removeItem(ItemType.BUAH, 1) -> {
+                            s.hunger = (s.hunger - 35f).coerceAtLeast(10f)
+                            s.thirst = (s.thirst - 12f).coerceAtLeast(10f)
+                        }
+                    }
+                }
+                if (s.thirst >= 76f) {
+                    s.thirst = (s.thirst - 30f).coerceAtLeast(15f)
+                }
+            }
+
             // Halakan laluan melalui Jambatan Kayu bersambung penuh jika sasaran di seberang sungai
             val mySide = getRiverSide(s.x, s.y)
             val tgtSide = getRiverSide(s.targetX, s.targetY)
@@ -1431,6 +1447,7 @@ class WorldEngine(
                 onWater -> 1.8f
                 s.currentAction == ActionType.LARI -> 6.8f
                 s.currentAction == ActionType.LINDUNG -> 5.9f
+                s.currentAction == ActionType.HIJRAH -> 4.9f
                 s.currentAction == ActionType.JAGA_ANAK -> 4.8f
                 s.ailment != AilmentType.NONE -> 2.4f
                 s.pregnancyTimer >= 0f -> 2.9f
@@ -1522,10 +1539,17 @@ class WorldEngine(
             ActionType.HIJRAH -> {
                 s.migrationTargetX = -1f
                 s.migrationTargetY = -1f
-                if (countStructuresNear(s.x, s.y, StructureType.UNGGUN_API, 14f) == 0) {
-                    spawnStructure(StructureType.UNGGUN_API, s.x, s.y, s)
-                    spawnStructure(StructureType.PONDOK_DAUN, s.x + 2.5f, s.y + 1.5f, s)
+                val v = villages.firstOrNull { it.id == s.villageId }
+                val anchorX = v?.centerX ?: s.x
+                val anchorY = v?.centerY ?: s.y
+                if (countStructuresInVillage(s.villageId, StructureType.UNGGUN_API) == 0) {
+                    val (fx, fy) = findOrganizedBuildSpot(StructureType.UNGGUN_API, s.villageId, s.iq, anchorX, anchorY)
+                    spawnStructure(StructureType.UNGGUN_API, fx, fy, s)
+                    val (hx, hy) = findOrganizedBuildSpot(StructureType.PONDOK_DAUN, s.villageId, s.iq, anchorX, anchorY)
+                    spawnStructure(StructureType.PONDOK_DAUN, hx, hy, s)
+                    syncAmbientNpcs()
                 }
+                s.morale = (s.morale + 15f).coerceAtMost(100f)
                 s.thoughtText = "Tiba di ${getVillageName(s.villageId)}! Menyalakan unggun penempatan baharu."
                 s.currentAction = ActionType.IDLE
                 s.decisionCooldown = 0f
@@ -2559,8 +2583,8 @@ class WorldEngine(
     fun syncAmbientNpcs() {
         refreshVillagePoiCaches()
         val maxCap = when (config.mapSize) {
-            MapSizePreset.SEDERHANA -> 90
-            MapSizePreset.LUAS -> 140
+            MapSizePreset.SEDERHANA -> 110
+            MapSizePreset.LUAS -> 170
             MapSizePreset.RAKSASA -> MAX_AMBIENT_NPCS
         }.coerceAtMost(MAX_AMBIENT_NPCS)
 
@@ -3020,9 +3044,9 @@ class WorldEngine(
         }
 
         // 2. Had ketat jambatan siap: Maksimum 1 jambatan per kampung (jarak minimum 65 petak antara jambatan, maksimum 2 di peta biasa / 3 di peta besar)
-        val maxGlobalBridges = min(villages.size, if (config.mapSize == MapSizePreset.RAKSASA) 3 else 2)
+        val maxGlobalBridges = min(villages.size, if (config.mapSize == MapSizePreset.SEDERHANA) 2 else 4)
         if (completedBridgeCrossings.size >= maxGlobalBridges) return null
-        if (completedBridgeCrossings.any { abs(it.first - anchorRefX) <= 65f }) return null
+        if (completedBridgeCrossings.any { abs(it.first - anchorRefX) <= 52f }) return null
 
         // 3. Pilih 1 tapak lintasan terbaik & paling sempit berhampiran pusat kampung
         var bestGx = anchorRefX.toInt().coerceIn(12, n - 13)
@@ -3196,18 +3220,60 @@ class WorldEngine(
 
     fun findFertileMigrationSpotAwayFromAll(minDistance: Float, fromX: Float = -1f, fromY: Float = -1f): Pair<Float, Float>? {
         val n = gridSize
-        for (attempt in 0..140) {
-            val rx = 14 + cryptoRng.nextInt(max(1, n - 28))
-            val ry = 14 + cryptoRng.nextInt(max(1, n - 28))
-            if (terrain[ry * n + rx] != 2.toByte()) continue
+        val fromSide = if (fromX >= 0f && fromY >= 0f) getRiverSide(fromX, fromY) else 0
+        val hasBridge = completedBridgeCrossings.isNotEmpty()
+        var bestSpot: Pair<Float, Float>? = null
+        var bestScore = Float.NEGATIVE_INFINITY
+
+        // Fasa 1: Imbas titik berpotensi sepanjang tebing sungai & padang subur pedalaman
+        for (attempt in 0..260) {
+            val rx: Int
+            val ry: Int
+            if (attempt < 110) {
+                // Sampel terus sekitar tebing sungai (utara atau selatan sungai) supaya peluang sangat tinggi
+                rx = 18 + cryptoRng.nextInt(max(1, n - 36))
+                val pickNorth = if (hasBridge) cryptoRng.nextBoolean() else (fromSide < 0)
+                val baseY = if (pickNorth) riverMinY[rx] - (5 + cryptoRng.nextInt(14)) else riverMaxY[rx] + (5 + cryptoRng.nextInt(14))
+                ry = baseY.coerceIn(16, n - 17)
+            } else {
+                // Sampel padang subur pedalaman seluruh peta (bukan terhad di tebing sungai sahaja)
+                rx = 18 + cryptoRng.nextInt(max(1, n - 36))
+                ry = 18 + cryptoRng.nextInt(max(1, n - 36))
+            }
+            if (terrain[ry * n + rx] == 1.toByte()) continue
             val (dryX, dryY) = findNearestDryBuildSpot(rx.toFloat(), ry.toFloat())
+            if (dryX < 15f || dryX > n - 16f || dryY < 15f || dryY > n - 16f) continue
             if (fromX >= 0f && fromY >= 0f && !canReach(fromX, fromY, dryX, dryY)) continue
             val farEnough = villages.all { v -> hypot(dryX - v.centerX, dryY - v.centerY) >= minDistance }
-            if (farEnough) {
-                return dryX to dryY
+            if (!farEnough) continue
+
+            // Elak tapak yang terlalu hampir gigi sungai (beri ruang selesa untuk pagar & perumahan)
+            val gx = dryX.toInt().coerceIn(0, n - 1)
+            val distToRiver = min(abs(dryY - riverMinY[gx]), abs(dryY - riverMaxY[gx]))
+            if (distToRiver < 5.5f) continue
+
+            var score = 0f
+            // Bonus besar jika meneroka seberang sungai selepas jambatan siap!
+            val spotSide = getRiverSide(dryX, dryY)
+            if (hasBridge && fromSide != 0 && spotSide != 0 && spotSide != fromSide) score += 32f
+            // Bonus jika berhampiran sungai (6..18 petak) tapi tetap selamat & luas
+            if (distToRiver in 6f..20f) score += 24f
+            // Bonus sumber pokok & buah berdekatan
+            val nearTrees = resources.count { it.amount > 0 && it.type == ResourceType.POKOK_BALAK && hypot(it.x - dryX, it.y - dryY) <= 24f }
+            val nearFood = resources.count { it.amount > 0 && it.type == ResourceType.SEMAK_BUAH && hypot(it.x - dryX, it.y - dryY) <= 24f }
+            score += min(nearTrees, 8) * 3f + min(nearFood, 6) * 4f
+            // Jangan pilih terlalu jauh hujung dunia jika ada tempat bagus yang lebih munasabah untuk berjalan kaki
+            if (fromX >= 0f && fromY >= 0f) {
+                val marchDist = hypot(dryX - fromX, dryY - fromY)
+                if (marchDist in minDistance..(minDistance * 1.9f)) score += 14f
+            }
+
+            if (score > bestScore) {
+                bestScore = score
+                bestSpot = dryX to dryY
             }
         }
-        return null
+        return bestSpot
     }
 
     fun findFertileMigrationSpot(avoidX: Float, avoidY: Float, minDistance: Float): Pair<Float, Float>? {

@@ -34,20 +34,22 @@ class SocialGenetics(private val rng: SecureRandom) {
         val pairedThisTick = mutableSetOf<Int>()
         for (a in singles) {
             if (a.id in pairedThisTick || a.gender != Gender.LELAKI) continue
-            val candidate = singles.firstOrNull { b ->
+            // Cari calon paling serasi (bukan firstOrNull yang boleh tersangkut pada calon tidak serasi)
+            val eligible = singles.filter { b ->
                 val sameVillage = b.villageId == a.villageId
                 val dist = hypot(a.x - b.x, a.y - b.y)
                 b.id !in pairedThisTick &&
                     b.gender == Gender.PEREMPUAN &&
                     !areBloodRelatives(a, b) &&
-                    ((sameVillage && dist <= 18f) || (!sameVillage && dist <= 22f && (a.affinityMap[b.id] ?: 10f) > -35f))
-            } ?: continue
+                    ((sameVillage && dist <= 36f) || (!sameVillage && dist <= 42f && (a.affinityMap[b.id] ?: 10f) > -35f))
+            }
+            val candidate = eligible.maxByOrNull { computeCompatibility(a, it) } ?: continue
 
             val crossVillage = a.villageId != candidate.villageId
             val compat = computeCompatibility(a, candidate)
-            val threshold = if (crossVillage) 64f else 62f
+            val threshold = if (crossVillage) 56f else 52f
 
-            if (compat >= threshold && rng.nextInt(100) < 35) {
+            if (compat >= threshold && rng.nextInt(100) < 58) {
                 a.spouseId = candidate.id
                 candidate.spouseId = a.id
                 a.adjustAffinity(candidate.id, 45f)
@@ -104,7 +106,7 @@ class SocialGenetics(private val rng: SecureRandom) {
         val iqDiff = abs(a.iq - b.iq)
         score += (18f - iqDiff * 0.25f).coerceIn(-10f, 18f)
         val ageDiff = abs(a.ageYears - b.ageYears)
-        if (ageDiff > 16f) score -= 18f
+        if (ageDiff > 20f) score -= 10f
         score += ((a.affinityMap[b.id] ?: 10f) * 0.25f)
         val pairHash = abs((min(a.id, b.id) * 73856093) xor (max(a.id, b.id) * 19349663)) % 23
         score += pairHash.toFloat()
@@ -117,9 +119,9 @@ class SocialGenetics(private val rng: SecureRandom) {
     private fun updatePregnanciesAndBirths(world: WorldEngine, dt: Float) {
         val newborns = mutableListOf<Settler>()
         val maxPopCap = when (world.config.mapSize) {
-            MapSizePreset.SEDERHANA -> 95
-            MapSizePreset.LUAS -> 160
-            MapSizePreset.RAKSASA -> 220
+            MapSizePreset.SEDERHANA -> 105
+            MapSizePreset.LUAS -> 180
+            MapSizePreset.RAKSASA -> 250
         }
 
         for (s in world.settlers) {
@@ -150,18 +152,26 @@ class SocialGenetics(private val rng: SecureRandom) {
             } else if (
                 world.settlers.size + newborns.size < maxPopCap &&
                 s.spouseId != null &&
-                s.ageYears in world.config.adultAge.toFloat()..44f &&
-                s.health > 70f &&
-                s.hunger < 55f &&
-                s.thirst < 55f &&
-                s.childrenIds.size < 6
+                s.ageYears in world.config.adultAge.toFloat()..46f &&
+                s.health > 60f &&
+                s.hunger < 65f &&
+                s.thirst < 65f &&
+                s.childrenIds.size < 7
             ) {
                 val spouse = world.settlers.firstOrNull { it.id == s.spouseId && it.isAlive }
-                val hasHut = world.findNearestStructure(s.x, s.y, listOf(StructureType.RUMAH_AGAM, StructureType.RUMAH_BATU, StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN), 35f) != null
-                if (spouse != null && hypot(spouse.x - s.x, spouse.y - s.y) < 16f) {
-                    val chancePerSec = if (hasHut) 0.0018f else 0.00075f
+                val hasGoodHouse = world.findNearestStructure(s.x, s.y, listOf(StructureType.RUMAH_AGAM, StructureType.RUMAH_BATU), 40f) != null
+                val hasHut = hasGoodHouse || world.findNearestStructure(s.x, s.y, listOf(StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN), 40f) != null
+                if (spouse != null && (hypot(spouse.x - s.x, spouse.y - s.y) < 30f || spouse.villageId == s.villageId)) {
+                    val baseChance = when {
+                        hasGoodHouse -> 0.0052f
+                        hasHut -> 0.0040f
+                        else -> 0.0016f
+                    }
+                    // Bonus kesuburan jika kampung masih kecil (< 14 jiwa) supaya kampung baharu cepat berkembang
+                    val vPop = world.settlers.count { it.isAlive && it.villageId == s.villageId }
+                    val chancePerSec = if (vPop < 14) baseChance * 1.35f else baseChance
                     if (rng.nextFloat() < chancePerSec * dt) {
-                        s.pregnancyTimer = (world.config.daysPerYear * 60f) * 0.65f
+                        s.pregnancyTimer = (world.config.daysPerYear * 60f) * 0.60f
                         s.thoughtText = "Sedang mengandungkan zuriat baharu..."
                     }
                 }
@@ -355,40 +365,91 @@ class SocialGenetics(private val rng: SecureRandom) {
     }
 
     /**
-     * 6. Pembukaan Kampung Satelit Kedua
+     * 6. Ekspedisi Hijrah & Pembukaan Kawasan Penempatan Baharu (sehingga 4-8 kampung merata peta)
      */
     private fun evaluateSatelliteMigration(world: WorldEngine) {
-        val maxVillages = if (world.config.mapSize == MapSizePreset.RAKSASA || world.settlers.size >= 55) 3 else 2
-        if (world.villages.size >= maxVillages) return
-
-        val crowdingThreshold = when {
-            world.villages.size >= 2 -> 24
-            world.config.mapSize == MapSizePreset.SEDERHANA -> 18
-            else -> 28
+        val maxVillages = when (world.config.mapSize) {
+            MapSizePreset.SEDERHANA -> 4
+            MapSizePreset.LUAS -> 6
+            MapSizePreset.RAKSASA -> 8
         }
+        if (world.villages.size >= maxVillages) return
+        // Tunggu ekspedisi hijrah semasa tiba dan mendirikan kem dahulu sebelum buka ekspedisi berikutnya
+        if (world.settlers.any { it.isAlive && it.currentAction == ActionType.HIJRAH }) return
+
+        // Kampung bersedia menghantar perintis apabila sudah cukup ramai (>=14 jiwa) atau rumah sudah penuh (>=8 rumah & >=12 jiwa)
         val sourceVillage = world.villages.firstOrNull { v ->
-            world.settlers.count { it.isAlive && it.villageId == v.id } >= crowdingThreshold
+            val pop = world.settlers.count { it.isAlive && it.villageId == v.id }
+            val houses = world.countAllHousesInVillage(v.id)
+            pop >= 14 || (houses >= 8 && pop >= 12)
         } ?: return
 
         val members = world.settlers.filter { it.isAlive && it.villageId == sourceVillage.id }
-        val leader = members.firstOrNull { s ->
-            s.spouseId != null &&
-                !s.isChief &&
-                s.ageYears in world.config.adultAge.toFloat()..35f &&
-                s.health > 75f &&
-                (s.curiosity >= 55f || s.traits.contains(Trait.INGIN_TAHU))
-        } ?: return
-        val spouse = members.firstOrNull { it.id == leader.spouseId && it.isAlive } ?: return
+        if (members.size < 10) return
 
-        val minShift = world.gridSize * (if (world.villages.size == 1) 0.36f else 0.28f)
-        val newSpot = world.findFertileMigrationSpotAwayFromAll(minShift, sourceVillage.centerX, sourceVillage.centerY) ?: return
+        // Cari tapak penempatan baharu yang subur & boleh dicapai (utamakan seberang sungai jika jambatan siap, atau lembah/hutan baharu)
+        val minDist = when (world.config.mapSize) {
+            MapSizePreset.SEDERHANA -> 44f
+            MapSizePreset.LUAS -> 52f
+            MapSizePreset.RAKSASA -> 58f
+        }
+        val newSpot = world.findFertileMigrationSpotAwayFromAll(minDist, sourceVillage.centerX, sourceVillage.centerY) ?: return
+
+        val reachableMembers = members.filter { world.canReach(it.x, it.y, newSpot.first, newSpot.second) }
+        // Pilih ketua ekspedisi: utamakan pasangan berkahwin bukan Tetua yang sihat & tinggi rasa ingin tahu/IQ
+        val marriedLeader = reachableMembers
+            .filter { s ->
+                s.spouseId != null &&
+                    !s.isChief &&
+                    s.ageYears in world.config.adultAge.toFloat()..46f &&
+                    s.health > 60f &&
+                    reachableMembers.any { it.id == s.spouseId }
+            }
+            .maxByOrNull { it.curiosity + it.iq * 0.6f + (if (it.traits.contains(Trait.INGIN_TAHU)) 25f else 0f) }
+
+        val pioneers = mutableListOf<Settler>()
+        val leader: Settler
+        if (marriedLeader != null) {
+            leader = marriedLeader
+            val spouse = reachableMembers.first { it.id == leader.spouseId }
+            pioneers.add(leader)
+            pioneers.add(spouse)
+            pioneers.addAll(reachableMembers.filter { it !in pioneers && (it.id in leader.childrenIds || it.id in spouse.childrenIds) && it.ageYears < 14f })
+        } else {
+            // Sandaran: pilih 1 lelaki & 1 perempuan dewasa bujang yang bukan saudara darah untuk meneroka bersama
+            val male = reachableMembers
+                .filter { !it.isChief && it.gender == Gender.LELAKI && it.ageYears >= world.config.adultAge && it.health > 60f }
+                .maxByOrNull { it.curiosity + it.iq } ?: return
+            val female = reachableMembers
+                .filter { !it.isChief && it.gender == Gender.PEREMPUAN && it.ageYears >= world.config.adultAge && it.health > 60f && !areBloodRelatives(male, it) }
+                .maxByOrNull { it.curiosity + it.iq } ?: return
+            leader = male
+            pioneers.add(male)
+            pioneers.add(female)
+        }
+
+        // Tambah sehingga 2-3 orang dewasa bujang tambahan (had kumpulan perintis 4-6 orang, tinggalkan sekurang-kurangnya 8 orang di kampung asal)
+        val extraSlots = min(3, (members.size - 8 - pioneers.size).coerceAtLeast(0))
+        if (extraSlots > 0) {
+            pioneers.addAll(
+                reachableMembers
+                    .filter { it !in pioneers && !it.isChief && it.spouseId == null && it.ageYears >= world.config.adultAge && it.health > 60f }
+                    .sortedByDescending { it.curiosity + it.iq }
+                    .take(extraSlots)
+            )
+        }
+        if (pioneers.size < 2) return
 
         val newVillageId = (world.villages.maxOfOrNull { it.id } ?: 1) + 1
-        val newVillageName = when (newVillageId) {
-            2 -> "Bukit Timur"
-            3 -> "Lembah Utara"
-            else -> "Tanjung Baru"
-        }
+        val villageNames = listOf(
+            "Bukit Timur", "Lembah Utara", "Tanjung Baru", "Kuala Damai",
+            "Padang Emas", "Muara Hijau", "Puncak Bayu", "Desa Rimba", "Teluk Indah"
+        )
+        val existingNames = world.villages.map { it.name }.toSet()
+        val newVillageName = villageNames.getOrNull(newVillageId - 2)?.takeIf { it !in existingNames }
+            ?: villageNames.firstOrNull { it !in existingNames }
+            ?: "Penempatan $newVillageId"
+
         world.villages.add(
             VillageInfo(
                 id = newVillageId,
@@ -400,30 +461,26 @@ class SocialGenetics(private val rng: SecureRandom) {
             )
         )
 
-        val pioneers = mutableListOf(leader, spouse)
-        pioneers.addAll(members.filter { it.id in leader.childrenIds || it.id in spouse.childrenIds })
-        pioneers.addAll(
-            members.filter { it !in pioneers && it.spouseId == null && it.ageYears >= world.config.adultAge && !it.isChief }
-                .take(2)
-        )
-
         for (p in pioneers) {
             p.villageId = newVillageId
-            p.migrationTargetX = newSpot.first + (rng.nextFloat() - 0.5f) * 4f
-            p.migrationTargetY = newSpot.second + (rng.nextFloat() - 0.5f) * 4f
+            // Bekalkan makanan perjalanan supaya perintis tiba dengan selamat
+            if (p.totalFoodInBag() < 2) p.addItem(ItemType.DAGING_SALAI, 2)
+            p.migrationTargetX = (newSpot.first + (rng.nextFloat() - 0.5f) * 3.5f).coerceIn(5f, world.gridSize - 6f)
+            p.migrationTargetY = (newSpot.second + (rng.nextFloat() - 0.5f) * 3.5f).coerceIn(5f, world.gridSize - 6f)
             p.currentAction = ActionType.HIJRAH
             p.targetX = p.migrationTargetX
             p.targetY = p.migrationTargetY
-            p.thoughtText = "Kampung asal makin sesak — berhijrah membuka $newVillageName!"
+            p.thoughtText = "Membawa kumpulan perintis berhijrah membuka $newVillageName!"
             p.decisionCooldown = 6f
         }
         if (leader.title.isBlank()) {
-            leader.title = if (newVillageId == 2) "Peneroka Timur" else "Perintis Utara"
+            leader.title = "Peneroka $newVillageName"
         }
 
+        world.spawnFloatingIcon("🏕️", leader.x, leader.y)
         world.chronicle.recordHistoric(
             world.currentYear, world.currentDay,
-            "Kesesakan di ${sourceVillage.name} mendorong ${leader.displayName} bersama ${pioneers.size} perintis berhijrah membuka penempatan baharu: $newVillageName!",
+            "🏕️ ${leader.displayName} bersama ${pioneers.size} perintis dari ${sourceVillage.name} berangkat berhijrah membuka kawasan baharu: $newVillageName!",
             newSpot.first, newSpot.second, 9
         )
     }
