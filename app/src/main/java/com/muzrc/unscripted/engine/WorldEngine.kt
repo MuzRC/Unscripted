@@ -49,8 +49,13 @@ data class HudStats(
 )
 
 data class OfflineCatchUpReport(
+    val recordedAtMs: Long,
+    val leftAtMs: Long,
     val elapsedRealSec: Long,
     val simulatedSec: Long,
+    val ticksExecuted: Int,
+    val dtStepSec: Float,
+    val cpuDurationMs: Long,
     val wasCapped: Boolean,
     val startYear: Int,
     val startDay: Int,
@@ -631,6 +636,7 @@ class WorldEngine(
             else -> 0.5f
         }
         val totalTicks = (targetSimSec / dt).toInt().coerceAtLeast(1)
+        val wallStartNs = System.nanoTime()
         val wallStartMs = System.currentTimeMillis()
         val wallBudgetMs = when {
             targetSimSec > 24L * 3600L -> 9000L
@@ -691,14 +697,66 @@ class WorldEngine(
             }
         }
 
+        val cpuDurationMs = ((System.nanoTime() - wallStartNs) / 1_000_000L).coerceAtLeast(1L)
+        val recordedAtMs = System.currentTimeMillis()
+        val leftAtMs = (recordedAtMs - elapsedRealSec.coerceAtLeast(0L) * 1000L).coerceAtLeast(0L)
+        val simulatedSec = (doneTicks * dt).toLong()
+        val birthsCount = (chronicle.totalBirths - startBirths).coerceAtLeast(0)
+        val deathsCount = (chronicle.totalDeaths - startDeaths).coerceAtLeast(0)
+        val newDiscCount = (chronicle.firstDiscoveries.size - startDiscoveries).coerceAtLeast(0)
+
         val newEntries = chronicle.permanentBook.takeWhile { it !== previousHead }
         val highlights = newEntries
             .sortedWith(compareByDescending<ChronicleEntry> { it.importance }.thenByDescending { it.year * 100 + it.day })
             .take(8)
 
+        val buildingsTotalCount = newBuildings.values.sum()
+        val buildingsSummary = if (newBuildings.isEmpty()) {
+            ""
+        } else {
+            newBuildings.entries
+                .sortedByDescending { it.value }
+                .take(5)
+                .joinToString(", ") { "${it.key}×${it.value}" }
+        }
+
+        chronicle.recordOfflineSession(
+            OfflineSessionRecord(
+                recordedAtMs = recordedAtMs,
+                leftAtMs = leftAtMs,
+                elapsedRealSec = elapsedRealSec,
+                simulatedSec = simulatedSec,
+                ticksExecuted = doneTicks,
+                dtStepSec = dt,
+                cpuDurationMs = cpuDurationMs,
+                wasCapped = wasCapped,
+                startYear = startYear,
+                startDay = startDay,
+                endYear = currentYear,
+                endDay = currentDay,
+                startPop = startPop,
+                endPop = settlers.size,
+                births = birthsCount,
+                deaths = deathsCount,
+                startStageLabel = startStage.label,
+                endStageLabel = civStage.label,
+                startVillages = startVillages,
+                endVillages = villages.size,
+                newBuildingsCount = buildingsTotalCount,
+                newBuildingsSummary = buildingsSummary,
+                newDiscoveriesCount = newDiscCount,
+                highlightTexts = highlights.take(5).map { "${formatWorldYear(it.year)} H${it.day}: ${it.narrative}" }
+            )
+        )
+
         return OfflineCatchUpReport(
+            recordedAtMs = recordedAtMs,
+            leftAtMs = leftAtMs,
             elapsedRealSec = elapsedRealSec,
-            simulatedSec = (doneTicks * dt).toLong(),
+            simulatedSec = simulatedSec,
+            ticksExecuted = doneTicks,
+            dtStepSec = dt,
+            cpuDurationMs = cpuDurationMs,
             wasCapped = wasCapped,
             startYear = startYear,
             startDay = startDay,
@@ -706,14 +764,14 @@ class WorldEngine(
             endDay = currentDay,
             startPop = startPop,
             endPop = settlers.size,
-            births = (chronicle.totalBirths - startBirths).coerceAtLeast(0),
-            deaths = (chronicle.totalDeaths - startDeaths).coerceAtLeast(0),
+            births = birthsCount,
+            deaths = deathsCount,
             startStage = startStage,
             endStage = civStage,
             startVillages = startVillages,
             endVillages = villages.size,
             newBuildingsByType = newBuildings,
-            newDiscoveriesCount = (chronicle.firstDiscoveries.size - startDiscoveries).coerceAtLeast(0),
+            newDiscoveriesCount = newDiscCount,
             highlights = highlights
         )
     }

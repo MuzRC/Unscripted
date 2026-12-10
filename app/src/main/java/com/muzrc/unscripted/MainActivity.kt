@@ -872,6 +872,17 @@ private fun OfflineCatchUpSummaryDialog(
                             fontSize = 11.sp
                         )
                     }
+                    Text(
+                        text = "⚙️ Audit Enjin: ${report.ticksExecuted} tick (dt=${report.dtStepSec}s) • CPU ${report.cpuDurationMs} ms",
+                        color = Color(0xFF80DEEA),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "💾 Rekod sesi ini telah disimpan kekal dalam Tawarikh → 🌙 Offline.",
+                        color = Color(0xFF9BB2A3),
+                        fontSize = 10.sp
+                    )
                 }
 
                 // Sorotan Kejadian Penting

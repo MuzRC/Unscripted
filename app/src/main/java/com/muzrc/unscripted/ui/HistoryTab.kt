@@ -25,6 +25,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.muzrc.unscripted.engine.*
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.max
 
 private enum class StatDetailType(val title: String, val icon: String) {
@@ -46,7 +49,7 @@ fun HistoryTabContent(
     onExportPlainText: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var subTab by remember { mutableIntStateOf(0) } // 0=Kronik, 1=Pusara, 2=Ringkas, 3=Graf
+    var subTab by remember { mutableIntStateOf(0) } // 0=Kronik, 1=Pusara, 2=Ringkas, 3=Graf, 4=Offline
     var selectedTombIdx by remember { mutableStateOf<Int?>(null) }
     var majorOnly by remember { mutableStateOf(false) }
     var activeStatDetail by remember { mutableStateOf<StatDetailType?>(null) }
@@ -82,15 +85,16 @@ fun HistoryTabContent(
             }
         }
 
-        // 4 Sub-Tab Utama
+        // 5 Sub-Tab Utama (termasuk Rekod Audit Masa Tiada)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             SubTabButton("📜 Kronik", subTab == 0, Modifier.weight(1f)) { subTab = 0 }
             SubTabButton("🪦 Pusara", subTab == 1, Modifier.weight(1f)) { subTab = 1 }
             SubTabButton("📊 Ringkas", subTab == 2, Modifier.weight(1f)) { subTab = 2 }
             SubTabButton("📈 Graf", subTab == 3, Modifier.weight(1f)) { subTab = 3 }
+            SubTabButton("🌙 Offline", subTab == 4, Modifier.weight(1f)) { subTab = 4 }
         }
 
         when (subTab) {
@@ -486,6 +490,218 @@ fun HistoryTabContent(
                         fixedMax = 100f,
                         years = history.map { it.year }
                     )
+                }
+            }
+
+            4 -> {
+                // Sub-Tab Rekod Audit Sebenar Simulasi Masa Tiada (Offline Catch-Up)
+                val sessions = engine.chronicle.offlineSessions.toList()
+                val dateFmt = remember { SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()) }
+                val totalSimSec = sessions.sumOf { it.simulatedSec }
+                val totalTicks = sessions.sumOf { it.ticksExecuted.toLong() }
+                val totalOfflineBirths = sessions.sumOf { it.births }
+                val totalOfflineDeaths = sessions.sumOf { it.deaths }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // Kad Ringkasan Audit Keseluruhan
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xCC17241D))
+                            .border(1.dp, Color(0x44FFD166), RoundedCornerShape(10.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "🌙 Rekod Audit Masa Tiada",
+                                color = Color(0xFFFFD166),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "${sessions.size} Sesi Direkod",
+                                color = Color(0xFF81C784),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            text = "Jumlah Simulasi: ${formatOfflineSpan(totalSimSec)} • Jumlah Tick Enjin: $totalTicks",
+                            color = Color(0xFFE0EAE4),
+                            fontSize = 11.sp
+                        )
+                        Text(
+                            text = "Kesan Kumulatif: +$totalOfflineBirths Lahir • -$totalOfflineDeaths Meninggal",
+                            color = Color(0xFF9BB2A3),
+                            fontSize = 11.sp
+                        )
+                    }
+
+                    if (sessions.isEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xCC17241D))
+                                .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(10.dp))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Belum ada sesi Offline Catch-Up direkodkan untuk dunia ini.",
+                                color = Color(0xFFE0EAE4),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Apabila anda keluar sekurang-kurangnya 30 saat dan kembali ke dunia ini, setiap tick simulasi yang dijalankan akan direkodkan di sini dan disimpan dalam fail .sav.",
+                                color = Color(0xFF9BB2A3),
+                                fontSize = 11.sp
+                            )
+                        }
+                    } else {
+                        sessions.forEachIndexed { idx, ses ->
+                            val sessionNumber = sessions.size - idx
+                            val recordedStr = if (ses.recordedAtMs > 0L) dateFmt.format(Date(ses.recordedAtMs)) else "Masa tidak direkod"
+                            val popDelta = ses.endPop - ses.startPop
+                            val popDeltaStr = when {
+                                popDelta > 0 -> "+$popDelta"
+                                popDelta < 0 -> "$popDelta"
+                                else -> "±0"
+                            }
+                            val yearSpan = (ses.endYear - ses.startYear).coerceAtLeast(0)
+                            val worldRangeStr = if (yearSpan > 0) {
+                                "${formatWorldYear(ses.startYear)} H${ses.startDay} → ${formatWorldYear(ses.endYear)} H${ses.endDay} (+$yearSpan Thn)"
+                            } else {
+                                val daySpan = (ses.endDay - ses.startDay).coerceAtLeast(0)
+                                "${formatWorldYear(ses.startYear)} H${ses.startDay} → ${formatWorldYear(ses.endYear)} H${ses.endDay} (+$daySpan Hari)"
+                            }
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xCC17241D))
+                                    .border(
+                                        1.dp,
+                                        if (ses.wasCapped) Color(0x44FFB74D) else Color(0x3381C784),
+                                        RoundedCornerShape(10.dp)
+                                    )
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Sesi #$sessionNumber • $recordedStr",
+                                        color = Color(0xFFFFD166),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = if (ses.wasCapped) "⚡ Had Optimum" else "✅ Penuh",
+                                        color = if (ses.wasCapped) Color(0xFFFFB74D) else Color(0xFF81C784),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+
+                                Text(
+                                    text = "📅 $worldRangeStr",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+
+                                Text(
+                                    text = "⏱️ Tiada: ${formatOfflineSpan(ses.elapsedRealSec)} • Dikira: ${formatOfflineSpan(ses.simulatedSec)}",
+                                    color = Color(0xFFB5C7BC),
+                                    fontSize = 11.sp
+                                )
+
+                                Text(
+                                    text = "⚙️ Audit Enjin: ${ses.ticksExecuted} tick (dt=${ses.dtStepSec}s) • CPU ${ses.cpuDurationMs} ms",
+                                    color = Color(0xFF80DEEA),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "👥 Populasi: ${ses.startPop} → ${ses.endPop} ($popDeltaStr)",
+                                        color = if (popDelta >= 0) Color(0xFF81C784) else Color(0xFFFF8A65),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "👶 +${ses.births}  •  🪦 -${ses.deaths}",
+                                        color = Color(0xFFE0EAE4),
+                                        fontSize = 11.sp
+                                    )
+                                }
+
+                                if (ses.startStageLabel != ses.endStageLabel) {
+                                    Text(
+                                        text = "🏛️ Tahap: ${ses.startStageLabel} → ${ses.endStageLabel}",
+                                        color = Color(0xFFFFD166),
+                                        fontSize = 11.sp
+                                    )
+                                }
+
+                                if (ses.newBuildingsCount > 0 && ses.newBuildingsSummary.isNotBlank()) {
+                                    Text(
+                                        text = "🏗️ Binaan Baharu (${ses.newBuildingsCount}): ${ses.newBuildingsSummary}",
+                                        color = Color(0xFFA5D6A7),
+                                        fontSize = 10.sp
+                                    )
+                                }
+
+                                if (ses.newDiscoveriesCount > 0) {
+                                    Text(
+                                        text = "💡 Penemuan Baharu: +${ses.newDiscoveriesCount} ilmu/binaan pertama",
+                                        color = Color(0xFF90CAF9),
+                                        fontSize = 10.sp
+                                    )
+                                }
+
+                                if (ses.highlightTexts.isNotEmpty()) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color(0xFF132019))
+                                            .padding(7.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        ses.highlightTexts.forEach { hl ->
+                                            Text(
+                                                text = "• $hl",
+                                                color = Color(0xFFD0DDD5),
+                                                fontSize = 10.sp
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1093,6 +1309,19 @@ private fun SingleLineChartCard(
     }
 }
 
+private fun formatOfflineSpan(seconds: Long): String {
+    val s = seconds.coerceAtLeast(0L)
+    val hrs = s / 3600L
+    val mins = (s % 3600L) / 60L
+    val remSec = s % 60L
+    return when {
+        hrs > 0L && mins > 0L -> "$hrs jam $mins min"
+        hrs > 0L -> "$hrs jam"
+        mins > 0L -> "$mins minit"
+        else -> "$remSec saat"
+    }
+}
+
 @Composable
 private fun SubTabButton(label: String, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Box(
@@ -1101,10 +1330,10 @@ private fun SubTabButton(label: String, active: Boolean, modifier: Modifier, onC
             .background(if (active) Color(0xFFE07A2F) else Color(0xFF1A2821))
             .border(1.dp, if (active) Color(0xFFFFD166) else Color(0x2AFFFFFF), RoundedCornerShape(10.dp))
             .clickable { onClick() }
-            .padding(vertical = 8.dp, horizontal = 4.dp),
+            .padding(vertical = 8.dp, horizontal = 2.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(label, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 

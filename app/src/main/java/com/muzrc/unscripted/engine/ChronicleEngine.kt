@@ -90,12 +90,105 @@ data class TombstoneRecord(
     }
 }
 
+data class OfflineSessionRecord(
+    val recordedAtMs: Long,
+    val leftAtMs: Long,
+    val elapsedRealSec: Long,
+    val simulatedSec: Long,
+    val ticksExecuted: Int,
+    val dtStepSec: Float,
+    val cpuDurationMs: Long,
+    val wasCapped: Boolean,
+    val startYear: Int,
+    val startDay: Int,
+    val endYear: Int,
+    val endDay: Int,
+    val startPop: Int,
+    val endPop: Int,
+    val births: Int,
+    val deaths: Int,
+    val startStageLabel: String,
+    val endStageLabel: String,
+    val startVillages: Int,
+    val endVillages: Int,
+    val newBuildingsCount: Int,
+    val newBuildingsSummary: String,
+    val newDiscoveriesCount: Int,
+    val highlightTexts: List<String> = emptyList()
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("recordedAtMs", recordedAtMs)
+        put("leftAtMs", leftAtMs)
+        put("elapsedRealSec", elapsedRealSec)
+        put("simulatedSec", simulatedSec)
+        put("ticksExecuted", ticksExecuted)
+        put("dtStepSec", dtStepSec.toDouble())
+        put("cpuDurationMs", cpuDurationMs)
+        put("wasCapped", wasCapped)
+        put("startYear", startYear)
+        put("startDay", startDay)
+        put("endYear", endYear)
+        put("endDay", endDay)
+        put("startPop", startPop)
+        put("endPop", endPop)
+        put("births", births)
+        put("deaths", deaths)
+        put("startStageLabel", startStageLabel)
+        put("endStageLabel", endStageLabel)
+        put("startVillages", startVillages)
+        put("endVillages", endVillages)
+        put("newBuildingsCount", newBuildingsCount)
+        put("newBuildingsSummary", newBuildingsSummary)
+        put("newDiscoveriesCount", newDiscoveriesCount)
+        put("highlightTexts", JSONArray(highlightTexts))
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): OfflineSessionRecord {
+            val hArr = obj.optJSONArray("highlightTexts")
+            val hList = mutableListOf<String>()
+            if (hArr != null) {
+                for (i in 0 until hArr.length()) {
+                    hList.add(hArr.getString(i))
+                }
+            }
+            return OfflineSessionRecord(
+                recordedAtMs = obj.optLong("recordedAtMs", 0L),
+                leftAtMs = obj.optLong("leftAtMs", 0L),
+                elapsedRealSec = obj.optLong("elapsedRealSec", 0L),
+                simulatedSec = obj.optLong("simulatedSec", 0L),
+                ticksExecuted = obj.optInt("ticksExecuted", 0),
+                dtStepSec = obj.optDouble("dtStepSec", 0.5).toFloat(),
+                cpuDurationMs = obj.optLong("cpuDurationMs", 0L),
+                wasCapped = obj.optBoolean("wasCapped", false),
+                startYear = obj.optInt("startYear", 1),
+                startDay = obj.optInt("startDay", 1),
+                endYear = obj.optInt("endYear", 1),
+                endDay = obj.optInt("endDay", 1),
+                startPop = obj.optInt("startPop", 0),
+                endPop = obj.optInt("endPop", 0),
+                births = obj.optInt("births", 0),
+                deaths = obj.optInt("deaths", 0),
+                startStageLabel = obj.optString("startStageLabel", "-"),
+                endStageLabel = obj.optString("endStageLabel", "-"),
+                startVillages = obj.optInt("startVillages", 0),
+                endVillages = obj.optInt("endVillages", 0),
+                newBuildingsCount = obj.optInt("newBuildingsCount", 0),
+                newBuildingsSummary = obj.optString("newBuildingsSummary", ""),
+                newDiscoveriesCount = obj.optInt("newDiscoveriesCount", 0),
+                highlightTexts = hList
+            )
+        }
+    }
+}
+
 class ChronicleEngine {
     val liveTicker = mutableListOf<LiveEvent>()
     val permanentBook = mutableListOf<ChronicleEntry>()
     val tombstones = mutableListOf<TombstoneRecord>()
     val firstDiscoveries = mutableSetOf<String>()
     val yearlyHistory = mutableListOf<YearlySnapshot>()
+    val offlineSessions = mutableListOf<OfflineSessionRecord>()
     var currentEraTitle: String = "Bab I: Zaman Perintis"
     var totalBirths: Int = 0
     var totalDeaths: Int = 0
@@ -106,9 +199,48 @@ class ChronicleEngine {
         tombstones.clear()
         firstDiscoveries.clear()
         yearlyHistory.clear()
+        offlineSessions.clear()
         currentEraTitle = "Bab I: Zaman Perintis"
         totalBirths = 0
         totalDeaths = 0
+    }
+
+    fun recordOfflineSession(session: OfflineSessionRecord) {
+        offlineSessions.add(0, session)
+        if (offlineSessions.size > 80) {
+            offlineSessions.removeAt(offlineSessions.lastIndex)
+        }
+        val spanYears = (session.endYear - session.startYear).coerceAtLeast(0)
+        val spanText = if (spanYears > 0) "+$spanYears tahun" else "+${(session.endDay - session.startDay).coerceAtLeast(0)} hari"
+        val popDelta = session.endPop - session.startPop
+        val popDeltaStr = when {
+            popDelta > 0 -> "+$popDelta"
+            popDelta < 0 -> "$popDelta"
+            else -> "±0"
+        }
+        recordHistoric(
+            year = session.endYear,
+            day = session.endDay,
+            narrative = "Rekod Masa Tiada (${formatSessionDuration(session.simulatedSec)} simulasi, ${session.ticksExecuted} tick): " +
+                "${formatWorldYear(session.startYear)} → ${formatWorldYear(session.endYear)} ($spanText), " +
+                "populasi ${session.startPop} → ${session.endPop} ($popDeltaStr), +${session.births} lahir, -${session.deaths} meninggal.",
+            x = -1f,
+            y = -1f,
+            importance = 7
+        )
+    }
+
+    private fun formatSessionDuration(seconds: Long): String {
+        val s = seconds.coerceAtLeast(0L)
+        val hrs = s / 3600L
+        val mins = (s % 3600L) / 60L
+        val remSec = s % 60L
+        return when {
+            hrs > 0L && mins > 0L -> "$hrs jam $mins min"
+            hrs > 0L -> "$hrs jam"
+            mins > 0L -> "$mins min"
+            else -> "$remSec saat"
+        }
     }
 
     fun recordYearSnapshot(year: Int, population: Int, totalFood: Int, avgIq: Int) {
@@ -274,6 +406,19 @@ class ChronicleEngine {
             sb.appendLine()
         }
 
+        if (offlineSessions.isNotEmpty()) {
+            sb.appendLine("## Rekod Audit Simulasi Masa Tiada (${offlineSessions.size} Sesi)")
+            for (ses in offlineSessions.asReversed()) {
+                val statusTag = if (ses.wasCapped) "Had Optimum" else "Penuh"
+                sb.appendLine(
+                    "- **[${formatWorldYear(ses.startYear)} H${ses.startDay} → ${formatWorldYear(ses.endYear)} H${ses.endDay}]** " +
+                        "Tiada ${formatSessionDuration(ses.elapsedRealSec)} • Dikira ${formatSessionDuration(ses.simulatedSec)} ($statusTag, ${ses.ticksExecuted} tick, ${ses.cpuDurationMs}ms CPU) • " +
+                        "Populasi ${ses.startPop} → ${ses.endPop} (+${ses.births} / -${ses.deaths})"
+                )
+            }
+            sb.appendLine()
+        }
+
         sb.appendLine("---")
         sb.appendLine("_Dijana secara automatik daripada Unscripted — Simulasi Tamadun Tanpa Skrip._")
         return sb.toString()
@@ -328,6 +473,19 @@ class ChronicleEngine {
             sb.appendLine()
         }
 
+        if (offlineSessions.isNotEmpty()) {
+            sb.appendLine("--- REKOD AUDIT SIMULASI MASA TIADA (${offlineSessions.size}) ---")
+            for (ses in offlineSessions.asReversed()) {
+                val statusTag = if (ses.wasCapped) "Had Optimum" else "Penuh"
+                sb.appendLine(
+                    "* ${formatWorldYear(ses.startYear)} H${ses.startDay} -> ${formatWorldYear(ses.endYear)} H${ses.endDay} | " +
+                        "Tiada=${formatSessionDuration(ses.elapsedRealSec)}, Sim=${formatSessionDuration(ses.simulatedSec)} ($statusTag, ${ses.ticksExecuted} tick, ${ses.cpuDurationMs}ms) | " +
+                        "Pop=${ses.startPop}->${ses.endPop} (+${ses.births}/-${ses.deaths})"
+                )
+            }
+            sb.appendLine()
+        }
+
         sb.appendLine("Dijana oleh Unscripted - Simulasi Tamadun Tanpa Skrip.")
         return sb.toString()
     }
@@ -341,6 +499,7 @@ class ChronicleEngine {
         put("permanentBook", JSONArray(permanentBook.map { it.toJson() }))
         put("tombstones", JSONArray(tombstones.map { it.toJson() }))
         put("yearlyHistory", JSONArray(yearlyHistory.map { it.toJson() }))
+        put("offlineSessions", JSONArray(offlineSessions.map { it.toJson() }))
     }
 
     fun loadFromJson(obj: JSONObject) {
@@ -362,6 +521,9 @@ class ChronicleEngine {
         }
         obj.optJSONArray("yearlyHistory")?.let { arr ->
             for (i in 0 until arr.length()) yearlyHistory.add(YearlySnapshot.fromJson(arr.getJSONObject(i)))
+        }
+        obj.optJSONArray("offlineSessions")?.let { arr ->
+            for (i in 0 until arr.length()) offlineSessions.add(OfflineSessionRecord.fromJson(arr.getJSONObject(i)))
         }
         if (totalDeaths == 0 && tombstones.isNotEmpty()) {
             totalDeaths = tombstones.size
