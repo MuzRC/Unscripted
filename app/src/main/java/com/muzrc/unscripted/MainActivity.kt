@@ -65,6 +65,9 @@ class MainActivity : ComponentActivity() {
         offlineCatchUpEnabled = savedSettings.offlineCatchUp
 
         saveManager = SaveManager(applicationContext)
+        if (appPrefs.consumeOneTimeLegacySaveWipe()) {
+            saveManager.deleteAllSaves()
+        }
         worldEngine = WorldEngine(WorldConfig(), soundEngine).apply {
             autoSaveIntervalYears = savedSettings.autoSaveIntervalYears
         }

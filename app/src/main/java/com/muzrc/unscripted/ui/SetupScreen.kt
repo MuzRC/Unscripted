@@ -290,9 +290,17 @@ fun SetupScreen(
                             Spacer(Modifier.height(8.dp))
                             ChipSelector(
                                 title = "Nisbah Tahun Simulasi (Dewasa: 16 Tahun)",
-                                options = listOf(24, 12),
+                                options = listOf(12, 8, 4, 24),
                                 selected = config.daysPerYear,
-                                labelOf = { if (it == 24) "1:24 (Default - 4 Musim)" else "1:12 (Generasi Pantas)" },
+                                labelOf = {
+                                    when (it) {
+                                        12 -> "1:12 (Default - Pantas)"
+                                        8 -> "1:8 (Lebih Pantas)"
+                                        4 -> "1:4 (Ultra Pantas)"
+                                        24 -> "1:24 (Klasik - 4 Musim)"
+                                        else -> "1:$it"
+                                    }
+                                },
                                 onSelect = { config = config.copy(daysPerYear = it) }
                             )
                         }

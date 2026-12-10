@@ -139,7 +139,7 @@ fun ObserverHud(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    listOf(0 to "⏸", 1 to "1x", 3 to "3x", 10 to "10x", 20 to "20x").forEach { (spd, lbl) ->
+                    listOf(0 to "⏸", 1 to "1x", 3 to "3x", 10 to "10x").forEach { (spd, lbl) ->
                         HudPill(text = lbl, active = engine.speedMultiplier == spd) {
                             onSpeedChange(spd)
                         }

@@ -834,12 +834,11 @@ data class Settler(
 }
 
 /**
- * Tukar nombor tahun dalaman simulasi (bermula 1) kepada tahun kalendar sejarah (500 BC -> 1 BC -> 1 AD -> ...).
- * Tiada Tahun 0 dalam kalendar sebenar; 100% serasi dengan fail simpanan lama.
+ * Tukar nombor tahun dalaman simulasi (bermula 1) kepada paparan tahun bermula Tahun 0000 (Tahun 0000, Tahun 0001, ...).
  */
 fun formatWorldYear(simYear: Int): String {
-    val y = simYear.coerceAtLeast(1)
-    return if (y <= 500) "${501 - y} BC" else "${y - 500} AD"
+    val yearIndex = (simYear - 1).coerceAtLeast(0)
+    return "Tahun ${yearIndex.toString().padStart(4, '0')}"
 }
 
 enum class DivinePower(

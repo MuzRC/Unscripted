@@ -175,7 +175,7 @@ class WorldEngine(
     private var eventPulseAccum: Float = 0f
 
     // Runtime controls
-    var speedMultiplier: Int = 1 // 0=pause, 1, 3, 10, 20
+    var speedMultiplier: Int = 1 // 0=pause, 1, 3, 10
     var autoThrottled: Boolean = false
     var currentFps: Int = 60
     var autoSaveIntervalYears: Int = 3
@@ -588,7 +588,7 @@ class WorldEngine(
 
         val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
         if (elapsedMs > 28.0 && speedMultiplier > 3) {
-            speedMultiplier = if (speedMultiplier >= 20) 10 else 3
+            speedMultiplier = 3
             autoThrottled = true
         } else if (elapsedMs < 11.0) {
             autoThrottled = false
@@ -1839,7 +1839,8 @@ class WorldEngine(
             if (s.thirst >= 98f) { healthDrain += 2.6f; s.causeOfDeath = "dahaga melampau" }
             if (s.hunger >= 98f) { healthDrain += 1.8f; s.causeOfDeath = "kebuluran" }
             if (s.bodyTemp < 16f) { healthDrain += 1.4f; s.causeOfDeath = "hipotermia sejuk" }
-            if (s.ageYears > 68f && cryptoRng.nextFloat() < 0.0005f * dt) {
+            val oldAgePaceScale = (12f / config.daysPerYear.coerceAtLeast(1)).coerceIn(1f, 2f)
+            if (s.ageYears > 68f && cryptoRng.nextFloat() < 0.0005f * oldAgePaceScale * dt) {
                 healthDrain += 100f
                 s.causeOfDeath = "uzur usia tua"
             }

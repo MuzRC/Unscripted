@@ -63,4 +63,18 @@ class AppPreferences(context: Context) {
     fun setWasInSimulation(active: Boolean) {
         prefs.edit().putBoolean("wasInSimulation", active).apply()
     }
+
+    /**
+     * Pembersihan sekali sahaja bagi fail simpanan lama untuk kemaskini sistem Tahun 0000.
+     * Kemaskini akan datang tidak akan memadam fail pengguna lagi.
+     */
+    fun consumeOneTimeLegacySaveWipe(): Boolean {
+        val migrationKey = "migrated_wipe_legacy_saves_year0000_v1"
+        if (prefs.getBoolean(migrationKey, false)) return false
+        prefs.edit()
+            .putBoolean(migrationKey, true)
+            .putBoolean("wasInSimulation", false)
+            .commit()
+        return true
+    }
 }

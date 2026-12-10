@@ -196,9 +196,10 @@ class SocialGenetics(private val rng: FastRng) {
                         hasHut -> 0.0048f
                         else -> 0.0020f
                     }
-                    // Bonus kesuburan rawak semula jadi (tidak bergantung pada stok makanan)
+                    // Bonus kesuburan rawak semula jadi + penyesuaian nisbah tahun pantas (1:8 / 1:4)
                     val randomFertilityBoost = 0.85f + rng.nextFloat() * 1.15f
-                    val chancePerSec = baseChance * randomFertilityBoost
+                    val yearPaceScale = (12f / world.config.daysPerYear.coerceAtLeast(1)).coerceIn(1f, 2.5f)
+                    val chancePerSec = baseChance * randomFertilityBoost * yearPaceScale
                     if (rng.nextFloat() < chancePerSec * dt) {
                         s.pregnancyTimer = (world.config.daysPerYear * 60f) * 0.55f
                         s.thoughtText = "Sedang mengandungkan zuriat baharu..."

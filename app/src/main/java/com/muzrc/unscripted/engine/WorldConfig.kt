@@ -89,7 +89,7 @@ data class WorldConfig(
     val terrainPreset: TerrainPreset = TerrainPreset.PADANG_RUMPUT,
     val weatherPreset: WeatherPreset = WeatherPreset.BERMUSIM,
     val wildlifePreset: WildlifePreset = WildlifePreset.SEIMBANG,
-    val daysPerYear: Int = 24,
+    val daysPerYear: Int = 12,
     val adultAge: Int = 16,
     val namingTheme: NamingTheme = NamingTheme.BORNEO,
     val customPioneerNames: List<String> = emptyList()
@@ -158,7 +158,7 @@ data class WorldConfig(
                 terrainPreset = runCatching { TerrainPreset.valueOf(obj.optString("terrainPreset")) }.getOrDefault(TerrainPreset.PADANG_RUMPUT),
                 weatherPreset = runCatching { WeatherPreset.valueOf(obj.optString("weatherPreset")) }.getOrDefault(WeatherPreset.BERMUSIM),
                 wildlifePreset = runCatching { WildlifePreset.valueOf(obj.optString("wildlifePreset")) }.getOrDefault(WildlifePreset.SEIMBANG),
-                daysPerYear = obj.optInt("daysPerYear", 24),
+                daysPerYear = obj.optInt("daysPerYear", 12),
                 adultAge = obj.optInt("adultAge", 16),
                 namingTheme = runCatching { NamingTheme.valueOf(obj.optString("namingTheme")) }.getOrDefault(NamingTheme.BORNEO),
                 customPioneerNames = customNames

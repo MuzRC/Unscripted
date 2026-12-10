@@ -109,6 +109,16 @@ class SaveManager(private val context: Context) {
         slotFile(slotId).delete()
     }
 
+    fun deleteAllSaves() {
+        runCatching {
+            savesDir.listFiles()?.forEach { file ->
+                if (file.isFile && (file.name.endsWith(".sav") || file.name.endsWith(".tmp"))) {
+                    file.delete()
+                }
+            }
+        }
+    }
+
     suspend fun listSlots(): List<SaveSlotMeta> = withContext(Dispatchers.IO) {
         val ids = listOf("autosave_a", "autosave_b", "slot_1", "slot_2", "slot_3", "slot_4")
         val fmt = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
