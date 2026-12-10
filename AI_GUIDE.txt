@@ -1,0 +1,333 @@
+================================================================================
+PANDUAN STRUKTUR PROJEK & ARAHAN KERJA AI — UNSCRIPTED
+================================================================================
+Fail ini ialah rujukan rasmi struktur projek `Unscripted` bagi membolehkan
+mana-mana pembantu AI menyambung pembangunan mengikut fasa yang dirancang
+dengan tepat, selamat, dan konsisten.
+
+--------------------------------------------------------------------------------
+1. ARAHAN MANDATORI & PERATURAN KERJA AI (WAJIB DIPATUHI)
+--------------------------------------------------------------------------------
+[ARAHAN #1 — PALING UTAMA & MANDATORI]
+JANGAN JANA SEBARANG FAIL KOD TANPA ARAHAN JELAS DARIPADA PENGGUNA.
+- Apabila pengguna hanya membincangkan idea, merancang fasa, menganalisis bug,
+  bertanya soalan, atau meminta cadangan, AI DILARANG menjana sebarang fail kod.
+- Kemukakan pelan fasa, senarai fail yang bakal terlibat, dan kesan perubahan
+  terlebih dahulu. Tunggu pengesahan/arahan jelas daripada pengguna sebelum
+  menjana sebarang fail.
+
+[ARAHAN #2 — FORMAT PENGHANTARAN FAIL]
+SEMUA FAIL WAJIB DIJANA DAN DIHANTAR SEBAGAI FAIL `.zip` TANPA TUNJUK SEBARANG
+KOD DALAM CHAT.
+- Setiap kali pengguna memberi arahan jelas untuk menjana fail, semua fail
+  tersebut wajib dibungkus ke dalam satu fail `.zip` untuk dimuat turun.
+- DILARANG memaparkan sebarang kod sumber (Kotlin, Rust, XML, Gradle, YAML,
+  skrip, dsb.) di dalam ruangan chat.
+- Ruangan chat hanya digunakan untuk ringkasan perubahan, senarai fail yang
+  dimasukkan ke dalam `.zip`, nota ujian, atau perbincangan fasa seterusnya.
+
+[ARAHAN #3 — SKOP FAIL YANG DIJANA]
+JANGAN JANA ATAU SERTAKAN FAIL YANG TIDAK PERLU DIUBAHSUAI.
+- Fail `.zip` yang dijana hanya boleh mengungi fail yang benar-benar baharu
+  atau telah diubah suai bagi fasa/tugas semasa sahaja.
+- Dilarang memasukkan salinan semula keseluruhan projek atau fail yang tidak
+  berubah.
+- Semua fail di dalam `.zip` mesti mengekalkan laluan relatif (relative path)
+  yang tepat bermula dari akar repositori (contoh:
+  `app/src/main/java/com/muzrc/unscripted/engine/WorldEngine.kt` atau
+  `rust_core/src/lib.rs`) supaya pengguna boleh terus mengekstrak (overwrite)
+  ke dalam folder repositori projek.
+
+[ARAHAN #4 — KEKANGAN TEKNIKAL & KESERASIAN PROJEK]
+- R8 / ProGuard aktif pada binaan release (`isMinifyEnabled = true`,
+  `isShrinkResources = true`). Semua `enum` dalam `com.muzrc.unscripted.**`
+  (digunakan untuk serialisasi fail `.sav`) dan kelas/kaedah `native` dalam
+  `NativeSimBridge` mesti kekal dilindungi dalam `app/proguard-rules.pro`.
+- Sebarang perubahan pada fungsi `external fun` di `NativeSimBridge.kt` WAJIB
+  diselaraskan dengan fungsi JNI di `rust_core/src/lib.rs` (nama pakej, kelas,
+  dan jenis parameter JNI mesti sepadan 100%).
+- Pastikan keserasian simpanan dunia lama (`.sav`) dikekalkan melalui migrasi
+  selamat jika medan baharu ditambah.
+- Jangan ubah atau padam bendera migrasi sekali sahaja
+  `migrated_wipe_legacy_saves_year0000_v1` dalam `AppPreferences.kt` supaya
+  simpanan pengguna tidak terpadam pada kemas kini akan datang.
+- Jika fasa baharu menambah, memindah, atau memadam fail projek, kemas kini
+  fail `AI_GUIDE.txt` ini supaya struktur kekal tepat untuk sesi AI seterusnya.
+
+--------------------------------------------------------------------------------
+2. RINGKASAN PROJEK
+--------------------------------------------------------------------------------
+- Nama Projek      : Unscripted (Real Time Civilization)
+- Repositori       : MuzRC/Unscripted
+- Namespace / ID   : com.muzrc.unscripted
+- Asas Versi       : v1.0.72+ (dikemas kini: 2026-12-10)
+- Platform         : Android (minSdk 26, targetSdk 35, compileSdk 35)
+- Bahasa & Stack   : Kotlin 2.0.21, Jetpack Compose (BOM 2024.12.01), Material 3,
+                     Kotlin Coroutines 1.9.0, Java/JVM 17, AGP 8.7.3, Gradle 8.13
+- Teras Natif      : Rust (`rust_core`, crate `unscripted_native`, `cdylib`,
+                     JNI 0.21.1) dibina untuk `aarch64-linux-android` &
+                     `armv7-linux-androideabi`
+- Aliran Bina CI   : GitHub Actions (`.github/workflows/build-apk.yml`) —
+                     automatik bina teras Rust JNI, kompilasi Release APK,
+                     zipalign & tandatangan keystore, naikkan versi mengikut
+                     jumlah commit, cipta GitHub Release, dan kemas kini
+                     `version.json`.
+  * Nota paths-ignore CI: `version.json`, `release_notes.md`, `README.md`.
+    (Sebarang push melibatkan fail lain termasuk `.txt` akan mencetuskan
+    workflow melainkan ditambah ke `paths-ignore` atau menggunakan `[skip ci]`.)
+
+--------------------------------------------------------------------------------
+3. POKOK STRUKTUR FAIL LENGKAP (37 FAIL PROJEK + 1 PANDUAN AI)
+--------------------------------------------------------------------------------
+Unscripted/
+├── AI_GUIDE.txt                                                [Panduan AI ini]
+├── .gitignore                                                  (2 baris, 40 bait)
+├── README.md                                                   (2 baris, 37 bait)
+├── build.gradle.kts                                            (5 baris, 217 bait)
+├── gradle.properties                                           (4 baris, 136 bait)
+├── settings.gradle.kts                                         (18 baris, 330 bait)
+├── version.json                                                (10 baris, 451 bait)
+├── .github/
+│   └── workflows/
+│       └── build-apk.yml                                       (374 baris, 15,374 bait)
+├── rust_core/
+│   ├── Cargo.toml                                              (18 baris, 252 bait)
+│   └── src/
+│       └── lib.rs                                              (971 baris, 30,269 bait)
+└── app/
+    ├── build.gradle.kts                                        (72 baris, 1,783 bait)
+    ├── proguard-rules.pro                                      (22 baris, 784 bait)
+    └── src/
+        └── main/
+            ├── AndroidManifest.xml                             (38 baris, 1,485 bait)
+            ├── java/com/muzrc/unscripted/
+            │   ├── MainActivity.kt                             (961 baris, 42,901 bait)
+            │   ├── audio/
+            │   │   └── SoundEngine.kt                          (140 baris, 4,917 bait)
+            │   ├── data/
+            │   │   ├── AppPreferences.kt                       (80 baris, 3,101 bait)
+            │   │   └── SaveManager.kt                          (165 baris, 6,466 bait)
+            │   ├── engine/
+            │   │   ├── ChronicleEngine.kt                      (532 baris, 23,477 bait)
+            │   │   ├── CraftRules.kt                           (353 baris, 17,282 bait)
+            │   │   ├── Entities.kt                             (873 baris, 32,134 bait)
+            │   │   ├── NativeSimBridge.kt                      (273 baris, 7,216 bait)
+            │   │   ├── SettlerBrain.kt                         (976 baris, 55,728 bait)
+            │   │   ├── SocialGenetics.kt                       (907 baris, 45,660 bait)
+            │   │   ├── WorldConfig.kt                          (168 baris, 6,654 bait)
+            │   │   └── WorldEngine.kt                          (4762 baris, 227,065 bait)
+            │   ├── ui/
+            │   │   ├── HistoryTab.kt                           (1535 baris, 78,951 bait)
+            │   │   ├── ObserverHud.kt                          (1130 baris, 49,929 bait)
+            │   │   ├── ResourceOverview.kt                     (529 baris, 25,884 bait)
+            │   │   ├── SettingsTab.kt                          (332 baris, 13,441 bait)
+            │   │   ├── SetupScreen.kt                          (499 baris, 23,978 bait)
+            │   │   └── WorldCanvas.kt                          (2176 baris, 124,899 bait)
+            │   └── update/
+            │       └── UpdateChecker.kt                        (135 baris, 5,454 bait)
+            └── res/
+                ├── drawable/
+                │   ├── ic_launcher_bg.xml                      (13 baris, 444 bait)
+                │   └── ic_launcher_fg.xml                      (26 baris, 976 bait)
+                ├── mipmap-anydpi-v26/
+                │   └── ic_launcher.xml                         (5 baris, 257 bait)
+                ├── values/
+                │   ├── strings.xml                             (4 baris, 112 bait)
+                │   └── themes.xml                              (7 baris, 283 bait)
+                └── xml/
+                    └── file_paths.xml                          (5 baris, 152 bait)
+
+--------------------------------------------------------------------------------
+4. PENERANGAN PERANAN SETIAP FAIL & MODUL
+--------------------------------------------------------------------------------
+
+[A] AKAR REPOSITORI, KONFIGURASI BUILD & CI/CD
+- AI_GUIDE.txt
+  Fail panduan rasmi struktur projek & peraturan kerja mandatori untuk AI.
+- .github/workflows/build-apk.yml
+  Pipeline GitHub Actions untuk pengiraan versi automatik (berdasarkan commit),
+  penjanaan nota keluaran, binaan pustaka natif Rust JNI (`aarch64` & `armv7`),
+  kompilasi Release APK, zipalign/signing, penerbitan GitHub Release, dan
+  kemas kini `version.json`.
+- build.gradle.kts / settings.gradle.kts / gradle.properties
+  Konfigurasi Gradle akar (AGP 8.7.3, Kotlin 2.0.21, Compose plugin, tetapan
+  JVM & AndroidX).
+- app/build.gradle.kts
+  Konfigurasi modul `:app`, kebergantungan Compose/Material3/Coroutines,
+  `minSdk 26`, `targetSdk 35`, serta pengaktifan R8 & resource shrinking.
+- app/proguard-rules.pro
+  Peraturan ProGuard/R8 untuk melindungi `enum` serialisasi `.sav`,
+  `FileProvider`, `BuildConfig`, dan kaedah JNI `NativeSimBridge`.
+- app/src/main/AndroidManifest.xml
+  Deklarasi `MainActivity`, kebenaran (`INTERNET`, `REQUEST_INSTALL_PACKAGES`),
+  serta `FileProvider` untuk pemasangan kemas kini APK.
+- version.json
+  Metadata keluaran terkini bagi sistem semakan kemas kini dalam aplikasi.
+- .gitignore / README.md
+  Penapis fail Git dan ringkasan asas repositori.
+
+[B] TERAS NATIF RUST (PRESTASI SIMULASI & SPATIAL HASH)
+- rust_core/Cargo.toml
+  Konfigurasi crate `unscripted_native` (`cdylib`, `jni = "0.21.1"`, profil
+  release `opt-level = 3`, `lto = true`, `strip = true`, `panic = "abort"`).
+- rust_core/src/lib.rs
+  Pelaksanaan enjin pergerakan, semakan rupa bumi/sungai/jambatan, dan Spatial
+  Hash Grid (16x16 petak/sel) dalam Rust untuk kelajuan tinggi & kurang GC.
+  Fungsi JNI yang dieksport ke `com.muzrc.unscripted.engine.NativeSimBridge`:
+  1. `nativePing`
+  2. `nativeSetTerrain`
+  3. `nativeComputeSettlerAuras`
+  4. `nativeStepSettlersMove`
+  5. `nativeStepWildlife`
+  6. `nativeStepAmbientNpcs`
+
+[C] ENJIN SIMULASI (`app/src/main/java/com/muzrc/unscripted/engine/`)
+- WorldEngine.kt
+  Teras utama simulasi dunia: gelung tick (kelajuan `0, 1, 3, 10`), rupa bumi,
+  cuaca/musim, perancangan kampung & pagar perimeter, sistem NPC warga kampung
+  data-oriented (zero-GC), era dinasti tanpa had, peristiwa rahmat/bencana,
+  simulasi masa tiada (`runOfflineCatchUp` dengan telemetri audit sebenar:
+  `ticksExecuted`, `dtStepSec`, `cpuDurationMs`), `HudStats`,
+  `OfflineCatchUpReport`, serta simpan/muat keadaan dunia.
+- Entities.kt
+  Semua model data & enum domain simulasi (`MapOverlayMode`, `Gender`, `Trait`,
+  `AilmentType`, `Season`, `WeatherType`, `BiomeType`, `CivStage`,
+  `ResourceType`, `ItemType`, `StructureType`, `ActionType`, `WildlifeKind`,
+  `ParticleType`, `WorldParticle`, `FloatingIcon`, `YearlySnapshot`,
+  `VillageInfo`, `MysterySite`, `PredatorDen`, `KingdomInfo`, `WorldEventType`,
+  `ActiveWorldEvent`, `FireSpot`, `Settler`, `DivinePower`, dan pemformat tahun
+  berpusat `formatWorldYear` yang bermula dari `Tahun 0000`).
+- SettlerBrain.kt
+  AI membuat keputusan individu penduduk (`SettlerBrain.think`) termasuk misi
+  hijrah, serbuan, pengumpulan sumber, pertahanan, dan keperluan harian.
+- SocialGenetics.kt
+  Sistem sosial & genetik: kehamilan (dengan penskalaan kadar mengikut nisbah
+  tahun pantas `1:8` / `1:4`), kelahiran, tumbesaran kanak-kanak, perkahwinan,
+  pelantikan ketua kampung, penghijrahan satelit, perdagangan karavan, dan
+  pewarisan sifat/IQ.
+- CraftRules.kt
+  Peraturan bahan (`MaterialTag`), resepi kraf (`CraftLaw`), dan syarat binaan
+  struktur (`StructureLaw`) berasaskan sifat bahan secara organik.
+- ChronicleEngine.kt
+  Enjin sejarah dan riwayat dunia: `LiveEvent`, `ChronicleEntry`, rekod pusara
+  (`TombstoneRecord`), rekod audit sesi masa tiada (`OfflineSessionRecord`,
+  simpan sehingga 80 sesi dalam `.sav`), serta eksport Markdown & teks biasa.
+- WorldConfig.kt
+  Konfigurasi penciptaan dunia baharu (`GenderMode`, `AgeMode`,
+  `IqDistribution`, `TraitBias`, `CuriosityLevel`, `TerrainPreset`,
+  `WeatherPreset`, `WildlifePreset`, `MapSizePreset`, `NamingTheme`,
+  `StartingTool`, `WorldConfig` dengan default `daysPerYear = 12` iaitu `1:12`).
+- NativeSimBridge.kt
+  Jambatan JNI ke `unscripted_native` (beserta fallback selamat) dan penjana
+  nombor rawak pantas `FastRng` (Xorshift64* berbenih `SecureRandom`).
+
+[D] ANTARAMUKA PENGGUNA (`app/src/main/java/com/muzrc/unscripted/` & `ui/`)
+- MainActivity.kt
+  Titik masuk utama aplikasi Android/Compose: pembersihan simpanan lama sekali
+  sahaja semasa permulaan kemas kini (`consumeOneTimeLegacySaveWipe`),
+  pengurusan kitaran hayat simulasi, navigasi antara skrin persediaan dan
+  dunia aktif, dialog simpan dunia (`SaveWorldDialog`), laporan simulasi masa
+  tiada (`OfflineCatchUpSummaryDialog` bersama audit tick & CPU), serta aliran
+  kemas kini dalam aplikasi.
+- WorldCanvas.kt
+  Kanvas paparan peta dunia 2D (Compose `Canvas`), penjana bitmap rupa bumi
+  (`buildTerrainBitmap`), kawalan kamera pan/zoom (`CameraState`), warna aksen
+  kampung/sempadan, overlay peta, bangunan, penduduk, haiwan, dan zarah kesan.
+- ObserverHud.kt
+  HUD pemerhati di atas kanvas: bar info atas (`Tahun 0000`, Hari, Musim,
+  Cuaca), kawalan kelajuan (`⏸`, `1x`, `3x`, `10x`), tab simulasi (`SimTab`),
+  senarai penduduk (`RosterTabContent`), minimap (`MinimapOverlay`), kad
+  pemeriksa penduduk (`SettlerInspectorCard`), kawalan zoom, dan pemilih kuasa
+  intervensi (`DivinePowerPickerDialog`).
+- HistoryTab.kt
+  Tab sejarah & analitik dengan 5 sub-tab (`📜 Kronik`, `🪦 Pusara`,
+  `📊 Ringkas`, `📈 Graf`, dan `🌙 Offline` untuk rekod audit simulasi masa
+  tiada), dialog pecahan statistik (`StatDetailDialog`), kad riwayat pusara
+  (`PusaraLifeCardDialog`), dan butang eksport `.MD` / `.TXT`.
+- ResourceOverview.kt
+  Jalur ringkasan sumber pada HUD (`ResourceHudStrip`) dan dialog stok sumber
+  berkategori (`ResourceStockDialog`) termasuk pemetaan emoji item.
+- SetupScreen.kt
+  Skrin permulaan & tetapan penciptaan dunia baharu (pilihan nisbah tahun
+  simulasi `1:12` default, `1:8`, `1:4`, dan `1:24`), pemuatan slot simpanan,
+  dan capaian tetapan/kemas kini sebelum simulasi bermula.
+- SettingsTab.kt
+  Tab tetapan pengguna: audio/bisu, skrin kekal hidup, minimap, label kampung,
+  sela auto-simpan, simulasi masa tiada (default 48 jam), dan semakan kemas kini.
+
+[E] DATA, AUDIO & KEMAS KINI
+- data/AppPreferences.kt
+  Pengurusan keutamaan pengguna (`UserSettings`) melalui `SharedPreferences`
+  (migrasi default simulasi masa tiada 48 jam dan bendera migrasi sekali sahaja
+  `migrated_wipe_legacy_saves_year0000_v1`).
+- data/SaveManager.kt
+  Pengurusan slot simpanan dunia (`.sav`), metadata slot (`SaveSlotMeta`),
+  bacaan/tulisan atomik, penghapusan slot, serta `deleteAllSaves()`.
+- audio/SoundEngine.kt
+  Enjin audio prosedural 100% Kotlin (tanpa aset MP3) untuk bunyi api, hujan,
+  ketukan kayu, dan nada penemuan.
+- update/UpdateChecker.kt
+  Semakan versi terkini daripada `version.json` GitHub (`UpdateInfo`,
+  `UpdateCheckResult`) dan pemuat turun/pemasang APK.
+
+[F] SUMBER ANDROID (`app/src/main/res/`)
+- drawable/ic_launcher_bg.xml, drawable/ic_launcher_fg.xml,
+  mipmap-anydpi-v26/ic_launcher.xml : Ikon adaptif aplikasi.
+- values/strings.xml, values/themes.xml : Nama aplikasi & tema UI.
+- xml/file_paths.xml : Laluan perkongsian fail untuk `FileProvider`.
+
+--------------------------------------------------------------------------------
+5. LOG SEJARAH FASA YANG TELAH DILAKSANAKAN
+--------------------------------------------------------------------------------
+[FASA 1 — SISTEM MASA PANTAS, PAPARAN TAHUN 0000 & MIGRASI SIMPANAN LAMA]
+- Status: Selesai (`Unscripted_Phase_Time_Year0000.zip`, 9 fail).
+- Ringkasan Perubahan:
+  1. Paparan tahun dunia (`formatWorldYear` dalam `Entities.kt`) ditukar
+     daripada `500 BC / AD` kepada format 4 digit bermula `Tahun 0000`,
+     `Tahun 0001`, dan seterusnya di seluruh HUD, tawarikh, pusara, carta,
+     slot simpanan, dan eksport.
+  2. Nisbah masa dunia baharu ditetapkan kepada `1:12` sebagai default
+     (`WorldConfig.kt`) serta ditambah pilihan `1:8` (Lebih Pantas) dan `1:4`
+     (Ultra Pantas) di samping `1:12` dan `1:24` (`SetupScreen.kt`).
+  3. Kelajuan `20x` dibuang daripada bar HUD (`ObserverHud.kt`) dan logik
+     *auto-throttle* (`WorldEngine.kt`), tinggal `⏸`, `1x`, `3x`, `10x`.
+  4. Kadar peluang kehamilan (`SocialGenetics.kt`) dan faktor usia tua
+     (`WorldEngine.kt`) diskalakan mengikut nisbah tahun pantas (`1:8`, `1:4`).
+  5. Ditambah pembersihan fail simpanan lama sekali sahaja semasa kemas kini
+     pertama (`AppPreferences.kt`, `SaveManager.kt`, `MainActivity.kt`) tanpa
+     menjejaskan simpanan pengguna pada kemas kini berikutnya.
+
+[FASA 2 — REKOD AUDIT KEKAL SIMULASI MASA TIADA (OFFLINE CATCH-UP)]
+- Status: Selesai (`Unscripted_Phase_Offline_Audit_Log.zip`, 4 fail).
+- Ringkasan Perubahan:
+  1. Ditambah model `OfflineSessionRecord` dan senarai `offlineSessions`
+     (sehingga 80 rekod terkini) dalam `ChronicleEngine.kt`, lengkap dengan
+     serialisasi JSON dalam fail `.sav` serta seksyen audit dalam eksport
+     `.MD` dan `.TXT`.
+  2. `WorldEngine.runOfflineCatchUp` kini mengukur telemetri pelaksanaan
+     sebenar (`ticksExecuted`, `dtStepSec`, `cpuDurationMs`, `leftAtMs`,
+     `recordedAtMs`) dan merekodkan setiap sesi ke dalam `ChronicleEngine`.
+  3. Ditambah sub-tab ke-5 `🌙 Offline` dalam `HistoryTab.kt` untuk memaparkan
+     statistik kumulatif dan sejarah terperinci setiap sesi *offline catch-up*.
+  4. Dialog `OfflineCatchUpSummaryDialog` dalam `MainActivity.kt` kini
+     memaparkan audit *tick* enjin, masa CPU, dan pengesahan penyimpanan rekod.
+
+--------------------------------------------------------------------------------
+6. PROTOKOL SAMBUNGAN KERJA FASA UNTUK AI SETERUSNYA
+--------------------------------------------------------------------------------
+Apabila pengguna memulakan sesi baharu dengan menyertakan fail `AI_GUIDE.txt`
+dan fail projek berkaitan:
+1. Baca Bahagian 1 (Arahan Mandatori) terlebih dahulu dan patuhi 100%.
+2. Semak Bahagian 3, 4, dan 5 supaya tidak mengulang kerja fasa yang sudah
+   selesai dan mengekalkan keserasian `.sav` serta bendera migrasi.
+3. Sahkan pemahaman konteks & bentangkan cadangan fasa secara ringkas:
+   - Objektif fasa
+   - Senarai tepat fail yang perlu diubah suai / dicipta baharu
+   - Impak pada Rust JNI, R8/ProGuard, atau keserasian fail `.sav` (jika ada)
+4. BERHENTI dan tunggu arahan jelas daripada pengguna untuk menjana fail.
+5. Setelah menerima arahan jelas:
+   - Jana HANYA fail yang diubah suai atau fail baharu sahaja.
+   - Bungkus semua fail tersebut ke dalam satu fail `.zip` dengan struktur
+     laluan relatif yang tepat dari akar repositori.
+   - Jangan paparkan sebarang kod di dalam mesej chat.
+================================================================================
