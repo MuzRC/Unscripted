@@ -1,10 +1,10 @@
 {
-  "versionCode": 74,
-  "versionName": "1.0.74",
-  "latestVersion": "1.0.74",
-  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.74/Unscripted-v1.0.74-signed.apk",
-  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.74/Unscripted-v1.0.74-signed.apk",
-  "size": 1894774,
-  "releaseNotes": "- Add files via upload",
+  "versionCode": 76,
+  "versionName": "1.0.76",
+  "latestVersion": "1.0.76",
+  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.76/Unscripted-v1.0.76-signed.apk",
+  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.76/Unscripted-v1.0.76-signed.apk",
+  "size": 1911158,
+  "releaseNotes": "- tambah rekod audit offline catch-up",
   "updatedAt": "2026-12-10"
 }
