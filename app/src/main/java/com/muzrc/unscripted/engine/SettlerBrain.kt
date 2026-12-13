@@ -4,6 +4,35 @@ import kotlin.math.hypot
 import kotlin.math.max
 
 class SettlerBrain(private val rng: FastRng) {
+    companion object {
+        private val LIST_UNGGUN = listOf(StructureType.UNGGUN_API)
+        private val LIST_PERIGI = listOf(StructureType.PERIGI)
+        private val LIST_CLINIC = listOf(StructureType.RUMAH_UBAT)
+        private val LIST_STORAGE = listOf(StructureType.JELAPANG, StructureType.RAK_SALAI)
+        private val LIST_SHELTER = listOf(
+            StructureType.RUMAH_AGAM, StructureType.RUMAH_BATU,
+            StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN
+        )
+        private val LIST_SHELTER_WAYSTATION = listOf(
+            StructureType.RUMAH_AGAM, StructureType.RUMAH_BATU,
+            StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN, StructureType.PONDOK_SINGGAH
+        )
+        private val LIST_BERRY = listOf(ResourceType.SEMAK_BUAH)
+        private val LIST_HERB = listOf(ResourceType.HERBA)
+        private val LIST_FESTIVAL_VENUE = listOf(StructureType.BALAI_AGUNG, StructureType.UNGGUN_API)
+        private val LIST_FARM = listOf(StructureType.PETAK_TANAMAN)
+        private val LIST_HUB = listOf(
+            StructureType.ISTANA_DIRAJA, StructureType.MENARA_ILMU,
+            StructureType.PASAR_BARTER, StructureType.BALAI_AGUNG, StructureType.UNGGUN_API
+        )
+        private val LIST_HIGH_HUB = listOf(
+            StructureType.PASAR_BARTER, StructureType.BALAI_AGUNG,
+            StructureType.ISTANA_DIRAJA, StructureType.MENARA_ILMU
+        )
+        private val LIST_UPGRADE_HOUSES = listOf(
+            StructureType.RUMAH_AGAM, StructureType.RUMAH_BATU, StructureType.PONDOK_KEKAL
+        )
+    }
 
     fun think(settler: Settler, world: WorldEngine) {
         if (!settler.isAlive) return
@@ -51,11 +80,11 @@ class SettlerBrain(private val rng: FastRng) {
 
         // 0. Kanak-kanak kecil (< 8 tahun): selamatkan diri, minum air, makan, rawat & sentiasa rapat dengan ibu bapa
         if (settler.ageYears < 8f) {
-            val parents = settler.parentIds.mapNotNull { pid -> world.settlers.firstOrNull { it.id == pid && it.isAlive } }
+            val parents = settler.parentIds.mapNotNull { pid -> world.findSettlerById(pid) }
             val mother = parents.firstOrNull { it.gender == Gender.PEREMPUAN }
             val primaryParent = mother ?: parents.firstOrNull()
-            val fire = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.UNGGUN_API), 42f)
-            val shelter = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.RUMAH_AGAM, StructureType.RUMAH_BATU, StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN), 42f)
+            val fire = world.findNearestStructure(settler.x, settler.y, LIST_UNGGUN, 42f)
+            val shelter = world.findNearestStructure(settler.x, settler.y, LIST_SHELTER, 42f)
             val anchorX = primaryParent?.x ?: shelter?.x ?: fire?.x ?: settler.x
             val anchorY = primaryParent?.y ?: shelter?.y ?: fire?.y ?: settler.y
 
@@ -103,7 +132,7 @@ class SettlerBrain(private val rng: FastRng) {
                     settler.decisionCooldown = 1.8f
                     return
                 }
-                val well = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.PERIGI), 40f)
+                val well = world.findNearestStructure(settler.x, settler.y, LIST_PERIGI, 40f)
                 if (well != null) {
                     settler.currentAction = ActionType.CARI_AIR
                     settler.targetStructureId = well.id
@@ -124,7 +153,7 @@ class SettlerBrain(private val rng: FastRng) {
 
             // 0D. Kesejukan ekstrem — dekatkan diri pada unggun api / rumah / ibu bapa
             if (settler.bodyTemp < 32f) {
-                val warmFire = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.UNGGUN_API), 42f)?.takeIf { it.fuel > 5f }
+                val warmFire = world.findNearestStructure(settler.x, settler.y, LIST_UNGGUN, 42f)?.takeIf { it.fuel > 5f }
                 val warmSpot = warmFire ?: shelter
                 if (warmSpot != null) {
                     settler.currentAction = ActionType.PANAS_BADAN
@@ -139,7 +168,7 @@ class SettlerBrain(private val rng: FastRng) {
 
             // 0E. Sakit / cedera — pergi Rumah Tabib atau rapat ke ibu bapa
             if (settler.ailment != AilmentType.NONE || settler.health < 68f) {
-                val clinic = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.RUMAH_UBAT), 48f)
+                val clinic = world.findNearestStructure(settler.x, settler.y, LIST_CLINIC, 48f)
                 if (clinic != null) {
                     settler.currentAction = ActionType.RAWAT_DIRI
                     settler.targetStructureId = clinic.id
@@ -165,7 +194,7 @@ class SettlerBrain(private val rng: FastRng) {
                     settler.decisionCooldown = 2.0f
                     return
                 }
-                val rack = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.JELAPANG, StructureType.RAK_SALAI), 38f)
+                val rack = world.findNearestStructure(settler.x, settler.y, LIST_STORAGE, 38f)
                 if (rack != null && rack.storedFood > 0) {
                     settler.currentAction = ActionType.CARI_MAKAN
                     settler.targetStructureId = rack.id
@@ -184,7 +213,7 @@ class SettlerBrain(private val rng: FastRng) {
                     settler.decisionCooldown = 2.0f
                     return
                 }
-                val berry = world.findNearestResource(settler.x, settler.y, listOf(ResourceType.SEMAK_BUAH), 48f)
+                val berry = world.findNearestResource(settler.x, settler.y, LIST_BERRY, 48f)
                 if (berry != null) {
                     settler.currentAction = ActionType.CARI_MAKAN
                     settler.targetNodeId = berry.id
@@ -230,11 +259,21 @@ class SettlerBrain(private val rng: FastRng) {
         }
 
         // 1B. Pertahanan Pemangsa: Ibu bapa & penduduk bersenjata/berani halau Harimau Dahan!
-        val ownYoungKids = world.settlers.filter { it.isAlive && it.id in settler.childrenIds && it.ageYears < 12f }
-        val predatorNearKid = ownYoungKids.firstNotNullOfOrNull { kid ->
-            if (hypot(kid.x - settler.x, kid.y - settler.y) <= 32f) {
-                world.findNearestPredator(kid.x, kid.y, 15f)
-            } else null
+        var predatorNearKid: Wildlife? = null
+        if (settler.childrenIds.isNotEmpty()) {
+            for (cid in settler.childrenIds) {
+                val kid = world.findSettlerById(cid) ?: continue
+                if (kid.ageYears >= 12f) continue
+                val kdx = kid.x - settler.x
+                val kdy = kid.y - settler.y
+                if (kdx * kdx + kdy * kdy <= 1024f) {
+                    val pred = world.findNearestPredator(kid.x, kid.y, 15f)
+                    if (pred != null) {
+                        predatorNearKid = pred
+                        break
+                    }
+                }
+            }
         }
         val nearPredator = predatorNearKid ?: world.findNearestPredator(settler.x, settler.y, 12f)
         if (nearPredator != null) {
@@ -278,8 +317,8 @@ class SettlerBrain(private val rng: FastRng) {
 
         // 2. Pengsan tenaga kosong atau malam tenang
         if (settler.energy <= 12f || (world.isNight() && settler.energy < 65f && settler.thirst < 75f && settler.hunger < 75f)) {
-            val shelter = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.RUMAH_AGAM, StructureType.RUMAH_BATU, StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN, StructureType.PONDOK_SINGGAH), 38f)
-            val fire = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.UNGGUN_API), 35f)
+            val shelter = world.findNearestStructure(settler.x, settler.y, LIST_SHELTER_WAYSTATION, 38f)
+            val fire = world.findNearestStructure(settler.x, settler.y, LIST_UNGGUN, 35f)
             val restSpot = shelter ?: fire
             settler.currentAction = ActionType.TIDUR
             if (restSpot != null) {
@@ -303,7 +342,7 @@ class SettlerBrain(private val rng: FastRng) {
                 settler.decisionCooldown = 2.0f
                 return
             }
-            val well = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.PERIGI), 30f)
+            val well = world.findNearestStructure(settler.x, settler.y, LIST_PERIGI, 30f)
             if (well != null) {
                 settler.currentAction = ActionType.CARI_AIR
                 settler.targetX = well.x
@@ -324,7 +363,7 @@ class SettlerBrain(private val rng: FastRng) {
 
         // 4. Kesejukan ekstrem (Suhu badan < 30)
         if (settler.bodyTemp < 30f) {
-            val fire = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.UNGGUN_API), 45f)
+            val fire = world.findNearestStructure(settler.x, settler.y, LIST_UNGGUN, 45f)
             if (fire != null && fire.fuel > 5f) {
                 settler.currentAction = ActionType.PANAS_BADAN
                 settler.targetX = fire.x + (rng.nextFloat() - 0.5f) * 2.5f
@@ -359,7 +398,7 @@ class SettlerBrain(private val rng: FastRng) {
                 settler.decisionCooldown = 2.5f
                 return
             }
-            val clinic = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.RUMAH_UBAT), 45f)
+            val clinic = world.findNearestStructure(settler.x, settler.y, LIST_CLINIC, 45f)
             if (clinic != null) {
                 settler.currentAction = ActionType.RAWAT_DIRI
                 settler.targetStructureId = clinic.id
@@ -369,7 +408,7 @@ class SettlerBrain(private val rng: FastRng) {
                 settler.decisionCooldown = 2.8f
                 return
             }
-            val herbNode = world.findNearestResource(settler.x, settler.y, listOf(ResourceType.HERBA), 60f)
+            val herbNode = world.findNearestResource(settler.x, settler.y, LIST_HERB, 60f)
             if (herbNode != null) {
                 settler.currentAction = ActionType.RAWAT_DIRI
                 settler.targetNodeId = herbNode.id
@@ -383,16 +422,24 @@ class SettlerBrain(private val rng: FastRng) {
 
         // 5A-IbuBapa. Naluri Ibu Bapa: Rawat, suap makan & beri air kepada anak kecil (< 8 tahun)
         if (settler.childrenIds.isNotEmpty() && settler.health > 40f && settler.thirst < 80f && settler.hunger < 80f) {
-            val needyChild = world.settlers
-                .filter { it.isAlive && it.id in settler.childrenIds && it.ageYears < 8f && hypot(it.x - settler.x, it.y - settler.y) <= 42f }
-                .maxByOrNull { c ->
-                    var urgency = 0f
-                    if (c.ailment != AilmentType.NONE || c.health < 70f) urgency += 95f
-                    if (c.thirst >= 48f) urgency += c.thirst
-                    if (c.hunger >= 48f) urgency += c.hunger
-                    if (c.bodyTemp < 32f) urgency += 45f
-                    urgency
+            var needyChild: Settler? = null
+            var bestUrgency = -1f
+            for (cid in settler.childrenIds) {
+                val c = world.findSettlerById(cid) ?: continue
+                if (c.ageYears >= 8f) continue
+                val cdx = c.x - settler.x
+                val cdy = c.y - settler.y
+                if (cdx * cdx + cdy * cdy > 1764f) continue
+                var urgency = 0f
+                if (c.ailment != AilmentType.NONE || c.health < 70f) urgency += 95f
+                if (c.thirst >= 48f) urgency += c.thirst
+                if (c.hunger >= 48f) urgency += c.hunger
+                if (c.bodyTemp < 32f) urgency += 45f
+                if (urgency > bestUrgency) {
+                    bestUrgency = urgency
+                    needyChild = c
                 }
+            }
             if (needyChild != null) {
                 val childSick = needyChild.ailment != AilmentType.NONE || needyChild.health < 70f
                 val childThirsty = needyChild.thirst >= 48f
@@ -410,7 +457,7 @@ class SettlerBrain(private val rng: FastRng) {
                         settler.decisionCooldown = 2.0f
                         return
                     }
-                    val herbNode = world.findNearestResource(settler.x, settler.y, listOf(ResourceType.HERBA), 55f)
+                    val herbNode = world.findNearestResource(settler.x, settler.y, LIST_HERB, 55f)
                     if (herbNode != null) {
                         settler.currentAction = ActionType.KUTIP_SUMBER
                         settler.targetNodeId = herbNode.id
@@ -441,7 +488,7 @@ class SettlerBrain(private val rng: FastRng) {
                         return
                     } else {
                         // Beg kosong: ibu bapa cepat ambil makanan dari stor atau petik buah untuk anak
-                        val rack = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.JELAPANG, StructureType.RAK_SALAI), 40f)
+                        val rack = world.findNearestStructure(settler.x, settler.y, LIST_STORAGE, 40f)
                         if (rack != null && rack.storedFood > 0) {
                             settler.currentAction = ActionType.CARI_MAKAN
                             settler.targetStructureId = rack.id
@@ -451,7 +498,7 @@ class SettlerBrain(private val rng: FastRng) {
                             settler.decisionCooldown = 2.0f
                             return
                         }
-                        val berry = world.findNearestResource(settler.x, settler.y, listOf(ResourceType.SEMAK_BUAH), 55f)
+                        val berry = world.findNearestResource(settler.x, settler.y, LIST_BERRY, 55f)
                         if (berry != null) {
                             settler.currentAction = ActionType.CARI_MAKAN
                             settler.targetNodeId = berry.id
@@ -514,7 +561,7 @@ class SettlerBrain(private val rng: FastRng) {
                 settler.decisionCooldown = 2.5f
                 return
             }
-            val rack = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.JELAPANG, StructureType.RAK_SALAI), 44f)
+            val rack = world.findNearestStructure(settler.x, settler.y, LIST_STORAGE, 44f)
             if (rack != null && rack.storedFood > 0) {
                 settler.currentAction = ActionType.CARI_MAKAN
                 settler.targetStructureId = rack.id
@@ -524,7 +571,7 @@ class SettlerBrain(private val rng: FastRng) {
                 settler.decisionCooldown = 2.5f
                 return
             }
-            val berry = world.findNearestResource(settler.x, settler.y, listOf(ResourceType.SEMAK_BUAH), 65f)
+            val berry = world.findNearestResource(settler.x, settler.y, LIST_BERRY, 65f)
             val prey = if (settler.ageYears >= world.config.adultAge && (settler.countItem(ItemType.SENJATA_BESI) > 0 || settler.countItem(ItemType.ALAT_GANGSA) > 0 || settler.countItem(ItemType.LEMBING) > 0) && settler.pregnancyTimer < 0f) {
                 world.findNearestPrey(settler.x, settler.y, 45f)
             } else null
@@ -552,7 +599,7 @@ class SettlerBrain(private val rng: FastRng) {
         // 6B. Tradisi Pesta Unggun Api (Jika kampung sedang meraikan sesuatu & tidak kebuluran)
         val homeVillage = world.villages.firstOrNull { it.id == settler.villageId }
         if (homeVillage != null && homeVillage.festivalTimer > 0f && settler.hunger < 72f && settler.thirst < 72f) {
-            val venue = world.findNearestStructure(homeVillage.centerX, homeVillage.centerY, listOf(StructureType.BALAI_AGUNG, StructureType.UNGGUN_API), 38f)
+            val venue = world.findNearestStructure(homeVillage.centerX, homeVillage.centerY, LIST_FESTIVAL_VENUE, 38f)
             if (venue != null) {
                 settler.currentAction = ActionType.BERPESTA
                 settler.targetStructureId = venue.id
@@ -638,7 +685,7 @@ class SettlerBrain(private val rng: FastRng) {
         }
         if (buildable.isNotEmpty()) {
             val houseUpgradeOptions = buildable.filter { law ->
-                law.output in listOf(StructureType.RUMAH_AGAM, StructureType.RUMAH_BATU, StructureType.PONDOK_KEKAL) &&
+                law.output in LIST_UPGRADE_HOUSES &&
                     world.findUpgradeableHouse(refX, refY, law.output, 34f) != null
             }
             val hasTierUpgrade = buildable.any { it.minStage.stageNumber >= 4 } || houseUpgradeOptions.isNotEmpty()
@@ -732,7 +779,7 @@ class SettlerBrain(private val rng: FastRng) {
         }
 
         // C. Jaga / Tuai Petak Tanaman yang sedia ada
-        val farm = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.PETAK_TANAMAN), 30f)
+        val farm = world.findNearestStructure(settler.x, settler.y, LIST_FARM, 30f)
         if (farm != null && (farm.cropProgress >= 95f || settler.countItem(ItemType.CANGKUL) > 0)) {
             candidates.add(30 to {
                 settler.currentAction = ActionType.TANAM_TUAI
@@ -765,11 +812,11 @@ class SettlerBrain(private val rng: FastRng) {
         // E. Bersosial & Berbarter di Pasar Pekan, Balai Persekutuan atau Unggun Api
         val hub = world.findNearestStructure(
             settler.x, settler.y,
-            listOf(StructureType.ISTANA_DIRAJA, StructureType.MENARA_ILMU, StructureType.PASAR_BARTER, StructureType.BALAI_AGUNG, StructureType.UNGGUN_API),
+            LIST_HUB,
             48f
         )
         if (hub != null) {
-            val hubBonus = if (hub.type in listOf(StructureType.PASAR_BARTER, StructureType.BALAI_AGUNG, StructureType.ISTANA_DIRAJA, StructureType.MENARA_ILMU)) 10 else 0
+            val hubBonus = if (hub.type in LIST_HIGH_HUB) 10 else 0
             val socialWeight = (if (settler.traits.contains(Trait.PEMURAH) || settler.traits.contains(Trait.PENYAYANG) || settler.isChief) 38 else 22) + hubBonus
             candidates.add(socialWeight to {
                 settler.currentAction = if (hub.type == StructureType.PASAR_BARTER) ActionType.BARTER else ActionType.BERSOSIAL
@@ -883,7 +930,7 @@ class SettlerBrain(private val rng: FastRng) {
     }
 
     private fun eatFromBag(settler: Settler, world: WorldEngine): Boolean {
-        val hasFire = world.findNearestStructure(settler.x, settler.y, listOf(StructureType.UNGGUN_API), 20f) != null
+        val hasFire = world.findNearestStructure(settler.x, settler.y, LIST_UNGGUN, 20f) != null
         return when {
             settler.removeItem(ItemType.DAGING_SALAI, 1) -> {
                 settler.hunger = (settler.hunger - 55f).coerceAtLeast(0f)

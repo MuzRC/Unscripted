@@ -1,6 +1,7 @@
 package com.muzrc.unscripted.engine
 
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -21,6 +22,20 @@ class SocialGenetics(private val rng: FastRng) {
         evaluateKingdoms(world)
         evaluateInterVillageConflict(world)
         evaluateDiseaseContagion(world)
+    }
+
+    fun runMacroSocialDay(world: WorldEngine, dayIndex: Int) {
+        if (dayIndex % 2 == 0) {
+            evaluateCourtshipAndMarriage(world)
+            evaluateDiseaseContagion(world)
+        }
+        if (dayIndex % 3 == 0) {
+            evaluateVillageChiefs(world)
+            evaluateSatelliteMigration(world)
+        }
+        if (dayIndex % 4 == 0) {
+            evaluateKingdoms(world)
+        }
     }
 
     /**
@@ -141,7 +156,7 @@ class SocialGenetics(private val rng: FastRng) {
                 s.pregnancyTimer -= dt
                 if (s.pregnancyTimer <= 0f) {
                     s.pregnancyTimer = -1f
-                    val father = s.spouseId?.let { fid -> world.settlers.firstOrNull { it.id == fid } }
+                    val father = s.spouseId?.let { fid -> world.findSettlerById(fid) }
                     val remainingSlots = (maxPopCap - (world.settlers.size + newborns.size)).coerceAtLeast(1)
                     // Peluang kelahiran: 6% Triplet (kembar 3), 16% Kembar 2, 78% Tunggal
                     val multiRoll = rng.nextInt(100)
@@ -187,10 +202,10 @@ class SocialGenetics(private val rng: FastRng) {
                 s.thirst < 68f &&
                 s.childrenIds.size < 9
             ) {
-                val spouse = world.settlers.firstOrNull { it.id == s.spouseId && it.isAlive }
-                val hasGoodHouse = world.findNearestStructure(s.x, s.y, listOf(StructureType.RUMAH_AGAM, StructureType.RUMAH_BATU), 40f) != null
-                val hasHut = hasGoodHouse || world.findNearestStructure(s.x, s.y, listOf(StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN), 40f) != null
-                if (spouse != null && (hypot(spouse.x - s.x, spouse.y - s.y) < 35f || spouse.villageId == s.villageId)) {
+                val spouse = s.spouseId?.let { sid -> world.findSettlerById(sid) }
+                if (spouse != null && (spouse.villageId == s.villageId || hypot(spouse.x - s.x, spouse.y - s.y) < 35f)) {
+                    val hasGoodHouse = world.hasGoodHouseInVillage(s.villageId)
+                    val hasHut = hasGoodHouse || world.hasAnyHouseInVillage(s.villageId)
                     val baseChance = when {
                         hasGoodHouse -> 0.0062f
                         hasHut -> 0.0048f
@@ -200,7 +215,12 @@ class SocialGenetics(private val rng: FastRng) {
                     val randomFertilityBoost = 0.85f + rng.nextFloat() * 1.15f
                     val yearPaceScale = (12f / world.config.daysPerYear.coerceAtLeast(1)).coerceIn(1f, 2.5f)
                     val chancePerSec = baseChance * randomFertilityBoost * yearPaceScale
-                    if (rng.nextFloat() < chancePerSec * dt) {
+                    val rollProb = if (dt > 2f) {
+                        1f - exp((-chancePerSec * dt).toDouble()).toFloat()
+                    } else {
+                        chancePerSec * dt
+                    }
+                    if (rng.nextFloat() < rollProb) {
                         s.pregnancyTimer = (world.config.daysPerYear * 60f) * 0.55f
                         s.thoughtText = "Sedang mengandungkan zuriat baharu..."
                     }
@@ -208,7 +228,10 @@ class SocialGenetics(private val rng: FastRng) {
             }
         }
 
-        world.settlers.addAll(newborns)
+        if (newborns.isNotEmpty()) {
+            world.settlers.addAll(newborns)
+            world.registerNewSettlers(newborns)
+        }
     }
 
     private fun createBaby(mother: Settler, father: Settler?, world: WorldEngine): Settler {
@@ -312,7 +335,9 @@ class SocialGenetics(private val rng: FastRng) {
 
             for (cand in members) {
                 if (cand.ageYears < world.config.adultAge) continue
-                val avgRespect = members.map { m -> m.respectMap[cand.id] ?: 20f }.average().toFloat()
+                var respectSum = 0f
+                for (m in members) respectSum += (m.respectMap[cand.id] ?: 20f)
+                val avgRespect = respectSum / members.size
                 val wisdomBonus = ((cand.ageYears - world.config.adultAge) * 0.45f).coerceIn(0f, 18f)
                 val serviceBonus = (cand.craftsCreated * 3f + cand.huntsCompleted * 2.5f + cand.healsGiven * 5f).coerceAtMost(28f)
                 val iqBonus = cand.iq * 0.15f
@@ -336,7 +361,7 @@ class SocialGenetics(private val rng: FastRng) {
                             bestCandidate.x, bestCandidate.y, 7
                         )
                     } else {
-                        world.chronicle.recordLive(
+                        world.logLive(
                             world.currentYear, world.currentDay,
                             "${bestCandidate.displayName} kini menjadi rujukan utama di ${village.name}.",
                             bestCandidate.x, bestCandidate.y, 5
@@ -397,7 +422,7 @@ class SocialGenetics(private val rng: FastRng) {
                         a.thoughtText = "Tukar ${itemA.label} dengan ${itemB.label} milik ${b.displayName}."
                         b.thoughtText = "Tukar ${itemB.label} dengan ${itemA.label} milik ${a.displayName}."
                         world.spawnFloatingIcon("🤝", (a.x + b.x) / 2f, (a.y + b.y) / 2f)
-                        world.chronicle.recordLive(
+                        world.logLive(
                             world.currentYear, world.currentDay,
                             "${a.displayName} berbarter ${itemA.label} dengan ${itemB.label} bersama ${b.displayName}.",
                             a.x, a.y, 4
@@ -603,7 +628,7 @@ class SocialGenetics(private val rng: FastRng) {
         trader.thoughtText = "Membawa lebihan barang berdagang ke ${toV.name}."
         trader.decisionCooldown = 6f
         world.spawnFloatingIcon("🎒", trader.x, trader.y)
-        world.chronicle.recordLive(
+        world.logLive(
             world.currentYear, world.currentDay,
             "${trader.displayName} memulakan karavan dagang menuju ke ${toV.name}.",
             trader.x, trader.y, 4
@@ -655,7 +680,7 @@ class SocialGenetics(private val rng: FastRng) {
         if (heirloom.isEmpty()) return
 
         // Keutamaan pewaris: 1) Pasangan hidup, 2) Anak sulung hidup, 3) Ahli klan terdekat di kampung sama
-        val spouse = dead.spouseId?.let { sid -> world.settlers.firstOrNull { it.id == sid && it.isAlive } }
+        val spouse = dead.spouseId?.let { sid -> world.findSettlerById(sid) }
         val oldestChild = world.settlers.filter { it.id in dead.childrenIds && it.isAlive }.maxByOrNull { it.ageYears }
         val clanMember = world.settlers
             .filter { it.id != dead.id && it.isAlive && it.villageId == dead.villageId && it.clanName == dead.clanName }
@@ -676,7 +701,7 @@ class SocialGenetics(private val rng: FastRng) {
         val summary = inheritedLabels.take(2).joinToString(" & ")
         heir.addDiary("T${world.currentYear}: Mewarisi $summary peninggalan ${dead.displayName}.")
         world.spawnFloatingIcon("💡", heir.x, heir.y)
-        world.chronicle.recordLive(
+        world.logLive(
             world.currentYear, world.currentDay,
             "${heir.displayName} mewarisi $summary peninggalan arwah ${dead.displayName}.",
             heir.x, heir.y, 5
@@ -699,7 +724,7 @@ class SocialGenetics(private val rng: FastRng) {
             if (crowd.size < 3) continue
 
             val victim = crowd.firstOrNull { it.ailment == AilmentType.NONE && it.countItem(ItemType.HERBA) == 0 } ?: continue
-            val hasClinic = world.structures.any { it.type == StructureType.RUMAH_UBAT && it.villageId == carrier.villageId }
+            val hasClinic = world.countStructuresInVillage(carrier.villageId, StructureType.RUMAH_UBAT) > 0
             val baseSpread = if (victim.health < 75f || victim.hunger > 60f) 14 else 6
             val spreadChance = if (hasClinic) (baseSpread / 2).coerceAtLeast(2) else baseSpread
             if (rng.nextInt(100) < spreadChance) {
@@ -707,7 +732,7 @@ class SocialGenetics(private val rng: FastRng) {
                 victim.ailmentSeverity = 45f
                 victim.thoughtText = "Terjangkit demam daripada penduduk yang bersesak di kem!"
                 world.spawnFloatingIcon("🦠", victim.x, victim.y)
-                world.chronicle.recordLive(
+                world.logLive(
                     world.currentYear, world.currentDay,
                     "Wabak kecil! ${victim.displayName} terjangkit demam di kawasan sesak ${world.getVillageName(victim.villageId)}.",
                     victim.x, victim.y, 6
@@ -814,7 +839,7 @@ class SocialGenetics(private val rng: FastRng) {
                 targetRack.x, targetRack.y, 8
             )
         } else {
-            world.chronicle.recordLive(
+            world.logLive(
                 world.currentYear, world.currentDay,
                 "${raider.displayName} berjaya mencuri bekalan dari ${world.getVillageName(targetRack.villageId)} tanpa disedari.",
                 targetRack.x, targetRack.y, 6

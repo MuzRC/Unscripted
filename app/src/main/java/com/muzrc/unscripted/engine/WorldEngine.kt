@@ -6,6 +6,7 @@ import org.json.JSONObject
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -93,6 +94,16 @@ class WorldEngine(
     companion object {
         const val MAX_AMBIENT_NPCS = 10000
         const val MAX_SETTLERS = 1000
+        private const val OFFLINE_MACRO_THRESHOLD_SEC = 900L
+        private const val OFFLINE_MICRO_TAIL_SEC = 300L
+        private val STORAGE_TYPES = listOf(StructureType.JELAPANG, StructureType.RAK_SALAI)
+        private val HOUSE_TYPES = listOf(
+            StructureType.PONDOK_DAUN, StructureType.PONDOK_KEKAL,
+            StructureType.RUMAH_BATU, StructureType.RUMAH_AGAM
+        )
+        private val UPGRADE_TO_KEKAL = listOf(StructureType.PONDOK_DAUN)
+        private val UPGRADE_TO_BATU = listOf(StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN)
+        private val UPGRADE_TO_AGAM = listOf(StructureType.RUMAH_BATU, StructureType.PONDOK_KEKAL)
     }
     var npcCount: Int = 0
     val npcX = FloatArray(MAX_AMBIENT_NPCS)
@@ -189,6 +200,19 @@ class WorldEngine(
     var lastSavedAtMs: Long = 0L
     @Volatile
     private var isOfflineHeadless: Boolean = false
+    internal val isHeadlessMode: Boolean get() = isOfflineHeadless
+
+    // Cache indeks pantas O(1) untuk laluan panas (live FPS & offline catch-up)
+    private val settlerById = hashMapOf<Int, Settler>()
+    private var structCacheDirty: Boolean = true
+    private val villageStructCounts = hashMapOf<Int, IntArray>()
+    private val villageHouseCounts = hashMapOf<Int, Int>()
+    private val villageGoodHouseSet = hashSetOf<Int>()
+    private val villageAnyHouseSet = hashSetOf<Int>()
+    private var hasAnyJettyCached: Boolean = false
+    private var incompleteBridgeCountCached: Int = 0
+    private val perimeterFenceSlotCache = hashMapOf<Int, List<Pair<Float, Float>>>()
+    private val villageFenceOpenCache = hashMapOf<Int, Boolean>()
 
     private var nextEntityId: Int = 1
     private var brainCursor: Int = 0
@@ -210,6 +234,80 @@ class WorldEngine(
     }
 
     fun allocateId(): Int = nextEntityId++
+
+    internal fun logLive(year: Int, day: Int, text: String, x: Float, y: Float, importance: Int = 3) {
+        if (!isOfflineHeadless) {
+            chronicle.recordLive(year, day, text, x, y, importance)
+        }
+    }
+
+    internal fun markStructuresDirty() {
+        structCacheDirty = true
+        villageFenceOpenCache.clear()
+    }
+
+    internal fun rebuildSettlerIndex() {
+        settlerById.clear()
+        for (s in settlers) {
+            if (s.isAlive) settlerById[s.id] = s
+        }
+    }
+
+    internal fun registerNewSettlers(list: List<Settler>) {
+        for (s in list) {
+            if (s.isAlive) settlerById[s.id] = s
+        }
+    }
+
+    fun findSettlerById(id: Int): Settler? {
+        if (settlerById.isEmpty() && settlers.isNotEmpty()) {
+            rebuildSettlerIndex()
+        }
+        return settlerById[id]?.takeIf { it.isAlive }
+    }
+
+    private fun ensureStructCache() {
+        if (!structCacheDirty) return
+        villageStructCounts.clear()
+        villageHouseCounts.clear()
+        villageGoodHouseSet.clear()
+        villageAnyHouseSet.clear()
+        hasAnyJettyCached = false
+        incompleteBridgeCountCached = 0
+        val typeCount = StructureType.entries.size
+        for (st in structures) {
+            val vid = st.villageId
+            val arr = villageStructCounts.getOrPut(vid) { IntArray(typeCount) }
+            arr[st.type.ordinal]++
+            when (st.type) {
+                StructureType.RUMAH_AGAM, StructureType.RUMAH_BATU -> {
+                    villageHouseCounts[vid] = (villageHouseCounts[vid] ?: 0) + 1
+                    villageGoodHouseSet.add(vid)
+                    villageAnyHouseSet.add(vid)
+                }
+                StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN -> {
+                    villageHouseCounts[vid] = (villageHouseCounts[vid] ?: 0) + 1
+                    villageAnyHouseSet.add(vid)
+                }
+                StructureType.JETI_KAYU -> hasAnyJettyCached = true
+                StructureType.JAMBATAN_KAYU -> {
+                    if (st.id !in completedBridgeSegmentIds) incompleteBridgeCountCached++
+                }
+                else -> {}
+            }
+        }
+        structCacheDirty = false
+    }
+
+    internal fun hasGoodHouseInVillage(villageId: Int): Boolean {
+        ensureStructCache()
+        return villageId in villageGoodHouseSet
+    }
+
+    internal fun hasAnyHouseInVillage(villageId: Int): Boolean {
+        ensureStructCache()
+        return villageId in villageAnyHouseSet
+    }
 
     private fun playDiscoverySound() {
         if (!isOfflineHeadless) soundEngine?.playDiscoveryChime()
@@ -332,6 +430,9 @@ class WorldEngine(
         completedBridgeSegmentIds.clear()
         completedBridgeCrossings.clear()
         cachedBridgeCount = 0
+        perimeterFenceSlotCache.clear()
+        markStructuresDirty()
+        settlerById.clear()
         npcCount = 0
         npcAiCursor = 0
         npcSyncAccum = 0f
@@ -465,6 +566,8 @@ class WorldEngine(
         )
         spawnMysterySites(mapRng, centerX, spawnY)
         spawnPredatorDens(mapRng, centerX, spawnY)
+        rebuildSettlerIndex()
+        markStructuresDirty()
         recordCurrentYearMetrics()
         syncAmbientNpcs()
     }
@@ -618,6 +721,7 @@ class WorldEngine(
         val maxSec = maxHours.coerceIn(1, 48) * 3600L
         val targetSimSec = min(elapsedRealSec.coerceAtLeast(0L), maxSec)
         var wasCapped = elapsedRealSec > maxSec
+        var hitCpuBudget = false
 
         val startYear = currentYear
         val startDay = currentDay
@@ -630,55 +734,106 @@ class WorldEngine(
         val startDiscoveries = chronicle.firstDiscoveries.size
         val previousHead = chronicle.permanentBook.firstOrNull()
 
-        val dt = when {
-            targetSimSec > 24L * 3600L -> 1.0f
-            targetSimSec > 12L * 3600L -> 0.75f
-            else -> 0.5f
-        }
-        val totalTicks = (targetSimSec / dt).toInt().coerceAtLeast(1)
         val wallStartNs = System.nanoTime()
         val wallStartMs = System.currentTimeMillis()
-        val wallBudgetMs = when {
-            targetSimSec > 24L * 3600L -> 9000L
-            targetSimSec > 12L * 3600L -> 7000L
-            else -> 4500L
-        }
-        var doneTicks = 0
+        var macroDaysDone = 0
+        var microTicksDone = 0
+        var simulatedSecAccum = 0.0
+        var microDt = 0.5f
 
         isOfflineHeadless = true
         try {
-            while (doneTicks < totalTicks && settlers.isNotEmpty()) {
-                updateClockAndWeather(dt)
-                updateActiveWorldEvent(dt)
-                updateWildfires(dt)
-                updateStructures(dt)
-                updateSettlers(dt)
-                socialGenetics.updateAll(this, dt)
-                updateWildlife(dt)
-            updatePredatorDens(dt)
-                updateResources(dt)
+            rebuildSettlerIndex()
+            markStructuresDirty()
 
-                for (v in villages) {
-                    if (v.festivalTimer > 0f) {
-                        v.festivalTimer = (v.festivalTimer - dt).coerceAtLeast(0f)
+            // FASA 1: Simulasi Makro Harian (1 langkah = 60 saat simulasi = 1 hari dunia)
+            // Untuk tempoh > 15 minit, kira sebahagian besar tempoh secara makro dan simpan 5 minit terakhir untuk ekor mikro.
+            if (targetSimSec > OFFLINE_MACRO_THRESHOLD_SEC && settlers.isNotEmpty()) {
+                val macroDaysTarget = ((targetSimSec - OFFLINE_MICRO_TAIL_SEC) / 60L).toInt().coerceAtLeast(0)
+                while (macroDaysDone < macroDaysTarget && settlers.isNotEmpty()) {
+                    stepMacroDay(macroDaysDone)
+                    macroDaysDone++
+                    simulatedSecAccum += 60.0
+
+                    if (macroDaysDone % 20 == 0 || macroDaysDone == macroDaysTarget) {
+                        val frac = (macroDaysDone.toFloat() / max(1, macroDaysTarget).toFloat()) * 0.72f
+                        onProgress(frac.coerceIn(0f, 0.72f))
+                        if (System.currentTimeMillis() - wallStartMs >= 9500L) {
+                            hitCpuBudget = true
+                            wasCapped = true
+                            break
+                        }
                     }
                 }
 
-                socialPulseAccum += dt
-                if (socialPulseAccum >= 8f) {
-                    socialPulseAccum = 0f
-                    socialGenetics.runPeriodicSocialPulse(this)
+                // Sediakan semula keadaan settler untuk peralihan lancar ke Ekor Mikro
+                for (s in settlers) {
+                    if (!s.isAlive) continue
+                    s.decisionCooldown = 0f
+                    if (isWater(s.x, s.y) && !isOnCompletedBridge(s.x, s.y)) {
+                        val (dx, dy) = findNearestDryBuildSpot(s.x, s.y, maxRadius = 12)
+                        s.x = dx
+                        s.y = dy
+                        s.targetX = dx
+                        s.targetY = dy
+                    }
                 }
+                rebuildSettlerIndex()
+                markStructuresDirty()
+            }
 
-                doneTicks++
-                if (doneTicks % 240 == 0) {
-                    onProgress((doneTicks.toFloat() / totalTicks.toFloat()).coerceIn(0f, 1f))
-                    if (System.currentTimeMillis() - wallStartMs >= wallBudgetMs) {
-                        wasCapped = true
-                        break
+            // FASA 2: Ekor Mikro (tick penuh enjin untuk baki 5 minit terakhir, atau penuh jika offline <= 15 minit)
+            if (!hitCpuBudget) {
+                val microStartMs = System.currentTimeMillis()
+                var remainingMicroSec = (targetSimSec.toDouble() - simulatedSecAccum).coerceAtLeast(0.0)
+                val initialMicroSec = max(1.0, remainingMicroSec)
+                val progressBase = if (macroDaysDone > 0) 0.72f else 0.0f
+                val progressSpan = 1f - progressBase
+
+                while (remainingMicroSec > 0.01 && settlers.isNotEmpty()) {
+                    val stepDt = min(microDt.toDouble(), remainingMicroSec).toFloat().coerceAtLeast(0.05f)
+                    updateClockAndWeather(stepDt)
+                    updateActiveWorldEvent(stepDt)
+                    updateWildfires(stepDt)
+                    updateStructures(stepDt)
+                    updateSettlers(stepDt)
+                    socialGenetics.updateAll(this, stepDt)
+                    updateWildlife(stepDt)
+                    updatePredatorDens(stepDt)
+                    updateResources(stepDt)
+
+                    for (v in villages) {
+                        if (v.festivalTimer > 0f) {
+                            v.festivalTimer = (v.festivalTimer - stepDt).coerceAtLeast(0f)
+                        }
+                    }
+
+                    socialPulseAccum += stepDt
+                    if (socialPulseAccum >= 8f) {
+                        socialPulseAccum = 0f
+                        socialGenetics.runPeriodicSocialPulse(this)
+                    }
+
+                    remainingMicroSec -= stepDt.toDouble()
+                    simulatedSecAccum += stepDt.toDouble()
+                    microTicksDone++
+
+                    if (microTicksDone % 120 == 0) {
+                        val microFrac = ((initialMicroSec - remainingMicroSec) / initialMicroSec).toFloat().coerceIn(0f, 1f)
+                        onProgress((progressBase + microFrac * progressSpan).coerceIn(0f, 1f))
+                        val microElapsed = System.currentTimeMillis() - microStartMs
+                        if (microElapsed >= 2500L && microDt < 1.5f) {
+                            microDt = 1.5f
+                        }
+                        if (System.currentTimeMillis() - wallStartMs >= 12000L) {
+                            hitCpuBudget = true
+                            wasCapped = true
+                            break
+                        }
                     }
                 }
             }
+
             // Jangan cetus auto-save berganda di tengah gelung; MainActivity akan simpan sekali selepas ini
             needsAutoSave = false
             lastAutoSaveYear = currentYear
@@ -700,7 +855,8 @@ class WorldEngine(
         val cpuDurationMs = ((System.nanoTime() - wallStartNs) / 1_000_000L).coerceAtLeast(1L)
         val recordedAtMs = System.currentTimeMillis()
         val leftAtMs = (recordedAtMs - elapsedRealSec.coerceAtLeast(0L) * 1000L).coerceAtLeast(0L)
-        val simulatedSec = (doneTicks * dt).toLong()
+        val simulatedSec = simulatedSecAccum.toLong().coerceIn(0L, targetSimSec)
+        val totalExecutedSteps = macroDaysDone + microTicksDone
         val birthsCount = (chronicle.totalBirths - startBirths).coerceAtLeast(0)
         val deathsCount = (chronicle.totalDeaths - startDeaths).coerceAtLeast(0)
         val newDiscCount = (chronicle.firstDiscoveries.size - startDiscoveries).coerceAtLeast(0)
@@ -726,8 +882,8 @@ class WorldEngine(
                 leftAtMs = leftAtMs,
                 elapsedRealSec = elapsedRealSec,
                 simulatedSec = simulatedSec,
-                ticksExecuted = doneTicks,
-                dtStepSec = dt,
+                ticksExecuted = totalExecutedSteps,
+                dtStepSec = microDt,
                 cpuDurationMs = cpuDurationMs,
                 wasCapped = wasCapped,
                 startYear = startYear,
@@ -754,8 +910,8 @@ class WorldEngine(
             leftAtMs = leftAtMs,
             elapsedRealSec = elapsedRealSec,
             simulatedSec = simulatedSec,
-            ticksExecuted = doneTicks,
-            dtStepSec = dt,
+            ticksExecuted = totalExecutedSteps,
+            dtStepSec = microDt,
             cpuDurationMs = cpuDurationMs,
             wasCapped = wasCapped,
             startYear = startYear,
@@ -774,6 +930,562 @@ class WorldEngine(
             newDiscoveriesCount = newDiscCount,
             highlights = highlights
         )
+    }
+
+    /**
+     * Satu langkah Simulasi Makro Harian (bersamaan 1 hari simulasi = 60 saat).
+     * Mematuhi peraturan penuaan, genetik, kadar kematian, hasil kebun, pemulihan sumber,
+     * binaan mengikut had CraftRules & SettlerBrain, dan evolusi era/dinasti.
+     */
+    private fun stepMacroDay(dayIndex: Int) {
+        val dayDt = 60f
+
+        // 1. Jam dunia, pertukaran hari/musim/tahun, cuaca & peristiwa organik
+        updateClockAndWeather(dayDt)
+
+        activeEvent?.let { ev ->
+            ev.remainingSec -= dayDt
+            when (ev.type) {
+                WorldEventType.SERANGAN_BELALANG -> {
+                    for (st in structures) {
+                        if (st.type == StructureType.PETAK_TANAMAN) {
+                            st.cropProgress = (st.cropProgress - 20f).coerceAtLeast(0f)
+                        }
+                    }
+                }
+                WorldEventType.HUJAN_PENAWAR -> {
+                    for (s in settlers) {
+                        if (s.isAlive) {
+                            s.health = (s.health + 15f).coerceAtMost(100f)
+                            if (s.ailment != AilmentType.NONE) {
+                                s.ailment = AilmentType.NONE
+                                s.ailmentSeverity = 0f
+                            }
+                        }
+                    }
+                }
+                WorldEventType.MUSIM_BUAH -> {
+                    for (st in structures) {
+                        if (st.type == StructureType.PETAK_TANAMAN) {
+                            st.cropProgress = (st.cropProgress + 30f).coerceAtMost(100f)
+                        } else if (st.type == StructureType.SEMAIAN_POKOK) {
+                            st.cropProgress = (st.cropProgress + 8f).coerceAtMost(100f)
+                        }
+                    }
+                }
+                else -> {}
+            }
+            if (ev.remainingSec <= 0f) {
+                activeEvent = null
+            }
+        }
+
+        for (v in villages) {
+            if (v.festivalTimer > 0f) {
+                v.festivalTimer = (v.festivalTimer - dayDt).coerceAtLeast(0f)
+            }
+        }
+
+        if (wildfires.isNotEmpty()) {
+            val wfIt = wildfires.iterator()
+            while (wfIt.hasNext()) {
+                val wf = wfIt.next()
+                wf.lifeSec -= if (currentWeather == WeatherType.HUJAN) dayDt * 4f else dayDt
+                if (wf.lifeSec <= 0f) wfIt.remove()
+            }
+        }
+
+        // 2. Selesaikan misi perjalanan jauh yang sedang aktif (dalam 60s settler boleh rentas seluruh peta)
+        for (s in settlers) {
+            if (!s.isAlive) continue
+            when (s.currentAction) {
+                ActionType.HIJRAH -> {
+                    if (s.migrationTargetX >= 0f && s.migrationTargetY >= 0f) {
+                        s.x = s.migrationTargetX
+                        s.y = s.migrationTargetY
+                        executeArrivalAction(s, 1f)
+                    }
+                }
+                ActionType.EKSPEDISI -> {
+                    val site = s.expeditionSiteId?.let { sid -> mysterySites.firstOrNull { it.id == sid && !it.discovered } }
+                    if (site != null) {
+                        s.x = site.x
+                        s.y = site.y
+                        executeArrivalAction(s, 1f)
+                    } else {
+                        s.expeditionSiteId = null
+                        s.currentAction = ActionType.IDLE
+                    }
+                }
+                ActionType.KARAVAN -> {
+                    val tv = s.caravanTargetVillageId?.let { vid -> villages.firstOrNull { it.id == vid } }
+                    if (tv != null) {
+                        s.x = tv.centerX
+                        s.y = tv.centerY
+                        socialGenetics.handleCaravanArrival(s, this)
+                    } else {
+                        s.caravanTargetVillageId = null
+                        s.currentAction = ActionType.IDLE
+                    }
+                }
+                ActionType.SERANG_SARANG -> {
+                    val den = s.targetDenId?.let { did -> predatorDens.firstOrNull { it.id == did } }
+                    if (den != null) {
+                        s.x = den.x
+                        s.y = den.y
+                        executeArrivalAction(s, 1f)
+                        if (s.targetDenId != null && predatorDens.any { it.id == den.id }) {
+                            executeArrivalAction(s, 1f)
+                        }
+                    } else {
+                        s.targetDenId = null
+                        s.currentAction = ActionType.IDLE
+                    }
+                }
+                else -> {}
+            }
+        }
+
+        // 3. Kumpul bilangan penduduk & dewasa aktif per kampung
+        val livingByVillage = hashMapOf<Int, MutableList<Settler>>()
+        for (s in settlers) {
+            if (s.isAlive) {
+                livingByVillage.getOrPut(s.villageId) { mutableListOf() }.add(s)
+            }
+        }
+
+        // 4. Kemaskini struktur (kebun, semaian pokok, selenggara unggun & pondok) + hasil tuaian harian
+        val villageFoodHarvest = hashMapOf<Int, Int>()
+        val villageStorages = hashMapOf<Int, MutableList<Structure>>()
+        val maturedTrees = mutableListOf<Pair<Float, Float>>()
+        var structRemoved = false
+        var bridgeChanged = false
+
+        val growthRate = when (currentSeason) {
+            Season.SUBUR -> 1.8f
+            Season.MONSUN -> 1.4f
+            Season.KEMARAU -> 0.35f
+            Season.DINGIN -> 0.7f
+        }
+        val saplingRate = when (currentSeason) {
+            Season.MONSUN -> 0.115f
+            Season.SUBUR -> 0.095f
+            Season.DINGIN -> 0.050f
+            Season.KEMARAU -> 0.025f
+        }
+
+        val stIt = structures.iterator()
+        while (stIt.hasNext()) {
+            val st = stIt.next()
+            val hasWorkers = livingByVillage[st.villageId]?.any { it.ageYears >= config.adultAge } == true
+            when (st.type) {
+                StructureType.UNGGUN_API -> {
+                    if (hasWorkers) {
+                        st.fuel = if (currentWeather == WeatherType.HUJAN) 55f else 85f
+                        st.durability = (st.durability + 5f).coerceAtMost(100f)
+                    } else {
+                        st.fuel = (st.fuel - 35f).coerceAtLeast(0f)
+                        if (st.fuel <= 0f) st.durability -= 20f
+                    }
+                }
+                StructureType.PONDOK_DAUN -> {
+                    val stormDrain = if (currentWeather == WeatherType.HUJAN) 10f else 3f
+                    st.durability = if (hasWorkers) {
+                        (st.durability - stormDrain + 8f).coerceIn(35f, 100f)
+                    } else {
+                        st.durability - stormDrain
+                    }
+                }
+                StructureType.PETAK_TANAMAN -> {
+                    val biomeBoost = if (getBiomeAt(st.x, st.y) == BiomeType.LEMBAH_SUBUR) 1.4f else 1.0f
+                    st.cropProgress = (st.cropProgress + growthRate * biomeBoost * dayDt).coerceAtMost(100f)
+                    if (st.cropProgress >= 95f && hasWorkers) {
+                        st.cropProgress = 10f
+                        villageFoodHarvest[st.villageId] = (villageFoodHarvest[st.villageId] ?: 0) + 3
+                    }
+                }
+                StructureType.SEMAIAN_POKOK -> {
+                    st.cropProgress = (st.cropProgress + saplingRate * dayDt).coerceAtMost(100f)
+                    if (st.cropProgress >= 100f) {
+                        maturedTrees.add(st.x to st.y)
+                        stIt.remove()
+                        structRemoved = true
+                        continue
+                    }
+                }
+                StructureType.JELAPANG, StructureType.RAK_SALAI -> {
+                    villageStorages.getOrPut(st.villageId) { mutableListOf() }.add(st)
+                }
+                else -> {
+                    if (hasWorkers && st.durability < 100f) {
+                        st.durability = (st.durability + 4f).coerceAtMost(100f)
+                    }
+                }
+            }
+            if (st.durability <= 0f && st.type != StructureType.BATU_NISAN) {
+                if (st.type == StructureType.JAMBATAN_KAYU) bridgeChanged = true
+                stIt.remove()
+                structRemoved = true
+            }
+        }
+        if (maturedTrees.isNotEmpty()) {
+            for ((tx, ty) in maturedTrees) {
+                resources.add(ResourceNode(nextEntityId++, ResourceType.POKOK_BALAK, tx, ty, 5, 5))
+            }
+        }
+        if (structRemoved) markStructuresDirty()
+        if (bridgeChanged) rebuildBridgeConnectivity()
+
+        // 5. Pemulihan sumber boleh diperbaharui & keseimbangan ekosistem harian
+        val regrowRate = if (currentSeason == Season.KEMARAU) 0.011f else 0.038f
+        val resIt = resources.iterator()
+        var berryCount = 0
+        while (resIt.hasNext()) {
+            val node = resIt.next()
+            if (node.type == ResourceType.POKOK_BALAK || node.type == ResourceType.SEMAK_BUAH) {
+                if (node.amount <= 0) {
+                    resIt.remove()
+                } else if (node.type == ResourceType.SEMAK_BUAH) {
+                    berryCount++
+                }
+                continue
+            }
+            if (node.amount < node.maxAmount) {
+                node.regrowTimer += regrowRate * dayDt
+                val add = node.regrowTimer.toInt()
+                if (add > 0) {
+                    node.regrowTimer -= add
+                    node.amount = min(node.maxAmount, node.amount + add)
+                }
+            }
+        }
+        if ((currentSeason == Season.SUBUR || currentSeason == Season.MONSUN) && berryCount < (gridSize / 5).coerceIn(28, 95) && cryptoRng.nextInt(100) < 28) {
+            val rx = 6f + cryptoRng.nextFloat() * (gridSize - 12f)
+            val ry = 6f + cryptoRng.nextFloat() * (gridSize - 12f)
+            if (!isWater(rx, ry)) {
+                resources.add(ResourceNode(nextEntityId++, ResourceType.SEMAK_BUAH, rx, ry, 4, 4))
+            }
+        }
+        if (dayIndex % 4 == 0) {
+            val preyCount = wildlife.count { !it.kind.isPredator }
+            val preyFloor = (gridSize / 14).coerceIn(10, 26)
+            if (preyCount < preyFloor) {
+                val rx = 6f + cryptoRng.nextFloat() * (gridSize - 12f)
+                val ry = 6f + cryptoRng.nextFloat() * (gridSize - 12f)
+                if (!isWater(rx, ry)) {
+                    val kind = if (cryptoRng.nextInt(10) < 6) WildlifeKind.ARNAB else WildlifeKind.RUSA
+                    wildlife.add(Wildlife(nextEntityId++, kind, rx, ry, rx, ry))
+                }
+            }
+        }
+
+        // 6. Ekonomi makanan kampung, penuaan, pemulihan/penyakit & kematian uzur
+        val yearDelta = 1f / config.daysPerYear.coerceAtLeast(1)
+        val oldAgePaceScale = (12f / config.daysPerYear.coerceAtLeast(1)).coerceIn(1f, 2f)
+        val severeDrought = currentWeather == WeatherType.KEMARAU_TERIK || activeEvent?.type == WorldEventType.SERANGAN_BELALANG
+        val deadList = mutableListOf<Settler>()
+
+        for ((vid, members) in livingByVillage) {
+            val pop = members.size
+            val workers = members.count { it.ageYears >= config.adultAge && it.health > 40f }
+            val hunters = members.count {
+                it.ageYears >= config.adultAge &&
+                    (it.countItem(ItemType.SENJATA_BESI) > 0 || it.countItem(ItemType.ALAT_GANGSA) > 0 || it.countItem(ItemType.LEMBING) > 0)
+            }
+            val harvested = villageFoodHarvest[vid] ?: 0
+            val forageMult = if (severeDrought) 0.70f else 1.25f
+            val dailyProduced = harvested + (workers * forageMult + hunters * 0.45f).toInt()
+            val dailyNeed = (pop * 0.72f).toInt().coerceAtLeast(1)
+            val stores = villageStorages[vid].orEmpty()
+            var storedTotal = stores.sumOf { it.storedFood }
+
+            val netFood = dailyProduced - dailyNeed
+            if (netFood > 0 && stores.isNotEmpty()) {
+                var toStore = min(netFood, 6)
+                for (st in stores) {
+                    if (toStore <= 0) break
+                    val cap = if (st.type == StructureType.JELAPANG) 65 else 28
+                    val space = (cap - st.storedFood).coerceAtLeast(0)
+                    val put = min(space, toStore)
+                    st.storedFood += put
+                    toStore -= put
+                }
+            } else if (netFood < 0 && storedTotal > 0) {
+                var deficit = -netFood
+                for (st in stores) {
+                    if (deficit <= 0) break
+                    val take = min(st.storedFood, deficit)
+                    st.storedFood -= take
+                    storedTotal -= take
+                    deficit -= take
+                }
+            }
+
+            val villageStarving = severeDrought && netFood < 0 && storedTotal <= 0 && berryCount < 10
+            val hasClinic = countStructuresInVillage(vid, StructureType.RUMAH_UBAT) > 0
+            val hasHouse = hasAnyHouseInVillage(vid)
+            val hasHall = countStructuresInVillage(vid, StructureType.BALAI_AGUNG) > 0 || countStructuresInVillage(vid, StructureType.ISTANA_DIRAJA) > 0
+
+            for (s in members) {
+                s.ageYears += yearDelta
+
+                if (!villageStarving) {
+                    s.hunger = (s.hunger * 0.6f + (18f + cryptoRng.nextFloat() * 18f) * 0.4f).coerceIn(8f, 55f)
+                    s.thirst = (s.thirst * 0.6f + (14f + cryptoRng.nextFloat() * 16f) * 0.4f).coerceIn(8f, 50f)
+                    s.energy = (72f + cryptoRng.nextFloat() * 22f).coerceIn(55f, 100f)
+                    s.bodyTemp = if (hasHouse) 50f else if (currentWeather == WeatherType.MALAM_DINGIN) 36f else 50f
+                    s.morale = (s.morale + (if (hasHall) 3.5f else 1.8f)).coerceAtMost(95f)
+                    s.curiosity = (s.curiosity + 1.5f).coerceAtMost(92f)
+                    if (s.ailment == AilmentType.NONE) {
+                        s.health = (s.health + 10f).coerceAtMost(100f)
+                    }
+                } else {
+                    s.hunger = (s.hunger + 16f).coerceAtMost(100f)
+                    s.thirst = (s.thirst + 10f).coerceAtMost(100f)
+                    s.morale = (s.morale - 6f).coerceAtLeast(10f)
+                    if (s.hunger >= 95f) {
+                        s.health = (s.health - 22f).coerceAtLeast(0f)
+                        s.causeOfDeath = "kebuluran"
+                    }
+                }
+
+                // Penyakit / kecederaan harian
+                if (s.ailment != AilmentType.NONE) {
+                    val healChance = when {
+                        hasClinic -> 75
+                        s.removeItem(ItemType.HERBA, 1) -> 100
+                        else -> 36
+                    }
+                    if (cryptoRng.nextInt(100) < healChance) {
+                        s.ailment = AilmentType.NONE
+                        s.ailmentSeverity = 0f
+                        s.health = (s.health + 20f).coerceAtMost(100f)
+                    } else {
+                        val dmg = when (s.ailment) {
+                            AilmentType.BISA_ULAR -> 18f
+                            AilmentType.LUKA_BERDARAH -> 14f
+                            else -> 10f
+                        }
+                        s.health = (s.health - dmg).coerceAtLeast(0f)
+                        s.causeOfDeath = s.ailment.label.lowercase()
+                    }
+                }
+
+                // Kematian uzur usia tua (padan matematik tepat dengan kadar per saat enjin mikro)
+                if (s.health > 0f && s.ageYears > 68f) {
+                    val ratePerSec = when {
+                        s.ageYears > 84f -> 0.0032f
+                        s.ageYears > 76f -> 0.0012f
+                        else -> 0.0005f
+                    }
+                    val dailyDeathProb = 1f - exp((-ratePerSec * oldAgePaceScale * dayDt).toDouble()).toFloat()
+                    if (cryptoRng.nextFloat() < dailyDeathProb) {
+                        s.health = 0f
+                        s.causeOfDeath = "uzur usia tua"
+                    }
+                }
+
+                if (s.health <= 0f) {
+                    s.isAlive = false
+                    deadList.add(s)
+                }
+            }
+        }
+
+        if (deadList.isNotEmpty()) {
+            for (dead in deadList) {
+                processSettlerDeath(dead)
+            }
+        }
+
+        // 7. Genetik, kehamilan, kelahiran, tumbesaran kanak-kanak & denyut sosial makro
+        rebuildSettlerIndex()
+        socialGenetics.updateAll(this, dayDt)
+        socialGenetics.runMacroSocialDay(this, dayIndex)
+
+        // 8. Kemajuan bahan, kraf, binaan & ekspedisi makro (mematuhi 100% had CraftRules & SettlerBrain)
+        runMacroVillageDevelopment(dayIndex, livingByVillage)
+    }
+
+    private fun runMacroVillageDevelopment(dayIndex: Int, livingByVillage: Map<Int, MutableList<Settler>>) {
+        for (v in villages) {
+            val members = livingByVillage[v.id]?.filter { it.isAlive && it.ageYears >= config.adultAge && it.health > 50f } ?: continue
+            if (members.isEmpty()) continue
+
+            // A. Kumpul bahan & cuba cipta alat baharu (1-2 pekerja/hari)
+            val crafter = members[cryptoRng.nextInt(members.size)]
+            if (crafter.countItem(ItemType.KAYU) < 6) crafter.addItem(ItemType.KAYU, 2)
+            if (crafter.countItem(ItemType.RANTING) < 4) crafter.addItem(ItemType.RANTING, 1)
+            if (crafter.countItem(ItemType.ROTAN) < 4) crafter.addItem(ItemType.ROTAN, 1)
+            if (crafter.countItem(ItemType.DEDAUN) < 4) crafter.addItem(ItemType.DEDAUN, 1)
+            if (crafter.countItem(ItemType.BATU_TAJAM) < 3) crafter.addItem(ItemType.BATU_TAJAM, 1)
+            if (crafter.iq >= 46 && crafter.countItem(ItemType.BATU_BULAT) < 6) crafter.addItem(ItemType.BATU_BULAT, 1)
+            if (crafter.iq >= 48 && crafter.countItem(ItemType.TANAH_LIAT) < 5) crafter.addItem(ItemType.TANAH_LIAT, 1)
+            if (crafter.iq >= 56 && civStage.stageNumber >= CivStage.TUKANG.stageNumber && crafter.countItem(ItemType.BIJIH_LOGAM) < 4) {
+                if (cryptoRng.nextInt(100) < 45) crafter.addItem(ItemType.BIJIH_LOGAM, 1)
+            }
+            if (crafter.countItem(ItemType.HERBA) < 3 && cryptoRng.nextInt(100) < 40) crafter.addItem(ItemType.HERBA, 1)
+            if (crafter.countItem(ItemType.BENIH) < 2 && cryptoRng.nextInt(100) < 35) crafter.addItem(ItemType.BENIH, 1)
+            if (crafter.countItem(ItemType.ANAK_POKOK) < 2 && cryptoRng.nextInt(100) < 30) crafter.addItem(ItemType.ANAK_POKOK, 1)
+
+            val nearWorkshop = countStructuresInVillage(v.id, StructureType.BENGKEL_TUKANG) > 0 ||
+                countStructuresInVillage(v.id, StructureType.RELAU_GANGSA) > 0
+            val craftable = CraftRules.craftLaws.filter { CraftRules.canCraft(crafter, it, nearWorkshop) && crafter.countItem(it.output) == 0 }
+            if (craftable.isNotEmpty() && cryptoRng.nextInt(100) < 55) {
+                val chosen = craftable[cryptoRng.nextInt(craftable.size)]
+                CraftRules.consumeForCraft(crafter, chosen)
+                onCraftDiscovered(crafter, chosen)
+            }
+
+            // B. Bina / naik taraf 1 struktur mengikut had ketat kampung (peluang berkadar dengan bilangan dewasa)
+            val buildChance = (28 + members.size * 3).coerceAtMost(82)
+            if (cryptoRng.nextInt(100) < buildChance) {
+                val builder = members.maxByOrNull { it.iq + cryptoRng.nextInt(25) } ?: crafter
+                val villageHouses = countAllHousesInVillage(v.id)
+                val hasAdvancedDiscovery = "STRUCT_RUMAH_BATU" in chronicle.firstDiscoveries || "STRUCT_PASAR_BARTER" in chronicle.firstDiscoveries
+                val refX = v.centerX
+                val refY = v.centerY
+
+                val eligibleLaws = CraftRules.structureLaws.filter { law ->
+                    if (civStage.stageNumber < law.minStage.stageNumber) return@filter false
+                    if (builder.iq < law.minIq && !builder.knownStructures.contains(law.output)) return@filter false
+                    when (law.output) {
+                        StructureType.JAMBATAN_KAYU -> needsBridgeSegmentNear(refX, refY, v.id)
+                        StructureType.PAGAR_KAYU -> needsPerimeterFenceNear(refX, refY, v.id)
+                        StructureType.JETI_KAYU -> countStructuresInVillage(v.id, StructureType.JETI_KAYU) < 1 && findNearestJettySpot(v.id) != null
+                        StructureType.PONDOK_SINGGAH -> countStructuresInVillage(v.id, StructureType.PONDOK_SINGGAH) < 1 && findWaystationSpot(v.id) != null
+                        StructureType.SEMAIAN_POKOK -> dayIndex % 3 == 0 && countStructuresInVillage(v.id, StructureType.SEMAIAN_POKOK) < 5
+                        StructureType.PONDOK_DAUN -> villageHouses < 5 && civStage.stageNumber < CivStage.PEKAN.stageNumber
+                        StructureType.PONDOK_KEKAL -> findUpgradeableHouse(refX, refY, StructureType.PONDOK_KEKAL, 32f) != null || villageHouses < 7
+                        StructureType.RUMAH_BATU -> findUpgradeableHouse(refX, refY, StructureType.RUMAH_BATU, 34f) != null || villageHouses < 9
+                        StructureType.RUMAH_AGAM -> hasAdvancedDiscovery &&
+                            countStructuresInVillage(v.id, StructureType.RUMAH_AGAM) < 3 &&
+                            findUpgradeableHouse(refX, refY, StructureType.RUMAH_AGAM, 34f) != null
+                        else -> countStructuresInVillage(v.id, law.output) < when (law.output) {
+                            StructureType.UNGGUN_API -> 1
+                            StructureType.RAK_SALAI -> 2
+                            StructureType.PERIGI -> 1
+                            StructureType.BENGKEL_TUKANG -> 1
+                            StructureType.JELAPANG -> 1
+                            StructureType.RUMAH_UBAT -> 1
+                            StructureType.PASAR_BARTER -> 1
+                            StructureType.BALAI_AGUNG -> 1
+                            StructureType.MENARA_KAWAL -> 2
+                            StructureType.RELAU_GANGSA -> 1
+                            StructureType.ISTANA_DIRAJA -> 1
+                            StructureType.KOTA_KUBU -> 2
+                            StructureType.MENARA_ILMU -> 1
+                            StructureType.MONUMEN_DINASTI -> dynastyNumber.coerceIn(1, 3)
+                            StructureType.PETAK_TANAMAN -> 4
+                            else -> 4
+                        }
+                    }
+                }
+
+                if (eligibleLaws.isNotEmpty()) {
+                    val priorityLaws = eligibleLaws.filter {
+                        it.output != StructureType.PAGAR_KAYU && it.output != StructureType.SEMAIAN_POKOK
+                    }
+                    val chosen = if (priorityLaws.isNotEmpty() && cryptoRng.nextInt(100) < 72) {
+                        priorityLaws[cryptoRng.nextInt(priorityLaws.size)]
+                    } else {
+                        eligibleLaws[cryptoRng.nextInt(eligibleLaws.size)]
+                    }
+                    builder.knownStructures.add(chosen.output)
+                    when (chosen.output) {
+                        StructureType.JAMBATAN_KAYU -> {
+                            findNextBridgeSegmentSpot(refX, refY, v.id)?.let { (segPos, _) ->
+                                spawnStructure(StructureType.JAMBATAN_KAYU, segPos.first, segPos.second, builder)
+                            }
+                        }
+                        StructureType.PAGAR_KAYU -> {
+                            findNextPerimeterFenceSpot(refX, refY, v.id)?.let { (fx, fy) ->
+                                spawnStructure(StructureType.PAGAR_KAYU, fx, fy, builder)
+                            }
+                        }
+                        StructureType.JETI_KAYU -> {
+                            findNearestJettySpot(v.id)?.let { (jx, jy) ->
+                                spawnStructure(StructureType.JETI_KAYU, jx, jy, builder)
+                            }
+                        }
+                        StructureType.PONDOK_SINGGAH -> {
+                            findWaystationSpot(v.id)?.let { (wx, wy) ->
+                                spawnStructure(StructureType.PONDOK_SINGGAH, wx, wy, builder)
+                            }
+                        }
+                        StructureType.PONDOK_KEKAL, StructureType.RUMAH_BATU, StructureType.RUMAH_AGAM -> {
+                            val upg = findUpgradeableHouse(refX, refY, chosen.output, 34f)
+                            if (upg != null) {
+                                upgradeStructure(upg, chosen.output, builder)
+                            } else if (chosen.output != StructureType.RUMAH_AGAM) {
+                                val (px, py) = findOrganizedBuildSpot(chosen.output, v.id, builder.iq, refX, refY)
+                                spawnStructure(chosen.output, px, py, builder)
+                            }
+                        }
+                        else -> {
+                            val (px, py) = findOrganizedBuildSpot(chosen.output, v.id, builder.iq, refX, refY)
+                            spawnStructure(chosen.output, px, py, builder)
+                        }
+                    }
+                }
+            }
+
+            // C. Ekspedisi organik ke Tapak Misteri (peluang kecil harian jika boleh dicapai)
+            if (dayIndex % 4 == 0 && cryptoRng.nextInt(100) < 14) {
+                val explorer = members.firstOrNull { !it.isChief && it.pregnancyTimer < 0f && (it.traits.contains(Trait.INGIN_TAHU) || it.traits.contains(Trait.BERANI) || it.iq >= 64) }
+                if (explorer != null) {
+                    val hasBoat = hasRiverTransport(explorer)
+                    val site = mysterySites.firstOrNull { !it.discovered && canReach(v.centerX, v.centerY, it.x, it.y, hasBoat) }
+                    if (site != null) {
+                        explorer.expeditionSiteId = site.id
+                        explorer.currentAction = ActionType.EKSPEDISI
+                        explorer.x = site.x
+                        explorer.y = site.y
+                        executeArrivalAction(explorer, 1f)
+                        explorer.x = v.centerX
+                        explorer.y = v.centerY
+                        explorer.targetX = v.centerX
+                        explorer.targetY = v.centerY
+                        explorer.currentAction = ActionType.IDLE
+                    }
+                }
+            }
+        }
+    }
+
+    private fun processSettlerDeath(dead: Settler) {
+        settlers.remove(dead)
+        settlerById.remove(dead.id)
+        socialGenetics.handleInheritance(dead, this)
+        recentDeathsThisDecade++
+        if (dead.isChief) {
+            for (m in settlers) {
+                if (m.villageId == dead.villageId) {
+                    m.morale = (m.morale - 20f).coerceAtLeast(10f)
+                }
+            }
+            villages.firstOrNull { it.chiefId == dead.id }?.chiefId = null
+        }
+        dead.spouseId?.let { sid ->
+            findSettlerById(sid)?.let { sp ->
+                sp.spouseId = null
+                sp.morale = (sp.morale - 25f).coerceAtLeast(5f)
+            }
+        }
+        chronicle.recordDeath(dead, currentYear, currentDay, currentWeather)
+        val (tombX, tombY) = findNearestDryBuildSpot(dead.x, dead.y)
+        structures.add(
+            Structure(
+                id = nextEntityId++,
+                type = StructureType.BATU_NISAN,
+                x = tombX,
+                y = tombY,
+                villageId = dead.villageId,
+                inscription = "${dead.fullNameWithTitle()} (${formatWorldYear((currentYear - dead.ageYears.toInt()).coerceAtLeast(1))} – ${formatWorldYear(currentYear)})",
+                clanName = dead.clanName
+            )
+        )
+        markStructuresDirty()
     }
 
     private fun updateClockAndWeather(dt: Float) {
@@ -934,7 +1646,7 @@ class WorldEngine(
             }
         } else if (currentWeather == WeatherType.HUJAN && wildfires.isNotEmpty()) {
             wildfires.clear()
-            chronicle.recordLive(currentYear, currentDay, "Hujan lebat memadamkan kebakaran padang.", gridSize / 2f, gridSize / 2f, 5)
+            logLive(currentYear, currentDay, "Hujan lebat memadamkan kebakaran padang.", gridSize / 2f, gridSize / 2f, 5)
         }
 
         // Semakan organik harian untuk Bencana atau Rahmat rawak tanpa skrip
@@ -1420,7 +2132,7 @@ class WorldEngine(
                     chronicle.recordHistoric(currentYear, currentDay, msg, sx, sy, 8)
                 } else {
                     val msg = "🧭 Populasi sudah mencapai had maksimum ($MAX_SETTLERS jiwa) — Pengembara Bijak tidak dapat masuk."
-                    chronicle.recordLive(currentYear, currentDay, msg, sx, sy, 5)
+                    logLive(currentYear, currentDay, msg, sx, sy, 5)
                 }
             }
 
@@ -1576,7 +2288,7 @@ class WorldEngine(
             }
         }
         if (ev.remainingSec <= 0f) {
-            chronicle.recordLive(
+            logLive(
                 currentYear, currentDay,
                 "${ev.type.icon} ${ev.type.label} telah berakhir.",
                 ev.epicentreX, ev.epicentreY, 4
@@ -1626,6 +2338,7 @@ class WorldEngine(
     private fun updateStructures(dt: Float) {
         val iterator = structures.iterator()
         var bridgeChanged = false
+        var structureRemoved = false
         val maturedTrees = mutableListOf<Pair<Float, Float>>()
         while (iterator.hasNext()) {
             val st = iterator.next()
@@ -1661,6 +2374,7 @@ class WorldEngine(
                     if (st.cropProgress >= 100f) {
                         maturedTrees.add(st.x to st.y)
                         iterator.remove()
+                        structureRemoved = true
                         continue
                     }
                 }
@@ -1669,12 +2383,16 @@ class WorldEngine(
             if (st.durability <= 0f && st.type != StructureType.BATU_NISAN) {
                 if (st.type == StructureType.JAMBATAN_KAYU) bridgeChanged = true
                 iterator.remove()
+                structureRemoved = true
             }
         }
         for ((tx, ty) in maturedTrees) {
             resources.add(ResourceNode(nextEntityId++, ResourceType.POKOK_BALAK, tx, ty, 5, 5))
             spawnFloatingIcon("🌳", tx, ty)
-            chronicle.recordLive(currentYear, currentDay, "🌳 Anak pokok semaian telah membesar menjadi Pokok Balak matang!", tx, ty, 4)
+            logLive(currentYear, currentDay, "🌳 Anak pokok semaian telah membesar menjadi Pokok Balak matang!", tx, ty, 4)
+        }
+        if (structureRemoved) {
+            markStructuresDirty()
         }
         if (bridgeChanged) {
             rebuildBridgeConnectivity()
@@ -1683,6 +2401,7 @@ class WorldEngine(
 
     private fun updateSettlers(dt: Float) {
         if (settlers.isEmpty()) return
+        rebuildSettlerIndex()
 
         val thinkBudget = min(when { settlers.size > 450 -> 30; settlers.size > 200 -> 22; settlers.size > 90 -> 16; else -> 12 }, settlers.size)
         for (k in 0 until thinkBudget) {
@@ -1795,9 +2514,17 @@ class WorldEngine(
 
             // Penjagaan pasif ibu bapa (susuan bayi < 3 thn & kehangatan pelukan bila dekat ibu bapa)
             val nearbyParent = if (s.ageYears < 8f && s.parentIds.isNotEmpty()) {
-                s.parentIds.firstNotNullOfOrNull { pid ->
-                    settlers.firstOrNull { it.id == pid && it.isAlive && hypot(it.x - s.x, it.y - s.y) <= 6.5f }
+                var foundP: Settler? = null
+                for (pid in s.parentIds) {
+                    val p = findSettlerById(pid) ?: continue
+                    val pdx = p.x - s.x
+                    val pdy = p.y - s.y
+                    if (pdx * pdx + pdy * pdy <= 42.25f) {
+                        foundP = p
+                        break
+                    }
                 }
+                foundP
             } else null
             if (nearbyParent != null && s.ageYears < 3f && nearbyParent.hunger < 84f && nearbyParent.thirst < 84f) {
                 if (s.thirst > 22f) {
@@ -1864,7 +2591,7 @@ class WorldEngine(
                         s.ailment = AilmentType.NONE
                         s.ailmentSeverity = 0f
                         spawnFloatingIcon("🩺", s.x, s.y)
-                        chronicle.recordLive(currentYear, currentDay, "${s.displayName} sembuh daripada $curedLabel di Rumah Tabib.", s.x, s.y, 4)
+                        logLive(currentYear, currentDay, "${s.displayName} sembuh daripada $curedLabel di Rumah Tabib.", s.x, s.y, 4)
                     }
                 }
             }
@@ -1927,7 +2654,7 @@ class WorldEngine(
             // 2. Pergerakan & kejar sasaran dinamik (jaga anak, rawat rakan, halau pemangsa)
             if (s.currentAction == ActionType.JAGA_ANAK || s.currentAction == ActionType.RAWAT_RAKAN) {
                 s.targetSettlerId?.let { tid ->
-                    settlers.firstOrNull { it.id == tid && it.isAlive }?.let { tgt ->
+                    findSettlerById(tid)?.let { tgt ->
                         s.targetX = tgt.x
                         s.targetY = tgt.y
                     }
@@ -2193,34 +2920,7 @@ class WorldEngine(
 
         // Pruning kematian segera + kekosongan kuasa jika Tetua meninggal
         for (dead in deadList) {
-            settlers.remove(dead)
-            socialGenetics.handleInheritance(dead, this)
-            recentDeathsThisDecade++
-            if (dead.isChief) {
-                for (m in settlers.filter { it.villageId == dead.villageId }) {
-                    m.morale = (m.morale - 20f).coerceAtLeast(10f)
-                }
-                villages.firstOrNull { it.chiefId == dead.id }?.chiefId = null
-            }
-            dead.spouseId?.let { sid ->
-                settlers.firstOrNull { it.id == sid }?.let { sp ->
-                    sp.spouseId = null
-                    sp.morale = (sp.morale - 25f).coerceAtLeast(5f)
-                }
-            }
-            chronicle.recordDeath(dead, currentYear, currentDay, currentWeather)
-            val (tombX, tombY) = findNearestDryBuildSpot(dead.x, dead.y)
-            structures.add(
-                Structure(
-                    id = nextEntityId++,
-                    type = StructureType.BATU_NISAN,
-                    x = tombX,
-                    y = tombY,
-                    villageId = dead.villageId,
-                    inscription = "${dead.fullNameWithTitle()} (${formatWorldYear((currentYear - dead.ageYears.toInt()).coerceAtLeast(1))} – ${formatWorldYear(currentYear)})",
-                    clanName = dead.clanName
-                )
-            )
+            processSettlerDeath(dead)
         }
     }
 
@@ -2375,7 +3075,7 @@ class WorldEngine(
                 }
             }
             ActionType.JAGA_ANAK -> {
-                val child = s.targetSettlerId?.let { id -> settlers.firstOrNull { it.id == id && it.isAlive } }
+                val child = s.targetSettlerId?.let { id -> findSettlerById(id) }
                 if (child != null && hypot(child.x - s.x, child.y - s.y) <= 3.2f) {
                     var cared = false
                     if (child.thirst >= 32f) {
@@ -2484,7 +3184,7 @@ class WorldEngine(
                             playDiscoverySound()
                         } else {
                             broadcastRespect(s.id, s.villageId, 5f)
-                            chronicle.recordLive(
+                            logLive(
                                 currentYear, currentDay,
                                 "${s.displayName} menghalau ${pred.kind.label} daripada menghampiri penduduk!",
                                 s.x, s.y, 6
@@ -2502,7 +3202,7 @@ class WorldEngine(
                 }
             }
             ActionType.RAWAT_RAKAN -> {
-                val patient = s.targetSettlerId?.let { id -> settlers.firstOrNull { it.id == id && it.isAlive } }
+                val patient = s.targetSettlerId?.let { id -> findSettlerById(id) }
                 if (patient != null && hypot(patient.x - s.x, patient.y - s.y) <= 3.0f) {
                     if (s.removeItem(ItemType.HERBA, 1)) {
                         patient.health = (patient.health + 40f).coerceAtMost(100f)
@@ -2517,7 +3217,7 @@ class WorldEngine(
                         s.healsGiven++
                         spawnFloatingIcon("🩺", patient.x, patient.y)
                         broadcastRespect(s.id, s.villageId, 4f)
-                        chronicle.recordLive(currentYear, currentDay, "${s.displayName} merawat ${patient.displayName} dengan Herba Hutan.", s.x, s.y, 5)
+                        logLive(currentYear, currentDay, "${s.displayName} merawat ${patient.displayName} dengan Herba Hutan.", s.x, s.y, 5)
                     }
                     s.currentAction = ActionType.IDLE
                     s.decisionCooldown = 0f
@@ -2539,7 +3239,7 @@ class WorldEngine(
                         s.addItem(ItemType.BENIH, 1)
                         broadcastRespect(s.id, s.villageId, 3f)
                         playGatherSound()
-                        chronicle.recordLive(currentYear, currentDay, "${s.displayName} menuai $yieldQty hasil tanaman di kebun.", farm.x, farm.y, 4)
+                        logLive(currentYear, currentDay, "${s.displayName} menuai $yieldQty hasil tanaman di kebun.", farm.x, farm.y, 4)
                     } else {
                         farm.cropProgress = (farm.cropProgress + 18f).coerceAtMost(100f)
                     }
@@ -2589,7 +3289,7 @@ class WorldEngine(
                     if (s.ailment == AilmentType.NONE && cryptoRng.nextInt(1000) < 4) {
                         s.ailment = AilmentType.BISA_ULAR
                         s.ailmentSeverity = 60f
-                        chronicle.recordLive(currentYear, currentDay, "${s.displayName} dipatuk ular semak ketika mencari buah!", s.x, s.y, 6)
+                        logLive(currentYear, currentDay, "${s.displayName} dipatuk ular semak ketika mencari buah!", s.x, s.y, 6)
                     }
                     s.decisionCooldown = 0f
                     s.currentAction = ActionType.IDLE
@@ -2674,7 +3374,7 @@ class WorldEngine(
                             if (s.huntsCompleted == 10 && s.title.isBlank()) {
                                 s.title = "Pemburu Ulung"
                             }
-                            chronicle.recordLive(currentYear, currentDay, "${s.displayName} berjaya memburu ${prey.kind.label}.", s.x, s.y, 5)
+                            logLive(currentYear, currentDay, "${s.displayName} berjaya memburu ${prey.kind.label}.", s.x, s.y, 5)
                             playDiscoverySound()
                         } else {
                             s.health = (s.health - 10f).coerceAtLeast(5f)
@@ -2716,7 +3416,7 @@ class WorldEngine(
                             }
                         }
                         // 3. Simpan lebihan daging/buah ke Jelapang Besar atau Rak Salai
-                        val storage = findNearestStructure(s.x, s.y, listOf(StructureType.JELAPANG, StructureType.RAK_SALAI), 16f)
+                        val storage = findNearestStructure(s.x, s.y, STORAGE_TYPES, 16f)
                         if (storage != null && s.countItem(ItemType.DAGING_MENTAH) > 1) {
                             s.removeItem(ItemType.DAGING_MENTAH, 1)
                             storage.storedFood += if (storage.type == StructureType.JELAPANG) 3 else 2
@@ -2747,50 +3447,8 @@ class WorldEngine(
             wlTyBuf = FloatArray(nc)
             wlPredBuf = ByteArray(nc)
         }
-        for (w in wildlife) {
-            w.aiTimer -= dt
-            if (w.aiTimer <= 0f) {
-                w.aiTimer = 2f + cryptoRng.nextFloat() * 4f
-                if (w.kind.isPredator && w.health < 55f) {
-                    val threat = settlers.minByOrNull { hypot(it.x - w.x, it.y - w.y) }
-                    if (threat != null) {
-                        val dxF = w.x - threat.x
-                        val dyF = w.y - threat.y
-                        val dF = max(0.5f, hypot(dxF, dyF))
-                        w.targetX = (w.x + (dxF / dF) * 20f).coerceIn(4f, gridSize - 5f)
-                        w.targetY = (w.y + (dyF / dF) * 20f).coerceIn(4f, gridSize - 5f)
-                    }
-                } else if (w.kind.isPredator && isNight()) {
-                    // Pemangsa takut unggun api, pagar kayu pancang & Menara Kawalan
-                    val loneSettler = settlers.firstOrNull { s ->
-                        hypot(s.x - w.x, s.y - w.y) < 20f &&
-                            findNearestStructure(s.x, s.y, listOf(StructureType.UNGGUN_API, StructureType.PAGAR_KAYU), 10f) == null &&
-                            findNearestStructure(s.x, s.y, listOf(StructureType.MENARA_KAWAL, StructureType.KOTA_KUBU), 22f) == null
-                    }
-                    if (loneSettler != null) {
-                        w.targetX = loneSettler.x
-                        w.targetY = loneSettler.y
-                    } else {
-                        w.targetX = (w.x + (cryptoRng.nextFloat() - 0.5f) * 20f).coerceIn(4f, gridSize - 5f)
-                        w.targetY = (w.y + (cryptoRng.nextFloat() - 0.5f) * 20f).coerceIn(4f, gridSize - 5f)
-                    }
-                } else {
-                    val nearHuman = settlers.firstOrNull { hypot(it.x - w.x, it.y - w.y) < 7f }
-                    if (nearHuman != null && !w.kind.isPredator) {
-                        val dx = w.x - nearHuman.x
-                        val dy = w.y - nearHuman.y
-                        val d = max(0.5f, hypot(dx, dy))
-                        w.targetX = (w.x + (dx / d) * 14f).coerceIn(4f, gridSize - 5f)
-                        w.targetY = (w.y + (dy / d) * 14f).coerceIn(4f, gridSize - 5f)
-                    } else {
-                        w.targetX = (w.x + (cryptoRng.nextFloat() - 0.5f) * 16f).coerceIn(4f, gridSize - 5f)
-                        w.targetY = (w.y + (cryptoRng.nextFloat() - 0.5f) * 16f).coerceIn(4f, gridSize - 5f)
-                    }
-                }
-            }
-        }
 
-        // Gerakkan semua Haiwan Liar dalam 1 panggilan natif Rust + Spatial Grid pertahanan
+        // Bina penimbal pertahanan sekali sahaja (diguna untuk AI pemangsa malam + Rust JNI + fallback)
         var dc = 0
         for (st in structures) {
             val r2 = when (st.type) {
@@ -2812,6 +3470,90 @@ class WorldEngine(
                 dc++
             }
         }
+
+        val nightNow = isNight()
+        for (w in wildlife) {
+            w.aiTimer -= dt
+            if (w.aiTimer <= 0f) {
+                w.aiTimer = 2f + cryptoRng.nextFloat() * 4f
+                if (w.kind.isPredator && w.health < 55f) {
+                    var threat: Settler? = null
+                    var bestD2 = Float.MAX_VALUE
+                    for (s in settlers) {
+                        val dx = s.x - w.x
+                        val dy = s.y - w.y
+                        val d2 = dx * dx + dy * dy
+                        if (d2 < bestD2) {
+                            bestD2 = d2
+                            threat = s
+                        }
+                    }
+                    if (threat != null) {
+                        val dxF = w.x - threat.x
+                        val dyF = w.y - threat.y
+                        val dF = max(0.5f, hypot(dxF, dyF))
+                        w.targetX = (w.x + (dxF / dF) * 20f).coerceIn(4f, gridSize - 5f)
+                        w.targetY = (w.y + (dyF / dF) * 20f).coerceIn(4f, gridSize - 5f)
+                    }
+                } else if (w.kind.isPredator && nightNow) {
+                    // Pemangsa takut unggun api (auraFlags bit 8), pagar pancang & menara kawalan (sifar alokasi)
+                    var loneSettler: Settler? = null
+                    val sCount = settlers.size
+                    for (si in 0 until sCount) {
+                        val s = settlers[si]
+                        val sdx = s.x - w.x
+                        val sdy = s.y - w.y
+                        if (sdx * sdx + sdy * sdy >= 400f) continue
+                        if (si < auraFlagsBuf.size && (auraFlagsBuf[si] and 8) != 0) continue
+                        var protected = false
+                        for (j in 0 until dc) {
+                            val ddx = defXBuf[j] - s.x
+                            val ddy = defYBuf[j] - s.y
+                            val guardR2 = if (defR2Buf[j] >= 36f) 484f else 100f
+                            if (ddx * ddx + ddy * ddy <= guardR2) {
+                                protected = true
+                                break
+                            }
+                        }
+                        if (!protected) {
+                            loneSettler = s
+                            break
+                        }
+                    }
+                    if (loneSettler != null) {
+                        w.targetX = loneSettler.x
+                        w.targetY = loneSettler.y
+                    } else {
+                        w.targetX = (w.x + (cryptoRng.nextFloat() - 0.5f) * 20f).coerceIn(4f, gridSize - 5f)
+                        w.targetY = (w.y + (cryptoRng.nextFloat() - 0.5f) * 20f).coerceIn(4f, gridSize - 5f)
+                    }
+                } else {
+                    var nearHuman: Settler? = null
+                    if (!w.kind.isPredator) {
+                        for (s in settlers) {
+                            val dx = s.x - w.x
+                            val dy = s.y - w.y
+                            if (dx * dx + dy * dy < 49f) {
+                                nearHuman = s
+                                break
+                            }
+                        }
+                    }
+                    if (nearHuman != null) {
+                        val dx = w.x - nearHuman.x
+                        val dy = w.y - nearHuman.y
+                        val d = max(0.5f, hypot(dx, dy))
+                        w.targetX = (w.x + (dx / d) * 14f).coerceIn(4f, gridSize - 5f)
+                        w.targetY = (w.y + (dy / d) * 14f).coerceIn(4f, gridSize - 5f)
+                    } else {
+                        w.targetX = (w.x + (cryptoRng.nextFloat() - 0.5f) * 16f).coerceIn(4f, gridSize - 5f)
+                        w.targetY = (w.y + (cryptoRng.nextFloat() - 0.5f) * 16f).coerceIn(4f, gridSize - 5f)
+                    }
+                }
+            }
+        }
+
+        // Gerakkan semua Haiwan Liar dalam 1 panggilan natif Rust + Spatial Grid pertahanan
         for (i in 0 until wCount) {
             val w = wildlife[i]
             wlXBuf[i] = w.x
@@ -2833,26 +3575,45 @@ class WorldEngine(
             }
         } else {
             for (w in wildlife) {
-            val dx = w.targetX - w.x
-            val dy = w.targetY - w.y
-            val dist = hypot(dx, dy)
-            val spd = if (w.kind.isPredator) 3.8f else 2.6f
-            if (dist > 0.5f) {
-                val step = min(dist, spd * dt)
-                val nx = (w.x + (dx / dist) * step).coerceIn(2f, gridSize - 3f)
-                val ny = (w.y + (dy / dist) * step).coerceIn(2f, gridSize - 3f)
-                val blockedByFence = w.kind.isPredator && (findNearestStructure(nx, ny, listOf(StructureType.PAGAR_KAYU), 3.2f) != null || findNearestStructure(nx, ny, listOf(StructureType.MENARA_KAWAL), 6.0f) != null || findNearestStructure(nx, ny, listOf(StructureType.KOTA_KUBU), 12.0f) != null)
-                if (terrain[ny.toInt() * gridSize + nx.toInt()] != 1.toByte() && !blockedByFence) {
-                    w.x = nx
-                    w.y = ny
+                val dx = w.targetX - w.x
+                val dy = w.targetY - w.y
+                val dist = hypot(dx, dy)
+                val spd = if (w.kind.isPredator) 3.8f else 2.6f
+                if (dist > 0.5f) {
+                    val step = min(dist, spd * dt)
+                    val nx = (w.x + (dx / dist) * step).coerceIn(2f, gridSize - 3f)
+                    val ny = (w.y + (dy / dist) * step).coerceIn(2f, gridSize - 3f)
+                    var blockedByFence = false
+                    if (w.kind.isPredator) {
+                        for (j in 0 until dc) {
+                            val ddx = defXBuf[j] - nx
+                            val ddy = defYBuf[j] - ny
+                            if (ddx * ddx + ddy * ddy <= defR2Buf[j]) {
+                                blockedByFence = true
+                                break
+                            }
+                        }
+                    }
+                    if (terrain[ny.toInt() * gridSize + nx.toInt()] != 1.toByte() && !blockedByFence) {
+                        w.x = nx
+                        w.y = ny
+                    }
                 }
-            }
             }
         }
 
-        for (w in wildlife) {
-            if (w.kind.isPredator && isNight()) {
-                val victim = settlers.firstOrNull { hypot(it.x - w.x, it.y - w.y) < 1.6f }
+        if (nightNow) {
+            for (w in wildlife) {
+                if (!w.kind.isPredator) continue
+                var victim: Settler? = null
+                for (s in settlers) {
+                    val dx = s.x - w.x
+                    val dy = s.y - w.y
+                    if (dx * dx + dy * dy < 2.56f) {
+                        victim = s
+                        break
+                    }
+                }
                 if (victim != null) {
                     victim.health = (victim.health - 15f * dt).coerceAtLeast(0f)
                     if (victim.ailment == AilmentType.NONE) {
@@ -2860,13 +3621,15 @@ class WorldEngine(
                         victim.ailmentSeverity = 65f
                     }
                     victim.causeOfDeath = "serangan ${w.kind.label}"
-                    // Kejutkan segera ibu bapa atau pengawal berdekatan untuk datang melindungi!
                     for (ally in settlers) {
                         if (ally.isAlive && ally.id != victim.id && ally.ageYears >= config.adultAge &&
-                            (victim.id in ally.childrenIds || ally.villageId == victim.villageId) &&
-                            hypot(ally.x - victim.x, ally.y - victim.y) <= 18f
+                            (victim.id in ally.childrenIds || ally.villageId == victim.villageId)
                         ) {
-                            ally.decisionCooldown = 0f
+                            val adx = ally.x - victim.x
+                            val ady = ally.y - victim.y
+                            if (adx * adx + ady * ady <= 324f) {
+                                ally.decisionCooldown = 0f
+                            }
                         }
                     }
                 }
@@ -2917,7 +3680,7 @@ class WorldEngine(
             settler.addDiary("T$currentYear: Mencipta ${law.output.label} pertama.")
             chronicle.recordHistoric(currentYear, currentDay, msg, settler.x, settler.y, 8)
         } else {
-            chronicle.recordLive(currentYear, currentDay, "${settler.displayName} menghasilkan ${law.output.label}.", settler.x, settler.y, 4)
+            logLive(currentYear, currentDay, "${settler.displayName} menghasilkan ${law.output.label}.", settler.x, settler.y, 4)
         }
     }
 
@@ -2930,6 +3693,7 @@ class WorldEngine(
         val prevCompleteBridges = if (type == StructureType.JAMBATAN_KAYU) completedBridgeCrossings.size else 0
         val stNote = if (type == StructureType.MONUMEN_DINASTI) "Dinasti ${toRoman(max(1, dynastyNumber))} • ${dynastyName.ifBlank { builder.clanName }} (${formatWorldYear(currentYear)})" else ""
         structures.add(Structure(nextEntityId++, type, placeX, placeY, ownerId = builder.id, villageId = builder.villageId, inscription = stNote, clanName = builder.clanName))
+        markStructuresDirty()
         if (type == StructureType.JAMBATAN_KAYU) {
             rebuildBridgeConnectivity()
         }
@@ -2985,9 +3749,9 @@ class WorldEngine(
                 placeX, placeY, 9
             )
         } else if (type == StructureType.SEMAIAN_POKOK) {
-            chronicle.recordLive(currentYear, currentDay, "🌱 ${builder.displayName} menanam anak pokok balak baharu.", placeX, placeY, 4)
+            logLive(currentYear, currentDay, "🌱 ${builder.displayName} menanam anak pokok balak baharu.", placeX, placeY, 4)
         } else {
-            chronicle.recordLive(currentYear, currentDay, "${builder.displayName} menyiapkan ${type.label}.", placeX, placeY, 5)
+            logLive(currentYear, currentDay, "${builder.displayName} menyiapkan ${type.label}.", placeX, placeY, 5)
         }
     }
 
@@ -3003,6 +3767,7 @@ class WorldEngine(
             durability = 100f,
             ownerId = builder.id
         )
+        markStructuresDirty()
         playDiscoverySound()
         val emoji = if (newType == StructureType.RUMAH_AGAM) "🏰" else "🏡"
         spawnFloatingIcon(emoji, target.x, target.y)
@@ -3023,7 +3788,7 @@ class WorldEngine(
             builder.addDiary("T$currentYear: Menaik taraf $oldLabel menjadi ${newType.label} pertama.")
             chronicle.recordHistoric(currentYear, currentDay, "$emoji ${builder.displayName} $desc!", target.x, target.y, 9)
         } else {
-            chronicle.recordLive(
+            logLive(
                 currentYear, currentDay,
                 "$emoji ${builder.displayName} menaik taraf $oldLabel menjadi ${newType.label}.",
                 target.x, target.y, if (newType == StructureType.RUMAH_AGAM) 7 else 5
@@ -3033,33 +3798,53 @@ class WorldEngine(
 
     fun findUpgradeableHouse(fromX: Float, fromY: Float, targetType: StructureType, maxDist: Float = 34f): Structure? {
         val eligibleFrom = when (targetType) {
-            StructureType.PONDOK_KEKAL -> listOf(StructureType.PONDOK_DAUN)
-            StructureType.RUMAH_BATU -> listOf(StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN)
-            StructureType.RUMAH_AGAM -> listOf(StructureType.RUMAH_BATU, StructureType.PONDOK_KEKAL)
+            StructureType.PONDOK_KEKAL -> UPGRADE_TO_KEKAL
+            StructureType.RUMAH_BATU -> UPGRADE_TO_BATU
+            StructureType.RUMAH_AGAM -> UPGRADE_TO_AGAM
             else -> return null
         }
-        return structures
-            .filter { it.type in eligibleFrom && canReach(fromX, fromY, it.x, it.y) && hypot(it.x - fromX, it.y - fromY) <= maxDist }
-            .minByOrNull { st ->
-                val tierBias = if (st.type == eligibleFrom.first()) 0f else 18f
-                tierBias + hypot(st.x - fromX, st.y - fromY)
+        val firstPreferred = eligibleFrom[0]
+        val maxD2 = maxDist * maxDist
+        var best: Structure? = null
+        var bestScore = Float.MAX_VALUE
+        for (st in structures) {
+            if (st.type !in eligibleFrom) continue
+            val dx = st.x - fromX
+            val dy = st.y - fromY
+            val d2 = dx * dx + dy * dy
+            if (d2 > maxD2) continue
+            if (!canReach(fromX, fromY, st.x, st.y)) continue
+            val tierBias = if (st.type == firstPreferred) 0f else 18f
+            val score = tierBias + hypot(dx, dy)
+            if (score < bestScore) {
+                bestScore = score
+                best = st
             }
+        }
+        return best
     }
 
-    fun countAllHousesNear(x: Float, y: Float, radius: Float): Int =
-        structures.count {
-            it.type in listOf(StructureType.PONDOK_DAUN, StructureType.PONDOK_KEKAL, StructureType.RUMAH_BATU, StructureType.RUMAH_AGAM) &&
-                hypot(it.x - x, it.y - y) <= radius
+    fun countAllHousesNear(x: Float, y: Float, radius: Float): Int {
+        val r2 = radius * radius
+        var c = 0
+        for (st in structures) {
+            if (st.type !in HOUSE_TYPES) continue
+            val dx = st.x - x
+            val dy = st.y - y
+            if (dx * dx + dy * dy <= r2) c++
         }
+        return c
+    }
 
-    fun countStructuresInVillage(villageId: Int, type: StructureType): Int =
-        structures.count { it.villageId == villageId && it.type == type }
+    fun countStructuresInVillage(villageId: Int, type: StructureType): Int {
+        ensureStructCache()
+        return villageStructCounts[villageId]?.get(type.ordinal) ?: 0
+    }
 
-    fun countAllHousesInVillage(villageId: Int): Int =
-        structures.count {
-            it.villageId == villageId &&
-                it.type in listOf(StructureType.PONDOK_DAUN, StructureType.PONDOK_KEKAL, StructureType.RUMAH_BATU, StructureType.RUMAH_AGAM)
-        }
+    fun countAllHousesInVillage(villageId: Int): Int {
+        ensureStructCache()
+        return villageHouseCounts[villageId] ?: 0
+    }
 
     /**
      * Perancangan Zon Kampung berasaskan IQ & Tahap Tamadun:
@@ -3369,19 +4154,43 @@ class WorldEngine(
 
     fun findNextPerimeterFenceSpot(fromX: Float, fromY: Float, villageId: Int): Pair<Float, Float>? {
         val v = villages.firstOrNull { it.id == villageId } ?: villages.firstOrNull() ?: return null
-        val slots = generateVillageFenceSlots(v)
+        val slots = perimeterFenceSlotCache.getOrPut(v.id) { generateVillageFenceSlots(v) }
         if (slots.isEmpty()) return null
-        val existingFences = structures.filter { it.type == StructureType.PAGAR_KAYU }
-        val openSlots = slots.filter { (sx, sy) ->
-            existingFences.none { f -> hypot(f.x - sx, f.y - sy) < 1.35f }
+        var bestSlot: Pair<Float, Float>? = null
+        var bestD2 = Float.MAX_VALUE
+        for (slot in slots) {
+            val sx = slot.first
+            val sy = slot.second
+            var occupied = false
+            for (st in structures) {
+                if (st.type != StructureType.PAGAR_KAYU) continue
+                val fdx = st.x - sx
+                val fdy = st.y - sy
+                if (fdx * fdx + fdy * fdy < 1.8225f) {
+                    occupied = true
+                    break
+                }
+            }
+            if (!occupied) {
+                val dx = sx - fromX
+                val dy = sy - fromY
+                val d2 = dx * dx + dy * dy
+                if (d2 < bestD2) {
+                    bestD2 = d2
+                    bestSlot = slot
+                }
+            }
         }
-        if (openSlots.isEmpty()) return null
-        // Pilih slot kosong paling dekat dengan settler supaya dinding memanjang kemas tanpa lompat jauh
-        return openSlots.minByOrNull { (sx, sy) -> hypot(sx - fromX, sy - fromY) }
+        return bestSlot
     }
 
-    fun needsPerimeterFenceNear(fromX: Float, fromY: Float, villageId: Int): Boolean =
-        findNextPerimeterFenceSpot(fromX, fromY, villageId) != null
+    fun needsPerimeterFenceNear(fromX: Float, fromY: Float, villageId: Int): Boolean {
+        ensureStructCache()
+        villageFenceOpenCache[villageId]?.let { return it }
+        val open = findNextPerimeterFenceSpot(fromX, fromY, villageId) != null
+        villageFenceOpenCache[villageId] = open
+        return open
+    }
 
     private fun reorganizeScatteredFences() {
         val nonFences = structures.filter { it.type != StructureType.PAGAR_KAYU }.toMutableList()
@@ -3921,7 +4730,10 @@ class WorldEngine(
         return false
     }
 
-    fun hasAnyJetty(): Boolean = structures.any { it.type == StructureType.JETI_KAYU }
+    fun hasAnyJetty(): Boolean {
+        ensureStructCache()
+        return hasAnyJettyCached
+    }
 
     fun hasRiverTransport(s: Settler): Boolean =
         s.countItem(ItemType.PERAHU_KAYU) > 0 || hasAnyJetty()
@@ -3991,6 +4803,7 @@ class WorldEngine(
             }
         }
         cachedBridgeCount = bi
+        markStructuresDirty()
     }
 
     /**
@@ -3998,6 +4811,14 @@ class WorldEngine(
      * separa siap dibenarkan pada satu masa supaya tidak pernah bertabur sepanjang sungai.
      */
     fun findNextBridgeSegmentSpot(fromX: Float, fromY: Float, villageId: Int = 1): Pair<Pair<Float, Float>, Pair<Float, Float>>? {
+        ensureStructCache()
+        val maxGlobalBridgesFast = min(villages.size, when (config.mapSize) {
+            MapSizePreset.SEDERHANA -> 2
+            MapSizePreset.LUAS -> 4
+            MapSizePreset.RAKSASA -> 5
+            MapSizePreset.BENUA -> 6
+        })
+        if (incompleteBridgeCountCached == 0 && completedBridgeCrossings.size >= maxGlobalBridgesFast) return null
         val side = getRiverSide(fromX, fromY)
         val effectiveSide = if (side == 0) 1 else side
         val n = gridSize
@@ -4326,47 +5147,91 @@ class WorldEngine(
 
     fun findNearestResource(x: Float, y: Float, types: List<ResourceType>, maxDist: Float, hasBoat: Boolean = false): ResourceNode? {
         var best: ResourceNode? = null
-        var bestD = maxDist
+        var bestD2 = maxDist * maxDist
         for (r in resources) {
             if (r.amount <= 0 || r.type !in types) continue
+            val dx = r.x - x
+            val dy = r.y - y
+            val d2 = dx * dx + dy * dy
+            if (d2 >= bestD2) continue
             if (!canReach(x, y, r.x, r.y, hasBoat)) continue
-            val d = hypot(r.x - x, r.y - y)
-            if (d < bestD) {
-                bestD = d
-                best = r
-            }
+            bestD2 = d2
+            best = r
         }
         return best
     }
 
     fun findNearestStructure(x: Float, y: Float, types: List<StructureType>, maxDist: Float): Structure? {
         var best: Structure? = null
-        var bestD = maxDist
+        var bestD2 = maxDist * maxDist
         for (st in structures) {
             if (st.type !in types) continue
+            val dx = st.x - x
+            val dy = st.y - y
+            val d2 = dx * dx + dy * dy
+            if (d2 >= bestD2) continue
             if (st.type != StructureType.JAMBATAN_KAYU && !canReach(x, y, st.x, st.y)) continue
-            val d = hypot(st.x - x, st.y - y)
-            if (d < bestD) {
-                bestD = d
-                best = st
-            }
+            bestD2 = d2
+            best = st
         }
         return best
     }
 
-    fun countStructuresNear(x: Float, y: Float, type: StructureType, radius: Float): Int =
-        structures.count { it.type == type && hypot(it.x - x, it.y - y) <= radius }
+    fun countStructuresNear(x: Float, y: Float, type: StructureType, radius: Float): Int {
+        val r2 = radius * radius
+        var c = 0
+        for (st in structures) {
+            if (st.type != type) continue
+            val dx = st.x - x
+            val dy = st.y - y
+            if (dx * dx + dy * dy <= r2) c++
+        }
+        return c
+    }
 
-    fun countResourcesNear(x: Float, y: Float, type: ResourceType, radius: Float): Int =
-        resources.count { it.type == type && it.amount > 0 && canReach(x, y, it.x, it.y) && hypot(it.x - x, it.y - y) <= radius }
+    fun countResourcesNear(x: Float, y: Float, type: ResourceType, radius: Float): Int {
+        val r2 = radius * radius
+        var c = 0
+        for (r in resources) {
+            if (r.type != type || r.amount <= 0) continue
+            val dx = r.x - x
+            val dy = r.y - y
+            if (dx * dx + dy * dy <= r2 && canReach(x, y, r.x, r.y)) c++
+        }
+        return c
+    }
 
-    fun findNearestPrey(x: Float, y: Float, maxDist: Float): Wildlife? =
-        wildlife.filter { !it.kind.isPredator && canReach(x, y, it.x, it.y) }.minByOrNull { hypot(it.x - x, it.y - y) }
-            ?.takeIf { hypot(it.x - x, it.y - y) <= maxDist }
+    fun findNearestPrey(x: Float, y: Float, maxDist: Float): Wildlife? {
+        var best: Wildlife? = null
+        var bestD2 = maxDist * maxDist
+        for (w in wildlife) {
+            if (w.kind.isPredator) continue
+            val dx = w.x - x
+            val dy = w.y - y
+            val d2 = dx * dx + dy * dy
+            if (d2 >= bestD2) continue
+            if (!canReach(x, y, w.x, w.y)) continue
+            bestD2 = d2
+            best = w
+        }
+        return best
+    }
 
-    fun findNearestPredator(x: Float, y: Float, maxDist: Float): Wildlife? =
-        wildlife.filter { it.kind.isPredator }.minByOrNull { hypot(it.x - x, it.y - y) }
-            ?.takeIf { hypot(it.x - x, it.y - y) <= maxDist }
+    fun findNearestPredator(x: Float, y: Float, maxDist: Float): Wildlife? {
+        var best: Wildlife? = null
+        var bestD2 = maxDist * maxDist
+        for (w in wildlife) {
+            if (!w.kind.isPredator) continue
+            val dx = w.x - x
+            val dy = w.y - y
+            val d2 = dx * dx + dy * dy
+            if (d2 < bestD2) {
+                bestD2 = d2
+                best = w
+            }
+        }
+        return best
+    }
 
     @Synchronized
     fun getHudStats(): HudStats {
@@ -4755,6 +5620,9 @@ class WorldEngine(
         sanitizeStructuresAndSettlersOutOfWater()
         reorganizeStrayBuildings()
         reorganizeScatteredFences()
+        perimeterFenceSlotCache.clear()
+        rebuildSettlerIndex()
+        markStructuresDirty()
         npcCount = 0
         npcAiCursor = 0
         syncAmbientNpcs()

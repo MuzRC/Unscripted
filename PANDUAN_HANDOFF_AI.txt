@@ -82,10 +82,12 @@ ARAHAN TETAP UNTUK AI (ARAHAN INI DILARANG DIPADAM)
 REKOD STATUS KERJA
 ==================================================
 [SUDAH DILAKSANAKAN]
--
+- [Fasa 1] Enjin Offline Hibrid 2-Fasa (Makro Harian 60s/hari + Ekor Mikro 5 minit terakhir) dalam WorldEngine.kt supaya sync masa tiada sehingga 48 jam selesai penuh tanpa terpotong had CPU (wasCapped).
+- [Fasa 1] Pengoptimuman laluan panas (indeks settlerById O(1), cache struktur & slot pagar perimeter per kampung, semakan jarak kuasa dua dahulu, hapuskan imbasan bersarang pemangsa malam, dan skip recordLive semasa mod headless) merentas WorldEngine.kt, SocialGenetics.kt, dan SettlerBrain.kt.
 
 [SEDANG DILAKSANAKAN]
--
+- [Fasa 1] Semakan kompilasi APK dan ujian hasil sync offline & FPS live oleh pengguna.
 
 [DALAM PERANCANGAN]
--
+- [Fasa 2] Kemaskini rekod & paparan audit Makro/Mikro dalam ChronicleEngine.kt, HistoryTab.kt, dan MainActivity.kt (serasi penuh fail .sav sedia ada).
+- [Fasa 2] Tambah kunci penyelarasan (Mutex) simpanan automatik dalam SaveManager.kt untuk elak pertembungan auto-save semasa keluar/masuk aplikasi.
