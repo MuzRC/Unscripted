@@ -8,6 +8,7 @@ import kotlin.math.min
 
 class SocialGenetics(private val rng: FastRng) {
     private val lastBarterSimSec = hashMapOf<Int, Double>()
+    private var migrationBackoffUntilMacroDay: Int = 0
 
     fun updateAll(world: WorldEngine, dt: Float) {
         updatePregnanciesAndBirths(world, dt)
@@ -33,7 +34,12 @@ class SocialGenetics(private val rng: FastRng) {
         }
         if (dayIndex % 6 == 0) {
             evaluateVillageChiefs(world)
-            evaluateSatelliteMigration(world)
+            if (dayIndex >= migrationBackoffUntilMacroDay) {
+                val founded = evaluateSatelliteMigration(world)
+                if (!founded) {
+                    migrationBackoffUntilMacroDay = dayIndex + 30
+                }
+            }
         }
         if (dayIndex % 12 == 0) {
             evaluateKingdoms(world)
@@ -553,26 +559,26 @@ class SocialGenetics(private val rng: FastRng) {
     /**
      * 6. Ekspedisi Hijrah & Pembukaan Kawasan Penempatan Baharu (sehingga 4-8 kampung merata peta)
      */
-    private fun evaluateSatelliteMigration(world: WorldEngine) {
+    private fun evaluateSatelliteMigration(world: WorldEngine): Boolean {
         val maxVillages = when (world.config.mapSize) {
             MapSizePreset.SEDERHANA -> 6
             MapSizePreset.LUAS -> 9
             MapSizePreset.RAKSASA -> 12
             MapSizePreset.BENUA -> 18
         }
-        if (world.villages.size >= maxVillages) return
+        if (world.villages.size >= maxVillages) return false
         // Tunggu ekspedisi hijrah semasa tiba dan mendirikan kem dahulu sebelum buka ekspedisi berikutnya
-        if (world.settlers.any { it.isAlive && it.currentAction == ActionType.HIJRAH }) return
+        if (world.settlers.any { it.isAlive && it.currentAction == ActionType.HIJRAH }) return false
 
         // Kampung bersedia menghantar perintis apabila sudah cukup ramai (>=14 jiwa) atau rumah sudah penuh (>=8 rumah & >=12 jiwa)
         val sourceVillage = world.villages.firstOrNull { v ->
             val pop = world.settlers.count { it.isAlive && it.villageId == v.id }
             val houses = world.countAllHousesInVillage(v.id)
             pop >= 14 || (houses >= 8 && pop >= 12)
-        } ?: return
+        } ?: return false
 
         val members = world.settlers.filter { it.isAlive && it.villageId == sourceVillage.id }
-        if (members.size < 10) return
+        if (members.size < 10) return false
 
         // Cari tapak penempatan baharu yang subur & boleh dicapai (utamakan seberang sungai jika jambatan siap, atau lembah/hutan baharu)
         val minDist = when (world.config.mapSize) {
@@ -581,7 +587,7 @@ class SocialGenetics(private val rng: FastRng) {
             MapSizePreset.RAKSASA -> 58f
             MapSizePreset.BENUA -> 68f
         }
-        val newSpot = world.findFertileMigrationSpotAwayFromAll(minDist, sourceVillage.centerX, sourceVillage.centerY) ?: return
+        val newSpot = world.findFertileMigrationSpotAwayFromAll(minDist, sourceVillage.centerX, sourceVillage.centerY) ?: return false
 
         val reachableMembers = members.filter { world.canReach(it.x, it.y, newSpot.first, newSpot.second) }
         // Pilih ketua ekspedisi: utamakan pasangan berkahwin bukan Tetua yang sihat & tinggi rasa ingin tahu/IQ
@@ -607,10 +613,10 @@ class SocialGenetics(private val rng: FastRng) {
             // Sandaran: pilih 1 lelaki & 1 perempuan dewasa bujang yang bukan saudara darah untuk meneroka bersama
             val male = reachableMembers
                 .filter { !it.isChief && it.gender == Gender.LELAKI && it.ageYears >= world.config.adultAge && it.health > 60f }
-                .maxByOrNull { it.curiosity + it.iq } ?: return
+                .maxByOrNull { it.curiosity + it.iq } ?: return false
             val female = reachableMembers
                 .filter { !it.isChief && it.gender == Gender.PEREMPUAN && it.ageYears >= world.config.adultAge && it.health > 60f && !areBloodRelatives(male, it) }
-                .maxByOrNull { it.curiosity + it.iq } ?: return
+                .maxByOrNull { it.curiosity + it.iq } ?: return false
             leader = male
             pioneers.add(male)
             pioneers.add(female)
@@ -626,7 +632,7 @@ class SocialGenetics(private val rng: FastRng) {
                     .take(extraSlots)
             )
         }
-        if (pioneers.size < 2) return
+        if (pioneers.size < 2) return false
 
         val newVillageId = (world.villages.maxOfOrNull { it.id } ?: 1) + 1
         val villageNames = listOf(
@@ -671,6 +677,7 @@ class SocialGenetics(private val rng: FastRng) {
             "🏕️ ${leader.displayName} bersama ${pioneers.size} perintis dari ${sourceVillage.name} berangkat berhijrah membuka kawasan baharu: $newVillageName!",
             newSpot.first, newSpot.second, 9
         )
+         return true
     }
 
     fun startVillageFestival(village: VillageInfo, reason: String, durationSec: Float, world: WorldEngine) {

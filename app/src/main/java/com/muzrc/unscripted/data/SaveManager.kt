@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import com.muzrc.unscripted.engine.WorldEngine
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -29,6 +31,7 @@ data class SaveSlotMeta(
 
 class SaveManager(private val context: Context) {
     private val savesDir: File = File(context.filesDir, "saves").apply { mkdirs() }
+    private val saveMutex = Mutex()
     private var useAutoSlotA = true
 
     private fun slotFile(slotId: String): File = File(savesDir, "$slotId.sav")
@@ -40,19 +43,21 @@ class SaveManager(private val context: Context) {
     }
 
     suspend fun saveToSlot(engine: WorldEngine, slotId: String, customLabel: String): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
-            val json = engine.exportStateJson()
-            json.put("slotTitle", customLabel)
-            val bytes = gzipCompress(json.toString().toByteArray(Charsets.UTF_8))
+        saveMutex.withLock {
+            runCatching {
+                val json = engine.exportStateJson()
+                json.put("slotTitle", customLabel)
+                val bytes = gzipCompress(json.toString().toByteArray(Charsets.UTF_8))
 
-            // Tulis Atomik (.tmp -> rename) untuk elak fail korup
-            val tmpFile = File(savesDir, "$slotId.tmp")
-            val finalFile = slotFile(slotId)
-            FileOutputStream(tmpFile).use { it.write(bytes) }
-            if (finalFile.exists()) finalFile.delete()
-            tmpFile.renameTo(finalFile)
-            true
-        }.getOrDefault(false)
+                // Tulis Atomik (.tmp -> rename) untuk elak fail korup
+                val tmpFile = File(savesDir, "$slotId.tmp")
+                val finalFile = slotFile(slotId)
+                FileOutputStream(tmpFile).use { it.write(bytes) }
+                if (finalFile.exists()) finalFile.delete()
+                tmpFile.renameTo(finalFile)
+                true
+            }.getOrDefault(false)
+        }
     }
 
     suspend fun loadFromSlot(engine: WorldEngine, slotId: String): Boolean = withContext(Dispatchers.IO) {

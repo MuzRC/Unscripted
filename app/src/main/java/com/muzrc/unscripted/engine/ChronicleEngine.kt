@@ -114,8 +114,16 @@ data class OfflineSessionRecord(
     val newBuildingsCount: Int,
     val newBuildingsSummary: String,
     val newDiscoveriesCount: Int,
-    val highlightTexts: List<String> = emptyList()
+    val highlightTexts: List<String> = emptyList(),
+    val macroDaysExecuted: Int = 0,
+    val microTicksExecuted: Int = 0
 ) {
+    fun formatEngineAudit(): String = if (macroDaysExecuted > 0) {
+        "$macroDaysExecuted hari makro + $microTicksExecuted tick mikro"
+    } else {
+        "$ticksExecuted tick (dt=${dtStepSec}s)"
+    }
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("recordedAtMs", recordedAtMs)
         put("leftAtMs", leftAtMs)
@@ -141,6 +149,8 @@ data class OfflineSessionRecord(
         put("newBuildingsSummary", newBuildingsSummary)
         put("newDiscoveriesCount", newDiscoveriesCount)
         put("highlightTexts", JSONArray(highlightTexts))
+        put("macroDaysExecuted", macroDaysExecuted)
+        put("microTicksExecuted", microTicksExecuted)
     }
 
     companion object {
@@ -176,7 +186,9 @@ data class OfflineSessionRecord(
                 newBuildingsCount = obj.optInt("newBuildingsCount", 0),
                 newBuildingsSummary = obj.optString("newBuildingsSummary", ""),
                 newDiscoveriesCount = obj.optInt("newDiscoveriesCount", 0),
-                highlightTexts = hList
+                highlightTexts = hList,
+                macroDaysExecuted = obj.optInt("macroDaysExecuted", 0),
+                microTicksExecuted = obj.optInt("microTicksExecuted", 0)
             )
         }
     }
@@ -221,7 +233,7 @@ class ChronicleEngine {
         recordHistoric(
             year = session.endYear,
             day = session.endDay,
-            narrative = "Rekod Masa Tiada (${formatSessionDuration(session.simulatedSec)} simulasi, ${session.ticksExecuted} tick): " +
+            narrative = "Rekod Masa Tiada (${formatSessionDuration(session.simulatedSec)} simulasi, ${session.formatEngineAudit()}): " +
                 "${formatWorldYear(session.startYear)} → ${formatWorldYear(session.endYear)} ($spanText), " +
                 "populasi ${session.startPop} → ${session.endPop} ($popDeltaStr), +${session.births} lahir, -${session.deaths} meninggal.",
             x = -1f,
@@ -412,7 +424,7 @@ class ChronicleEngine {
                 val statusTag = if (ses.wasCapped) "Had Optimum" else "Penuh"
                 sb.appendLine(
                     "- **[${formatWorldYear(ses.startYear)} H${ses.startDay} → ${formatWorldYear(ses.endYear)} H${ses.endDay}]** " +
-                        "Tiada ${formatSessionDuration(ses.elapsedRealSec)} • Dikira ${formatSessionDuration(ses.simulatedSec)} ($statusTag, ${ses.ticksExecuted} tick, ${ses.cpuDurationMs}ms CPU) • " +
+                        "Tiada ${formatSessionDuration(ses.elapsedRealSec)} • Dikira ${formatSessionDuration(ses.simulatedSec)} ($statusTag, ${ses.formatEngineAudit()}, ${ses.cpuDurationMs}ms CPU) • " +
                         "Populasi ${ses.startPop} → ${ses.endPop} (+${ses.births} / -${ses.deaths})"
                 )
             }
@@ -479,7 +491,7 @@ class ChronicleEngine {
                 val statusTag = if (ses.wasCapped) "Had Optimum" else "Penuh"
                 sb.appendLine(
                     "* ${formatWorldYear(ses.startYear)} H${ses.startDay} -> ${formatWorldYear(ses.endYear)} H${ses.endDay} | " +
-                        "Tiada=${formatSessionDuration(ses.elapsedRealSec)}, Sim=${formatSessionDuration(ses.simulatedSec)} ($statusTag, ${ses.ticksExecuted} tick, ${ses.cpuDurationMs}ms) | " +
+                        "Tiada=${formatSessionDuration(ses.elapsedRealSec)}, Sim=${formatSessionDuration(ses.simulatedSec)} ($statusTag, ${ses.formatEngineAudit()}, ${ses.cpuDurationMs}ms) | " +
                         "Pop=${ses.startPop}->${ses.endPop} (+${ses.births}/-${ses.deaths})"
                 )
             }

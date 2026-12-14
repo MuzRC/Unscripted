@@ -872,8 +872,13 @@ private fun OfflineCatchUpSummaryDialog(
                             fontSize = 11.sp
                         )
                     }
+                    val auditDetail = if (report.macroDaysExecuted > 0) {
+                        "${report.macroDaysExecuted} hari makro + ${report.microTicksExecuted} tick mikro"
+                    } else {
+                        "${report.ticksExecuted} tick (dt=${report.dtStepSec}s)"
+                    }
                     Text(
-                        text = "⚙️ Audit Enjin: ${report.ticksExecuted} tick (dt=${report.dtStepSec}s) • CPU ${report.cpuDurationMs} ms",
+                        text = "⚙️ Audit Enjin: $auditDetail • CPU ${report.cpuDurationMs} ms",
                         color = Color(0xFF80DEEA),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold

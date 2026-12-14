@@ -72,7 +72,9 @@ data class OfflineCatchUpReport(
     val endVillages: Int,
     val newBuildingsByType: Map<String, Int>,
     val newDiscoveriesCount: Int,
-    val highlights: List<ChronicleEntry>
+    val highlights: List<ChronicleEntry>,
+    val macroDaysExecuted: Int = 0,
+    val microTicksExecuted: Int = 0
 )
 
 class WorldEngine(
@@ -241,9 +243,11 @@ class WorldEngine(
         }
     }
 
-    internal fun markStructuresDirty() {
+    internal fun markStructuresDirty(fenceAffected: Boolean = false) {
         structCacheDirty = true
-        villageFenceOpenCache.clear()
+        if (fenceAffected) {
+            villageFenceOpenCache.clear()
+        }
     }
 
     internal fun rebuildSettlerIndex() {
@@ -440,7 +444,7 @@ class WorldEngine(
         completedBridgeCrossings.clear()
         cachedBridgeCount = 0
         perimeterFenceSlotCache.clear()
-        markStructuresDirty()
+        markStructuresDirty(fenceAffected = true)
         settlerById.clear()
         npcCount = 0
         npcAiCursor = 0
@@ -770,10 +774,10 @@ class WorldEngine(
                     macroDaysDone++
                     simulatedSecAccum += 60.0
 
-                    if (macroDaysDone % 20 == 0 || macroDaysDone == macroDaysTarget) {
+                    if (macroDaysDone % 5 == 0 || macroDaysDone == macroDaysTarget) {
                         val frac = (macroDaysDone.toFloat() / max(1, macroDaysTarget).toFloat()) * 0.72f
                         onProgress(frac.coerceIn(0f, 0.72f))
-                        if (System.currentTimeMillis() - wallStartMs >= 9500L) {
+                        if (System.currentTimeMillis() - wallStartMs >= 8500L) {
                             hitCpuBudget = true
                             wasCapped = true
                             break
@@ -916,7 +920,9 @@ class WorldEngine(
                 newBuildingsCount = buildingsTotalCount,
                 newBuildingsSummary = buildingsSummary,
                 newDiscoveriesCount = newDiscCount,
-                highlightTexts = highlights.take(5).map { "${formatWorldYear(it.year)} H${it.day}: ${it.narrative}" }
+                highlightTexts = highlights.take(5).map { "${formatWorldYear(it.year)} H${it.day}: ${it.narrative}" },
+                macroDaysExecuted = macroDaysDone,
+                microTicksExecuted = microTicksDone
             )
         )
 
@@ -943,7 +949,9 @@ class WorldEngine(
             endVillages = villages.size,
             newBuildingsByType = newBuildings,
             newDiscoveriesCount = newDiscCount,
-            highlights = highlights
+            highlights = highlights,
+            macroDaysExecuted = macroDaysDone,
+            microTicksExecuted = microTicksDone
         )
     }
 
@@ -1074,6 +1082,7 @@ class WorldEngine(
         val villageStorages = hashMapOf<Int, MutableList<Structure>>()
         val maturedTrees = mutableListOf<Pair<Float, Float>>()
         var structRemoved = false
+        var fenceRemoved = false
         var bridgeChanged = false
 
         val growthRate = when (currentSeason) {
@@ -1139,6 +1148,7 @@ class WorldEngine(
             }
             if (st.durability <= 0f && st.type != StructureType.BATU_NISAN) {
                 if (st.type == StructureType.JAMBATAN_KAYU) bridgeChanged = true
+                if (st.type == StructureType.PAGAR_KAYU) fenceRemoved = true
                 stIt.remove()
                 structRemoved = true
             }
@@ -1148,7 +1158,7 @@ class WorldEngine(
                 resources.add(ResourceNode(nextEntityId++, ResourceType.POKOK_BALAK, tx, ty, 5, 5))
             }
         }
-        if (structRemoved) markStructuresDirty()
+        if (structRemoved) markStructuresDirty(fenceAffected = fenceRemoved)
         if (bridgeChanged) rebuildBridgeConnectivity()
 
         // 5. Pemulihan sumber boleh diperbaharui & keseimbangan ekosistem harian
@@ -2367,6 +2377,7 @@ class WorldEngine(
         val iterator = structures.iterator()
         var bridgeChanged = false
         var structureRemoved = false
+        var fenceRemoved = false
         val maturedTrees = mutableListOf<Pair<Float, Float>>()
         while (iterator.hasNext()) {
             val st = iterator.next()
@@ -2410,6 +2421,7 @@ class WorldEngine(
             }
             if (st.durability <= 0f && st.type != StructureType.BATU_NISAN) {
                 if (st.type == StructureType.JAMBATAN_KAYU) bridgeChanged = true
+                if (st.type == StructureType.PAGAR_KAYU) fenceRemoved = true
                 iterator.remove()
                 structureRemoved = true
             }
@@ -2420,7 +2432,7 @@ class WorldEngine(
             logLive(currentYear, currentDay, "🌳 Anak pokok semaian telah membesar menjadi Pokok Balak matang!", tx, ty, 4)
         }
         if (structureRemoved) {
-            markStructuresDirty()
+            markStructuresDirty(fenceAffected = fenceRemoved)
         }
         if (bridgeChanged) {
             rebuildBridgeConnectivity()
@@ -3721,7 +3733,7 @@ class WorldEngine(
         val prevCompleteBridges = if (type == StructureType.JAMBATAN_KAYU) completedBridgeCrossings.size else 0
         val stNote = if (type == StructureType.MONUMEN_DINASTI) "Dinasti ${toRoman(max(1, dynastyNumber))} • ${dynastyName.ifBlank { builder.clanName }} (${formatWorldYear(currentYear)})" else ""
         structures.add(Structure(nextEntityId++, type, placeX, placeY, ownerId = builder.id, villageId = builder.villageId, inscription = stNote, clanName = builder.clanName))
-        markStructuresDirty()
+        markStructuresDirty(fenceAffected = (type == StructureType.PAGAR_KAYU))
         if (type == StructureType.JAMBATAN_KAYU) {
             rebuildBridgeConnectivity()
         }
@@ -3910,14 +3922,19 @@ class WorldEngine(
             if (touchesWater) return false
             val side = getRiverSide(px, py)
             if (villageSide != 0 && side != 0 && side != villageSide) return false
-            return occupiedList.none { st ->
-                st.type != StructureType.BATU_NISAN && hypot(st.x - px, st.y - py) < minSpacing
+            val minSpacing2 = minSpacing * minSpacing
+            for (st in occupiedList) {
+                if (st.type == StructureType.BATU_NISAN) continue
+                val dx = st.x - px
+                val dy = st.y - py
+                if (dx * dx + dy * dy < minSpacing2) return false
             }
+            return true
         }
 
         // 1. Zon Hutan Semula (Luar Pagar Kampung, radius 15..25 di sebelah darat yang sama)
         if (type == StructureType.SEMAIAN_POKOK) {
-            for (attempt in 0..28) {
+            for (attempt in 0..14) {
                 val ang = cryptoRng.nextFloat() * 6.283f
                 val dist = 15.5f + cryptoRng.nextFloat() * 10f
                 val px = (cx + cos(ang.toDouble()).toFloat() * dist).coerceIn(5f, n - 6f)
@@ -4009,7 +4026,7 @@ class WorldEngine(
         }
 
         // 5. Sandaran Spiral Anti-Tindih (Cari petak darat kosong berjarak >= 2.4 petak supaya TIADA bangunan bertindih!)
-        for (radiusStep in 3..20) {
+        for (radiusStep in 3..12) {
             val r = radiusStep.toFloat() * 1.35f
             val points = max(8, radiusStep * 4)
             for (k in 0 until points) {
@@ -4272,18 +4289,27 @@ class WorldEngine(
         cachedVillageFarms.clear()
         cachedVillageStorages.clear()
         cachedVillageDamaged.clear()
-        for (v in villages) {
-            val vStructs = structures.filter { it.villageId == v.id }
-            cachedVillageHubs[v.id] = vStructs.filter {
-                it.type in listOf(StructureType.PASAR_BARTER, StructureType.BALAI_AGUNG, StructureType.ISTANA_DIRAJA, StructureType.MENARA_ILMU, StructureType.UNGGUN_API, StructureType.BENGKEL_TUKANG, StructureType.RELAU_GANGSA)
-            }
-            cachedVillageFarms[v.id] = vStructs.filter { it.type == StructureType.PETAK_TANAMAN }
-            cachedVillageStorages[v.id] = vStructs.filter { it.type == StructureType.JELAPANG || it.type == StructureType.RAK_SALAI }
-            cachedVillageDamaged[v.id] = vStructs.filter {
-                it.durability < 96f && it.type in listOf(
-                    StructureType.PONDOK_DAUN, StructureType.PONDOK_KEKAL, StructureType.RUMAH_BATU,
-                    StructureType.RUMAH_AGAM, StructureType.PAGAR_KAYU
-                )
+        for (st in structures) {
+            val vid = st.villageId
+            when (st.type) {
+                StructureType.PASAR_BARTER, StructureType.BALAI_AGUNG, StructureType.ISTANA_DIRAJA,
+                StructureType.MENARA_ILMU, StructureType.UNGGUN_API, StructureType.BENGKEL_TUKANG,
+                StructureType.RELAU_GANGSA -> {
+                    cachedVillageHubs.getOrPut(vid) { ArrayList() }.let { (it as MutableList).add(st) }
+                }
+                StructureType.PETAK_TANAMAN -> {
+                    cachedVillageFarms.getOrPut(vid) { ArrayList() }.let { (it as MutableList).add(st) }
+                }
+                StructureType.JELAPANG, StructureType.RAK_SALAI -> {
+                    cachedVillageStorages.getOrPut(vid) { ArrayList() }.let { (it as MutableList).add(st) }
+                }
+                StructureType.PONDOK_DAUN, StructureType.PONDOK_KEKAL, StructureType.RUMAH_BATU,
+                StructureType.RUMAH_AGAM, StructureType.PAGAR_KAYU -> {
+                    if (st.durability < 96f) {
+                        cachedVillageDamaged.getOrPut(vid) { ArrayList() }.let { (it as MutableList).add(st) }
+                    }
+                }
+                else -> {}
             }
         }
     }
@@ -4293,28 +4319,46 @@ class WorldEngine(
         val maxCap = MAX_AMBIENT_NPCS
 
         val desiredPerVillage = linkedMapOf<Int, Int>()
-        val homesPerVillage = hashMapOf<Int, List<Structure>>()
-        var totalDesired = 0
+        val homesPerVillage = hashMapOf<Int, MutableList<Structure>>()
+        val villageBonusMap = hashMapOf<Int, Int>()
+        val villageHasFireSet = hashSetOf<Int>()
 
+        for (st in structures) {
+            val vid = st.villageId
+            when (st.type) {
+                StructureType.PONDOK_DAUN, StructureType.PONDOK_KEKAL,
+                StructureType.RUMAH_BATU, StructureType.RUMAH_AGAM -> {
+                    homesPerVillage.getOrPut(vid) { ArrayList() }.add(st)
+                }
+                StructureType.BALAI_AGUNG -> {
+                    villageBonusMap[vid] = (villageBonusMap[vid] ?: 0) + 12
+                }
+                StructureType.ISTANA_DIRAJA -> {
+                    villageBonusMap[vid] = (villageBonusMap[vid] ?: 0) + 24
+                }
+                StructureType.UNGGUN_API -> {
+                    villageHasFireSet.add(vid)
+                }
+                else -> {}
+            }
+        }
+
+        val eraMult = when (civStage) {
+            CivStage.NOMAD, CivStage.KAMPUNG -> 1.0f
+            CivStage.TUKANG -> 1.5f
+            CivStage.PEKAN -> 2.2f
+            CivStage.PERSEKUTUAN -> 3.2f
+            CivStage.ZAMAN_GANGSA -> 4.5f
+            CivStage.KERAJAAN_BERDAULAT -> 6.5f
+            CivStage.ZAMAN_BESI -> 8.5f
+            CivStage.EMPAYAR_NUSANTARA -> 11.5f
+            CivStage.ERA_DINASTI -> 14.0f + (dynastyNumber.coerceIn(1, 10) * 1.5f)
+        }
+
+        var totalDesired = 0
         for (v in villages) {
-            val houses = structures.filter {
-                it.villageId == v.id && it.type in listOf(
-                    StructureType.PONDOK_DAUN, StructureType.PONDOK_KEKAL, StructureType.RUMAH_BATU, StructureType.RUMAH_AGAM
-                )
-            }
-            homesPerVillage[v.id] = houses
-            val eraMult = when (civStage) {
-                CivStage.NOMAD, CivStage.KAMPUNG -> 1.0f
-                CivStage.TUKANG -> 1.5f
-                CivStage.PEKAN -> 2.2f
-                CivStage.PERSEKUTUAN -> 3.2f
-                CivStage.ZAMAN_GANGSA -> 4.5f
-                CivStage.KERAJAAN_BERDAULAT -> 6.5f
-                CivStage.ZAMAN_BESI -> 8.5f
-                CivStage.EMPAYAR_NUSANTARA -> 11.5f
-                CivStage.ERA_DINASTI -> 14.0f + (dynastyNumber.coerceIn(1, 10) * 1.5f)
-            }
-            var rawTarget = 0
+            val houses = homesPerVillage[v.id].orEmpty()
+            var rawTarget = villageBonusMap[v.id] ?: 0
             for (h in houses) {
                 rawTarget += when (h.type) {
                     StructureType.PONDOK_DAUN -> 2
@@ -4324,11 +4368,8 @@ class WorldEngine(
                     else -> 0
                 }
             }
-            if (structures.any { it.villageId == v.id && it.type == StructureType.BALAI_AGUNG }) rawTarget += 12
-            if (structures.any { it.villageId == v.id && it.type == StructureType.ISTANA_DIRAJA }) rawTarget += 24
             var target = (rawTarget * eraMult).toInt()
-            // Sekurang-kurangnya 2 warga biasa muncul apabila kampung ada pondok/unggun api
-            if (target == 0 && structures.any { it.villageId == v.id && it.type == StructureType.UNGGUN_API }) {
+            if (target == 0 && v.id in villageHasFireSet) {
                 target = 2
             }
             desiredPerVillage[v.id] = target
@@ -5078,49 +5119,95 @@ class WorldEngine(
         val n = gridSize
         val fromSide = if (fromX >= 0f && fromY >= 0f) getRiverSide(fromX, fromY) else 0
         val hasBridge = completedBridgeCrossings.isNotEmpty()
+        val minDist2 = minDistance * minDistance
+        val preMargin = max(0f, minDistance - 6f)
+        val preMinDist2 = preMargin * preMargin
         var bestSpot: Pair<Float, Float>? = null
         var bestScore = Float.NEGATIVE_INFINITY
 
-        // Fasa 1: Imbas titik berpotensi sepanjang tebing sungai & padang subur pedalaman
-        for (attempt in 0..260) {
+        // Fasa 1: Imbas 48 titik calon pintar di sepanjang tebing sungai & padang pedalaman
+        for (attempt in 0..47) {
             val rx: Int
             val ry: Int
-            if (attempt < 110) {
-                // Sampel terus sekitar tebing sungai (utara atau selatan sungai) supaya peluang sangat tinggi
+            if (attempt < 28) {
                 rx = 18 + cryptoRng.nextInt(max(1, n - 36))
                 val pickNorth = if (hasBridge) cryptoRng.nextBoolean() else (fromSide < 0)
-                val baseY = if (pickNorth) riverMinY[rx] - (5 + cryptoRng.nextInt(14)) else riverMaxY[rx] + (5 + cryptoRng.nextInt(14))
+                val baseY = if (pickNorth) riverMinY[rx] - (6 + cryptoRng.nextInt(14)) else riverMaxY[rx] + (6 + cryptoRng.nextInt(14))
                 ry = baseY.coerceIn(16, n - 17)
             } else {
-                // Sampel padang subur pedalaman seluruh peta (bukan terhad di tebing sungai sahaja)
                 rx = 18 + cryptoRng.nextInt(max(1, n - 36))
                 ry = 18 + cryptoRng.nextInt(max(1, n - 36))
             }
             if (terrain[ry * n + rx] == 1.toByte()) continue
-            val (dryX, dryY) = findNearestDryBuildSpot(rx.toFloat(), ry.toFloat())
+            val rxf = rx.toFloat()
+            val ryf = ry.toFloat()
+            if (fromX >= 0f && fromY >= 0f && !canReach(fromX, fromY, rxf, ryf)) continue
+
+            // Semak pantas jarak kampung sedia ada sebelum carian petak kering
+            var tooClose = false
+            for (v in villages) {
+                val vdx = rxf - v.centerX
+                val vdy = ryf - v.centerY
+                if (vdx * vdx + vdy * vdy < preMinDist2) {
+                    tooClose = true
+                    break
+                }
+            }
+            if (tooClose) continue
+
+            val (dryX, dryY) = findNearestDryBuildSpot(rxf, ryf, maxRadius = 10)
             if (dryX < 15f || dryX > n - 16f || dryY < 15f || dryY > n - 16f) continue
             if (fromX >= 0f && fromY >= 0f && !canReach(fromX, fromY, dryX, dryY)) continue
-            val farEnough = villages.all { v -> hypot(dryX - v.centerX, dryY - v.centerY) >= minDistance }
+
+            var farEnough = true
+            for (v in villages) {
+                val vdx = dryX - v.centerX
+                val vdy = dryY - v.centerY
+                if (vdx * vdx + vdy * vdy < minDist2) {
+                    farEnough = false
+                    break
+                }
+            }
             if (!farEnough) continue
 
-            // Elak tapak yang terlalu hampir gigi sungai (beri ruang selesa untuk pagar & perumahan)
             val gx = dryX.toInt().coerceIn(0, n - 1)
             val distToRiver = min(abs(dryY - riverMinY[gx]), abs(dryY - riverMaxY[gx]))
             if (distToRiver < 5.5f) continue
 
             var score = 0f
-            // Bonus besar jika meneroka seberang sungai selepas jambatan siap!
             val spotSide = getRiverSide(dryX, dryY)
             if (hasBridge && fromSide != 0 && spotSide != 0 && spotSide != fromSide) score += 32f
-            // Bonus jika berhampiran sungai (6..18 petak) tapi tetap selamat & luas
             if (distToRiver in 6f..20f) score += 24f
-            // Bonus sumber pokok & buah berdekatan
-            val nearTrees = resources.count { it.amount > 0 && it.type == ResourceType.POKOK_BALAK && hypot(it.x - dryX, it.y - dryY) <= 24f }
-            val nearFood = resources.count { it.amount > 0 && it.type == ResourceType.SEMAK_BUAH && hypot(it.x - dryX, it.y - dryY) <= 24f }
-            val nearMetal = resources.count { it.amount > 0 && it.type == ResourceType.BIJIH_LOGAM && hypot(it.x - dryX, it.y - dryY) <= 26f }
-            val nearDiscoveredSite = mysterySites.any { it.discovered && hypot(it.x - dryX, it.y - dryY) <= 28f }
-            score += min(nearTrees, 8) * 3f + min(nearFood, 6) * 4f + min(nearMetal, 4) * 7f + (if (nearDiscoveredSite) 28f else 0f)
-            // Jangan pilih terlalu jauh hujung dunia jika ada tempat bagus yang lebih munasabah untuk berjalan kaki
+
+            // Satu laluan tunggal (single pass) dengan jarak kuasa dua untuk sumber sekitar
+            var nearTrees = 0
+            var nearFood = 0
+            var nearMetal = 0
+            for (r in resources) {
+                if (r.amount <= 0) continue
+                val dx = r.x - dryX
+                val dy = r.y - dryY
+                val d2 = dx * dx + dy * dy
+                if (d2 > 676f) continue
+                when (r.type) {
+                    ResourceType.POKOK_BALAK -> if (d2 <= 576f && nearTrees < 8) nearTrees++
+                    ResourceType.SEMAK_BUAH -> if (d2 <= 576f && nearFood < 6) nearFood++
+                    ResourceType.BIJIH_LOGAM -> if (nearMetal < 4) nearMetal++
+                    else -> {}
+                }
+            }
+            var nearDiscoveredSite = false
+            for (ms in mysterySites) {
+                if (ms.discovered) {
+                    val dx = ms.x - dryX
+                    val dy = ms.y - dryY
+                    if (dx * dx + dy * dy <= 784f) {
+                        nearDiscoveredSite = true
+                        break
+                    }
+                }
+            }
+            score += nearTrees * 3f + nearFood * 4f + nearMetal * 7f + (if (nearDiscoveredSite) 28f else 0f)
             if (fromX >= 0f && fromY >= 0f) {
                 val marchDist = hypot(dryX - fromX, dryY - fromY)
                 if (marchDist in minDistance..(minDistance * 1.9f)) score += 14f
@@ -5475,16 +5562,27 @@ class WorldEngine(
         val vSide = getRiverSide(v.centerX, v.centerY)
         val cx = v.centerX.toInt().coerceIn(8, n - 9)
         var bestSpot: Pair<Float, Float>? = null
-        var bestDist = 42f
+        var bestDist2 = 42f * 42f
         for (tx in max(6, cx - 24)..min(n - 7, cx + 24) step 2) {
             val edgeY = if (vSide < 0) (riverMinY[tx] - 1).coerceIn(3, n - 4) else (riverMaxY[tx] + 1).coerceIn(3, n - 4)
             if (terrain[edgeY * n + tx] == 1.toByte()) continue
             val fx = tx + 0.5f
             val fy = edgeY + 0.5f
-            if (structures.any { hypot(it.x - fx, it.y - fy) < 3.5f }) continue
-            val d = hypot(fx - v.centerX, fy - v.centerY)
-            if (d < bestDist) {
-                bestDist = d
+            var tooCloseStruct = false
+            for (st in structures) {
+                val sdx = st.x - fx
+                val sdy = st.y - fy
+                if (sdx * sdx + sdy * sdy < 12.25f) {
+                    tooCloseStruct = true
+                    break
+                }
+            }
+            if (tooCloseStruct) continue
+            val dx = fx - v.centerX
+            val dy = fy - v.centerY
+            val d2 = dx * dx + dy * dy
+            if (d2 < bestDist2) {
+                bestDist2 = d2
                 bestSpot = fx to fy
             }
         }
@@ -5493,20 +5591,52 @@ class WorldEngine(
 
     fun findWaystationSpot(villageId: Int): Pair<Float, Float>? {
         val v = villages.firstOrNull { it.id == villageId } ?: return null
-        val otherV = villages.filter { it.id != villageId }.minByOrNull { hypot(it.centerX - v.centerX, it.centerY - v.centerY) }
+        var otherV: VillageInfo? = null
+        var bestOtherD2 = Float.MAX_VALUE
+        for (ov in villages) {
+            if (ov.id == villageId) continue
+            val dx = ov.centerX - v.centerX
+            val dy = ov.centerY - v.centerY
+            val d2 = dx * dx + dy * dy
+            if (d2 < bestOtherD2) {
+                bestOtherD2 = d2
+                otherV = ov
+            }
+        }
         val targetX: Float
         val targetY: Float
-        if (otherV != null && hypot(otherV.centerX - v.centerX, otherV.centerY - v.centerY) >= 34f) {
+        if (otherV != null && bestOtherD2 >= 34f * 34f) {
             targetX = (v.centerX + otherV.centerX) / 2f
             targetY = (v.centerY + otherV.centerY) / 2f
         } else {
-            val site = mysterySites.minByOrNull { hypot(it.x - v.centerX, it.y - v.centerY) } ?: return null
+            var bestSite: MysterySite? = null
+            var bestSiteD2 = Float.MAX_VALUE
+            for (ms in mysterySites) {
+                val dx = ms.x - v.centerX
+                val dy = ms.y - v.centerY
+                val d2 = dx * dx + dy * dy
+                if (d2 < bestSiteD2) {
+                    bestSiteD2 = d2
+                    bestSite = ms
+                }
+            }
+            val site = bestSite ?: return null
             targetX = (v.centerX + site.x) / 2f
             targetY = (v.centerY + site.y) / 2f
         }
         val (dx, dy) = findNearestDryBuildSpot(targetX, targetY)
-        if (structures.any { it.type == StructureType.PONDOK_SINGGAH && hypot(it.x - dx, it.y - dy) < 24f }) return null
-        if (villages.any { hypot(it.centerX - dx, it.centerY - dy) < 16f }) return null
+        for (st in structures) {
+            if (st.type == StructureType.PONDOK_SINGGAH) {
+                val sdx = st.x - dx
+                val sdy = st.y - dy
+                if (sdx * sdx + sdy * sdy < 576f) return null
+            }
+        }
+        for (ov in villages) {
+            val vdx = ov.centerX - dx
+            val vdy = ov.centerY - dy
+            if (vdx * vdx + vdy * vdy < 256f) return null
+        }
         return dx to dy
     }
 
@@ -5650,7 +5780,7 @@ class WorldEngine(
         reorganizeScatteredFences()
         perimeterFenceSlotCache.clear()
         rebuildSettlerIndex()
-        markStructuresDirty()
+        markStructuresDirty(fenceAffected = true)
         npcCount = 0
         npcAiCursor = 0
         syncAmbientNpcs()

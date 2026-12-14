@@ -82,14 +82,13 @@ ARAHAN TETAP UNTUK AI (ARAHAN INI DILARANG DIPADAM)
 REKOD STATUS KERJA
 ==================================================
 [SUDAH DILAKSANAKAN]
-- [Fasa 1] Enjin Offline Hibrid 2-Fasa (Makro Harian 60s/hari + Ekor Mikro 5 minit terakhir) dalam WorldEngine.kt dan pengoptimuman laluan panas (indeks settlerById O(1), cache struktur/pagar perimeter, semakan jarak kuasa dua, skip recordLive semasa headless) merentas WorldEngine.kt, SocialGenetics.kt, dan SettlerBrain.kt.
-- [Fasa 1B] Hapuskan gelung O(N^2) dalam evaluateCourtshipAndMarriage, perkahwinan rentas kampung, evaluateVillageChiefs, broadcastRespect, pickName, dan runMacroVillageDevelopment supaya 1 hari makro turun bawah ~1-2 ms walaupun populasi 1000 jiwa.
-- [Fasa 1B] Ketatkan had keras MAX_SETTLERS (tiada kelahiran melebihi 1000 jiwa) dan tambah imbangan demografi mengikut kepadatan populasi dalam SocialGenetics.kt supaya pertumbuhan generasi kekal realistik dan stabil.
+- [Fasa 1] Enjin Offline Hibrid 2-Fasa (Makro Harian 60s/hari + Ekor Mikro 5 minit terakhir) dan pengoptimuman laluan panas (indeks settlerById O(1), cache struktur/pagar perimeter, semakan jarak kuasa dua, skip recordLive semasa headless) merentas WorldEngine.kt, SocialGenetics.kt, dan SettlerBrain.kt.
+- [Fasa 1B] Hapuskan gelung O(N^2) dalam perkahwinan, perkahwinan rentas kampung, lantikan Tetua, broadcastRespect, pickName, dan pembangunan makro; ketatkan had keras MAX_SETTLERS = 1000 serta imbangan kadar kelahiran mengikut kepadatan dalam SocialGenetics.kt dan WorldEngine.kt.
+- [Fasa 1C] Optimumkan findFertileMigrationSpotAwayFromAll (48 sampel pintar + jarak kuasa dua awal sebelum carian petak kering + single pass sumber), tambah tempoh bertenang (backoff 30 hari makro) apabila peta tiada tapak kampung baharu, elak reset cache pagar perimeter apabila binaan lain dibina/rosak, dan jadikan refreshVillagePoiCaches/syncAmbientNpcs single-pass dalam WorldEngine.kt & SocialGenetics.kt.
+- [Fasa 2] Kemaskini rekod & paparan audit Makro + Mikro (macroDaysExecuted & microTicksExecuted, serasi penuh fail .sav lama) dalam ChronicleEngine.kt, HistoryTab.kt, dan MainActivity.kt, serta tambah kunci penyelarasan (Mutex) dalam SaveManager.kt untuk elak pertembungan auto-save.
 
 [SEDANG DILAKSANAKAN]
-- [Fasa 1B] Semakan kompilasi APK dan ujian status Penuh bagi sync offline panjang oleh pengguna.
+- [Fasa 1C + Fasa 2] Semakan kompilasi APK di GitHub Actions dan ujian akhir sync offline penuh & paparan audit oleh pengguna.
 
 [DALAM PERANCANGAN]
-- [Fasa 2] Kemaskini rekod & paparan audit Makro/Mikro dalam ChronicleEngine.kt, HistoryTab.kt, dan MainActivity.kt (serasi penuh fail .sav sedia ada).
-- [Fasa 2] Tambah kunci penyelarasan (Mutex) simpanan automatik dalam SaveManager.kt untuk elak pertembungan auto-save semasa keluar/masuk aplikasi.
-- [Fasa 3 - Pilihan] Optimumkan lukisan ribuan entiti dalam WorldCanvas.kt jika FPS live masih rendah pada populasi maksimum.
+- [Fasa 3 - Pilihan] Optimumkan lukisan ribuan entiti dalam WorldCanvas.kt jika pengguna mahu FPS live dinaikkan lagi apabila populasi cecah 1,000 + ribuan NPC.

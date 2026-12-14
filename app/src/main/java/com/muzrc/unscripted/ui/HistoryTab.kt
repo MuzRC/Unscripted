@@ -498,9 +498,15 @@ fun HistoryTabContent(
                 val sessions = engine.chronicle.offlineSessions.toList()
                 val dateFmt = remember { SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()) }
                 val totalSimSec = sessions.sumOf { it.simulatedSec }
-                val totalTicks = sessions.sumOf { it.ticksExecuted.toLong() }
+                val totalMacroDays = sessions.sumOf { it.macroDaysExecuted.toLong() }
+                val totalMicroTicks = sessions.sumOf { if (it.macroDaysExecuted > 0) it.microTicksExecuted.toLong() else it.ticksExecuted.toLong() }
                 val totalOfflineBirths = sessions.sumOf { it.births }
                 val totalOfflineDeaths = sessions.sumOf { it.deaths }
+                val engineTotalSummary = if (totalMacroDays > 0L) {
+                    "$totalMacroDays hari makro + $totalMicroTicks tick"
+                } else {
+                    "$totalMicroTicks tick"
+                }
 
                 Column(
                     modifier = Modifier
@@ -537,7 +543,7 @@ fun HistoryTabContent(
                             )
                         }
                         Text(
-                            text = "Jumlah Simulasi: ${formatOfflineSpan(totalSimSec)} • Jumlah Tick Enjin: $totalTicks",
+                            text = "Jumlah Simulasi: ${formatOfflineSpan(totalSimSec)} • Enjin: $engineTotalSummary",
                             color = Color(0xFFE0EAE4),
                             fontSize = 11.sp
                         )
@@ -634,7 +640,7 @@ fun HistoryTabContent(
                                 )
 
                                 Text(
-                                    text = "⚙️ Audit Enjin: ${ses.ticksExecuted} tick (dt=${ses.dtStepSec}s) • CPU ${ses.cpuDurationMs} ms",
+                                    text = "⚙️ Audit Enjin: ${ses.formatEngineAudit()} • CPU ${ses.cpuDurationMs} ms",
                                     color = Color(0xFF80DEEA),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold
