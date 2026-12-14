@@ -1,10 +1,10 @@
 {
-  "versionCode": 81,
-  "versionName": "1.0.81",
-  "latestVersion": "1.0.81",
-  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.81/Unscripted-v1.0.81-signed.apk",
-  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.81/Unscripted-v1.0.81-signed.apk",
+  "versionCode": 83,
+  "versionName": "1.0.83",
+  "latestVersion": "1.0.83",
+  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.83/Unscripted-v1.0.83-signed.apk",
+  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.83/Unscripted-v1.0.83-signed.apk",
   "size": 1911158,
-  "releaseNotes": "- Fasa 1: Enjin offline hibrid makro-mikro & optimum laluan panas",
-  "updatedAt": "2026-12-13"
+  "releaseNotes": "- Fasa 1B: Hapus bottleneck O(N^2) makro & had keras populasi 1000",
+  "updatedAt": "2026-12-14"
 }
