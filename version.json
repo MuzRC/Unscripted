@@ -1,10 +1,10 @@
 {
-  "versionCode": 83,
-  "versionName": "1.0.83",
-  "latestVersion": "1.0.83",
-  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.83/Unscripted-v1.0.83-signed.apk",
-  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.83/Unscripted-v1.0.83-signed.apk",
+  "versionCode": 84,
+  "versionName": "1.0.84",
+  "latestVersion": "1.0.84",
+  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.84/Unscripted-v1.0.84-signed.apk",
+  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.84/Unscripted-v1.0.84-signed.apk",
   "size": 1911158,
-  "releaseNotes": "- Fasa 1B: Hapus bottleneck O(N^2) makro & had keras populasi 1000",
+  "releaseNotes": "- Penambahbaikan enjin simulasi, kestabilan AI, dan paparan peta.",
   "updatedAt": "2026-12-14"
 }
