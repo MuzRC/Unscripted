@@ -83,13 +83,14 @@ REKOD STATUS KERJA
 ==================================================
 [SUDAH DILAKSANAKAN]
 - [Fasa 1] Enjin Offline Hibrid 2-Fasa (Makro Harian 60s/hari + Ekor Mikro 5 minit terakhir) dan pengoptimuman laluan panas (indeks settlerById O(1), cache struktur/pagar perimeter, semakan jarak kuasa dua, skip recordLive semasa headless) merentas WorldEngine.kt, SocialGenetics.kt, dan SettlerBrain.kt.
-- [Fasa 1B] Hapuskan gelung O(N^2) dalam perkahwinan, perkahwinan rentas kampung, lantikan Tetua, broadcastRespect, pickName, dan pembangunan makro; ketatkan had keras MAX_SETTLERS = 1000 serta imbangan kadar kelahiran mengikut kepadatan dalam SocialGenetics.kt dan WorldEngine.kt.
-- [Fasa 1C] Optimumkan findFertileMigrationSpotAwayFromAll (48 sampel pintar + jarak kuasa dua awal sebelum carian petak kering + single pass sumber), tambah tempoh bertenang (backoff 30 hari makro) apabila peta tiada tapak kampung baharu, elak reset cache pagar perimeter apabila binaan lain dibina/rosak, dan jadikan refreshVillagePoiCaches/syncAmbientNpcs single-pass dalam WorldEngine.kt & SocialGenetics.kt.
+- [Fasa 1B] Hapuskan gelung O(N^2) dalam perkahwinan, perkahwinan rentas kampung, lantikan Tetua, broadcastRespect, pickName, dan pembangunan makro; ketatkan had keras MAX_SETTLERS serta imbangan kadar kelahiran mengikut kepadatan dalam SocialGenetics.kt dan WorldEngine.kt.
+- [Fasa 1C] Optimumkan findFertileMigrationSpotAwayFromAll (48 sampel pintar + jarak kuasa dua awal sebelum carian petak kering + single pass sumber), tambah tempoh bertenang (backoff 30 hari makro) apabila peta tiada tapak kampung baharu, elak reset cache pagar perimeter apabila binaan lain dibina/rosak, dan jadikan refreshVillagePoiCaches single-pass dalam WorldEngine.kt & SocialGenetics.kt.
 - [Fasa 2] Kemaskini rekod & paparan audit Makro + Mikro (macroDaysExecuted & microTicksExecuted, serasi penuh fail .sav lama) dalam ChronicleEngine.kt, HistoryTab.kt, dan MainActivity.kt, serta tambah kunci penyelarasan (Mutex) dalam SaveManager.kt untuk elak pertembungan auto-save.
 - [Buang NPC] Mengalih keluar keseluruhan sistem NPC Warga Kampung (tatasusunan kolam 10,000 NPC, AI/sync, jambatan JNI & teras Rust nativeStepAmbientNpcs, lukisan NPC di WorldCanvas, serta paparan bilangan NPC di ObserverHud dan HistoryTab) merentas WorldEngine.kt, NativeSimBridge.kt, rust_core/src/lib.rs, WorldCanvas.kt, ObserverHud.kt, dan HistoryTab.kt.
+- [Imbangan Populasi Dinamik] Menetapkan siling Settler dinamik mengikut saiz peta (Sederhana 200, Luas 350, Raksasa 480, Benua 600), menskalakan syarat populasi tahap tamadun (CivStage) supaya semua zaman sehingga Era Dinasti Agung boleh dicapai pada setiap saiz peta, serta menambah imbangan kesuburan mengikut nisbah kapasiti & kepadatan kampung (kadar penggantian semula jadi tanpa membeku) dalam WorldConfig.kt, WorldEngine.kt, SocialGenetics.kt, dan HistoryTab.kt.
 
 [SEDANG DILAKSANAKAN]
-- [Buang NPC] Semakan kompilasi APK & pustaka Rust JNI serta ujian prestasi FPS tanpa NPC oleh pengguna.
+- [Imbangan Populasi Dinamik] Semakan kompilasi APK dan ujian keseimbangan populasi serta kelancaran FPS oleh pengguna.
 
 [DALAM PERANCANGAN]
-- [Fasa 3 - Pilihan] Optimumkan lukisan entiti dalam WorldCanvas.kt sekiranya pengguna mahu penambahbaikan FPS tambahan pada populasi Settler maksimum.
+- [Fasa 3 - Pilihan] Optimumkan lukisan entiti dalam WorldCanvas.kt sekiranya pengguna mahu penambahbaikan FPS tambahan.

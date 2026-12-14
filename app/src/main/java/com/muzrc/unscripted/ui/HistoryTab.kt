@@ -811,7 +811,7 @@ private fun StatDetailDialog(
                         val sickCount = living.count { it.ailment != AilmentType.NONE }
 
                         DetailSummaryBox {
-                            DetailRow("Populasi Hidup", "${living.size} jiwa (♂ $maleCount • ♀ $femaleCount)", Color(0xFF81C784))
+                            DetailRow("Populasi Hidup", "${living.size} / ${engine.maxSettlerCap} jiwa (♂ $maleCount • ♀ $femaleCount)", Color(0xFF81C784))
                             DetailRow("Pecahan Umur", "Kanak $childCount • Dewasa $adultCount • Emas $elderCount", Color(0xFFE0EAE4))
                             if (pregnantCount > 0 || sickCount > 0) {
                                 DetailRow("Status Khas", "🤰 Hamil: $pregnantCount  •  🩹 Sakit: $sickCount", Color(0xFFFFE082))

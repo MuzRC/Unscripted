@@ -81,6 +81,7 @@ class WorldEngine(
     private val soundEngine: SoundEngine? = null
 ) {
     val gridSize: Int get() = config.mapSize.gridSize
+    val maxSettlerCap: Int get() = config.mapSize.maxSettlers
 
     // Lightweight terrain arrays: 0=rumput, 1=air sungai, 2=pasir/tebing, 3=batu
     lateinit var terrain: ByteArray
@@ -92,7 +93,7 @@ class WorldEngine(
     val completedBridgeCrossings = mutableListOf<Triple<Float, Float, Float>>()
 
     companion object {
-        const val MAX_SETTLERS = 1000
+        const val MAX_SETTLERS = 600
         private const val OFFLINE_MACRO_THRESHOLD_SEC = 900L
         private const val OFFLINE_MICRO_TAIL_SEC = 300L
         private val STORAGE_TYPES = listOf(StructureType.JELAPANG, StructureType.RAK_SALAI)
@@ -1676,7 +1677,7 @@ class WorldEngine(
         }
         pool.add(WorldEventType.HUJAN_METEOR to 18)
 
-        val maxPopCap = MAX_SETTLERS
+        val maxPopCap = maxSettlerCap
         if (villages.isNotEmpty() && settlers.size < maxPopCap - 2) {
             val wanderWeight = if (settlers.size < 16) 24 else 14
             pool.add(WorldEventType.PENGEMBARA_BIJAK to wanderWeight)
@@ -2089,7 +2090,8 @@ class WorldEngine(
             DivinePower.SERU_PENGEMBARA -> {
                 val (sx, sy) = findNearestDryBuildSpot(x, y)
                 val vid = nearVillage?.id ?: 1
-                if (settlers.size < MAX_SETTLERS) {
+                val popCap = maxSettlerCap
+                if (settlers.size < popCap) {
                     val gender = if (cryptoRng.nextBoolean()) Gender.LELAKI else Gender.PEREMPUAN
                     val name = generateNextPersonName(gender)
                     val iq = 78 + cryptoRng.nextInt(19)
@@ -2132,7 +2134,7 @@ class WorldEngine(
                     activeEvent = ActiveWorldEvent(WorldEventType.PENGEMBARA_BIJAK, 22f, 22f, sx, sy, msg)
                     chronicle.recordHistoric(currentYear, currentDay, msg, sx, sy, 8)
                 } else {
-                    val msg = "🧭 Populasi sudah mencapai had maksimum ($MAX_SETTLERS jiwa) — Pengembara Bijak tidak dapat masuk."
+                    val msg = "🧭 Populasi sudah mencapai had maksimum ($popCap jiwa) — Pengembara Bijak tidak dapat masuk."
                     logLive(currentYear, currentDay, msg, sx, sy, 5)
                 }
             }
@@ -4280,16 +4282,19 @@ class WorldEngine(
         val hasBronze = "CRAFT_ALAT_GANGSA" in chronicle.firstDiscoveries ||
             settlers.any { it.countItem(ItemType.ALAT_GANGSA) > 0 || it.countItem(ItemType.BIJIH_LOGAM) > 0 }
 
+        val popScale = (maxSettlerCap / 480f).coerceIn(0.4f, 1.3f)
+        fun reqPop(base: Int, floor: Int = 8): Int = max(floor, (base * popScale).toInt())
+
         val candidateStage = when {
-            (pop >= 460 && maxGen >= 10) || (currentYear >= 80 && pop >= 340 && civStage.stageNumber >= CivStage.EMPAYAR_NUSANTARA.stageNumber) -> CivStage.ERA_DINASTI
-            (pop >= 320 && villages.size >= 5 && maxGen >= 7) || (kingdoms.size >= 2 && pop >= 260) -> CivStage.EMPAYAR_NUSANTARA
-            (pop >= 210 && villages.size >= 4) || (maxGen >= 5 && discoveredSites >= 2 && pop >= 140) -> CivStage.ZAMAN_BESI
-            (kingdoms.isNotEmpty() && pop >= 130) || (villages.size >= 3 && maxGen >= 4 && pop >= 110) -> CivStage.KERAJAAN_BERDAULAT
-            pop >= 85 || (hasBronze && villages.size >= 2 && maxGen >= 3) -> CivStage.ZAMAN_GANGSA
-            villages.size >= 2 || pop >= 70 -> CivStage.PERSEKUTUAN
-            (pop >= 28 && maxGen >= 2) || (pop >= 22 && structures.size >= 10) -> CivStage.PEKAN
-            pop >= 16 && chronicle.firstDiscoveries.size >= 4 -> CivStage.TUKANG
-            pop >= 11 || hasPermanentHut -> CivStage.KAMPUNG
+            (pop >= reqPop(460) && maxGen >= 10) || (currentYear >= 80 && pop >= reqPop(340) && civStage.stageNumber >= CivStage.EMPAYAR_NUSANTARA.stageNumber) -> CivStage.ERA_DINASTI
+            (pop >= reqPop(320) && villages.size >= 5 && maxGen >= 7) || (kingdoms.size >= 2 && pop >= reqPop(260)) -> CivStage.EMPAYAR_NUSANTARA
+            (pop >= reqPop(210) && villages.size >= 4) || (maxGen >= 5 && discoveredSites >= 2 && pop >= reqPop(140)) -> CivStage.ZAMAN_BESI
+            (kingdoms.isNotEmpty() && pop >= reqPop(130)) || (villages.size >= 3 && maxGen >= 4 && pop >= reqPop(110)) -> CivStage.KERAJAAN_BERDAULAT
+            pop >= reqPop(85, 32) || (hasBronze && villages.size >= 2 && maxGen >= 3) -> CivStage.ZAMAN_GANGSA
+            villages.size >= 2 || pop >= reqPop(70, 26) -> CivStage.PERSEKUTUAN
+            (pop >= reqPop(28, 14) && maxGen >= 2) || (pop >= reqPop(22, 12) && structures.size >= 10) -> CivStage.PEKAN
+            pop >= reqPop(16, 10) && chronicle.firstDiscoveries.size >= 4 -> CivStage.TUKANG
+            pop >= reqPop(11, 8) || hasPermanentHut -> CivStage.KAMPUNG
             else -> CivStage.NOMAD
         }
 

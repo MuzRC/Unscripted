@@ -217,8 +217,16 @@ class SocialGenetics(private val rng: FastRng) {
      */
     private fun updatePregnanciesAndBirths(world: WorldEngine, dt: Float) {
         val newborns = mutableListOf<Settler>()
-        val maxPopCap = WorldEngine.MAX_SETTLERS
+        val maxPopCap = world.maxSettlerCap
         val isMacroStep = dt > 2f
+
+        // Kira populasi semasa setiap kampung dalam satu laluan ringkas untuk imbangan kepadatan tempatan
+        val villagePopCounts = hashMapOf<Int, Int>()
+        for (st in world.settlers) {
+            if (st.isAlive) {
+                villagePopCounts[st.villageId] = (villagePopCounts[st.villageId] ?: 0) + 1
+            }
+        }
 
         for (s in world.settlers) {
             if (!s.isAlive || s.gender != Gender.PEREMPUAN) continue
@@ -227,7 +235,7 @@ class SocialGenetics(private val rng: FastRng) {
                 s.pregnancyTimer -= dt
                 if (s.pregnancyTimer <= 0f) {
                     s.pregnancyTimer = -1f
-                    // Had keras populasi: jangan sesekali tembus MAX_SETTLERS
+                    // Had keras populasi dinamik mengikut saiz peta: jangan sesekali tembus maxPopCap
                     val remainingSlots = (maxPopCap - (world.settlers.size + newborns.size)).coerceAtLeast(0)
                     if (remainingSlots <= 0) continue
 
@@ -249,6 +257,7 @@ class SocialGenetics(private val rng: FastRng) {
                         s.childrenIds.add(baby.id)
                         father?.childrenIds?.add(baby.id)
                     }
+                    villagePopCounts[s.villageId] = (villagePopCounts[s.villageId] ?: 0) + birthCount
                     world.spawnFloatingIcon("❤️", s.x, s.y)
 
                     val namesList = babies.joinToString(", ") { it.displayName }
@@ -269,10 +278,12 @@ class SocialGenetics(private val rng: FastRng) {
                 }
             } else {
                 val curPop = world.settlers.size + newborns.size
+                val fillRatio = curPop.toFloat() / max(1, maxPopCap).toFloat()
                 val maxKidsPerMother = when {
-                    curPop >= 450 -> 3
-                    curPop >= 220 -> 5
-                    curPop >= 100 -> 7
+                    fillRatio >= 0.85f -> 2
+                    fillRatio >= 0.65f -> 3
+                    fillRatio >= 0.45f -> 5
+                    fillRatio >= 0.25f -> 7
                     else -> 9
                 }
                 if (
@@ -293,19 +304,24 @@ class SocialGenetics(private val rng: FastRng) {
                             hasHut -> 0.0048f
                             else -> 0.0020f
                         }
-                        // Imbangan demografi semula jadi mengikut kepadatan populasi supaya tidak meletup mendadak
+                        // Imbangan demografi mengikut nisbah kapasiti peta supaya kitaran generasi sentiasa hidup
                         val densityScale = when {
-                            curPop >= 750 -> 0.08f
-                            curPop >= 500 -> 0.16f
-                            curPop >= 300 -> 0.28f
-                            curPop >= 150 -> 0.48f
-                            curPop >= 75 -> 0.75f
+                            fillRatio >= 0.92f -> 0.14f
+                            fillRatio >= 0.80f -> 0.26f
+                            fillRatio >= 0.65f -> 0.42f
+                            fillRatio >= 0.45f -> 0.68f
+                            else -> 1.0f
+                        }
+                        val localPop = villagePopCounts[s.villageId] ?: 0
+                        val villageCrowdingScale = when {
+                            localPop >= 46 -> 0.35f
+                            localPop >= 36 -> 0.65f
                             else -> 1.0f
                         }
                         val macroActivityFactor = if (isMacroStep) 0.36f else 1.0f
                         val randomFertilityBoost = 0.85f + rng.nextFloat() * 1.15f
                         val yearPaceScale = (12f / world.config.daysPerYear.coerceAtLeast(1)).coerceIn(1f, 2.5f)
-                        val chancePerSec = baseChance * randomFertilityBoost * yearPaceScale * densityScale * macroActivityFactor
+                        val chancePerSec = baseChance * randomFertilityBoost * yearPaceScale * densityScale * villageCrowdingScale * macroActivityFactor
                         val rollProb = if (isMacroStep) {
                             1f - exp((-chancePerSec * dt).toDouble()).toFloat()
                         } else {
