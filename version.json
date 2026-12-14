@@ -1,10 +1,10 @@
 {
-  "versionCode": 88,
-  "versionName": "1.0.88",
-  "latestVersion": "1.0.88",
-  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.88/Unscripted-v1.0.88-signed.apk",
-  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.88/Unscripted-v1.0.88-signed.apk",
+  "versionCode": 90,
+  "versionName": "1.0.90",
+  "latestVersion": "1.0.90",
+  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.90/Unscripted-v1.0.90-signed.apk",
+  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.90/Unscripted-v1.0.90-signed.apk",
   "size": 1911158,
-  "releaseNotes": "- Alih keluar sistem NPC sepenuhnya (Kotlin, Rust JNI & UI)",
+  "releaseNotes": "- Imbangan populasi dinamik ikut saiz peta & kitaran generasi",
   "updatedAt": "2026-12-14"
 }
