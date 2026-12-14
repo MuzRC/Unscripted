@@ -82,12 +82,14 @@ ARAHAN TETAP UNTUK AI (ARAHAN INI DILARANG DIPADAM)
 REKOD STATUS KERJA
 ==================================================
 [SUDAH DILAKSANAKAN]
-- [Fasa 1] Enjin Offline Hibrid 2-Fasa (Makro Harian 60s/hari + Ekor Mikro 5 minit terakhir) dalam WorldEngine.kt supaya sync masa tiada sehingga 48 jam selesai penuh tanpa terpotong had CPU (wasCapped).
-- [Fasa 1] Pengoptimuman laluan panas (indeks settlerById O(1), cache struktur & slot pagar perimeter per kampung, semakan jarak kuasa dua dahulu, hapuskan imbasan bersarang pemangsa malam, dan skip recordLive semasa mod headless) merentas WorldEngine.kt, SocialGenetics.kt, dan SettlerBrain.kt.
+- [Fasa 1] Enjin Offline Hibrid 2-Fasa (Makro Harian 60s/hari + Ekor Mikro 5 minit terakhir) dalam WorldEngine.kt dan pengoptimuman laluan panas (indeks settlerById O(1), cache struktur/pagar perimeter, semakan jarak kuasa dua, skip recordLive semasa headless) merentas WorldEngine.kt, SocialGenetics.kt, dan SettlerBrain.kt.
+- [Fasa 1B] Hapuskan gelung O(N^2) dalam evaluateCourtshipAndMarriage, perkahwinan rentas kampung, evaluateVillageChiefs, broadcastRespect, pickName, dan runMacroVillageDevelopment supaya 1 hari makro turun bawah ~1-2 ms walaupun populasi 1000 jiwa.
+- [Fasa 1B] Ketatkan had keras MAX_SETTLERS (tiada kelahiran melebihi 1000 jiwa) dan tambah imbangan demografi mengikut kepadatan populasi dalam SocialGenetics.kt supaya pertumbuhan generasi kekal realistik dan stabil.
 
 [SEDANG DILAKSANAKAN]
-- [Fasa 1] Semakan kompilasi APK dan ujian hasil sync offline & FPS live oleh pengguna.
+- [Fasa 1B] Semakan kompilasi APK dan ujian status Penuh bagi sync offline panjang oleh pengguna.
 
 [DALAM PERANCANGAN]
 - [Fasa 2] Kemaskini rekod & paparan audit Makro/Mikro dalam ChronicleEngine.kt, HistoryTab.kt, dan MainActivity.kt (serasi penuh fail .sav sedia ada).
 - [Fasa 2] Tambah kunci penyelarasan (Mutex) simpanan automatik dalam SaveManager.kt untuk elak pertembungan auto-save semasa keluar/masuk aplikasi.
+- [Fasa 3 - Pilihan] Optimumkan lukisan ribuan entiti dalam WorldCanvas.kt jika FPS live masih rendah pada populasi maksimum.

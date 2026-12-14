@@ -346,10 +346,19 @@ class WorldEngine(
         villages.firstOrNull { it.id == villageId }?.name ?: "Tebing Sungai"
 
     fun broadcastRespect(targetSettlerId: Int, villageId: Int, delta: Float) {
-        for (m in settlers) {
+        val total = settlers.size
+        if (total == 0) return
+        val step = max(1, total / 48)
+        val start = cryptoRng.nextInt(step)
+        var updated = 0
+        var i = start
+        while (i < total && updated < 24) {
+            val m = settlers[i]
             if (m.isAlive && m.villageId == villageId && m.id != targetSettlerId) {
                 m.adjustRespect(targetSettlerId, delta)
+                updated++
             }
+            i += step
         }
     }
 
@@ -615,7 +624,13 @@ class WorldEngine(
             NamingTheme.NUSANTARA -> if (gender == Gender.LELAKI) nusantaraMale else nusantaraFemale
             NamingTheme.UNIVERSAL -> if (gender == Gender.LELAKI) universalMale else universalFemale
         }
-        val used = settlers.asSequence().filter { it.isAlive }.map { it.baseName }.toHashSet()
+        if (settlers.size >= pool.size * 2) {
+            return pool[(idx + cryptoRng.nextInt(pool.size)) % pool.size]
+        }
+        val used = hashSetOf<String>()
+        for (s in settlers) {
+            if (s.isAlive) used.add(s.baseName)
+        }
         val unused = pool.filter { it !in used }
         return if (unused.isNotEmpty()) {
             unused[(idx + cryptoRng.nextInt(unused.size)) % unused.size]
@@ -1187,10 +1202,15 @@ class WorldEngine(
 
         for ((vid, members) in livingByVillage) {
             val pop = members.size
-            val workers = members.count { it.ageYears >= config.adultAge && it.health > 40f }
-            val hunters = members.count {
-                it.ageYears >= config.adultAge &&
-                    (it.countItem(ItemType.SENJATA_BESI) > 0 || it.countItem(ItemType.ALAT_GANGSA) > 0 || it.countItem(ItemType.LEMBING) > 0)
+            var workers = 0
+            var hunters = 0
+            for (m in members) {
+                if (m.ageYears >= config.adultAge) {
+                    if (m.health > 40f) workers++
+                    if (m.countItem(ItemType.SENJATA_BESI) > 0 || m.countItem(ItemType.ALAT_GANGSA) > 0 || m.countItem(ItemType.LEMBING) > 0) {
+                        hunters++
+                    }
+                }
             }
             val harvested = villageFoodHarvest[vid] ?: 0
             val forageMult = if (severeDrought) 0.70f else 1.25f
@@ -1299,7 +1319,6 @@ class WorldEngine(
         }
 
         // 7. Genetik, kehamilan, kelahiran, tumbesaran kanak-kanak & denyut sosial makro
-        rebuildSettlerIndex()
         socialGenetics.updateAll(this, dayDt)
         socialGenetics.runMacroSocialDay(this, dayIndex)
 
@@ -1309,7 +1328,16 @@ class WorldEngine(
 
     private fun runMacroVillageDevelopment(dayIndex: Int, livingByVillage: Map<Int, MutableList<Settler>>) {
         for (v in villages) {
-            val members = livingByVillage[v.id]?.filter { it.isAlive && it.ageYears >= config.adultAge && it.health > 50f } ?: continue
+            // Gilirkan pembangunan kampung setiap 2 hari makro supaya kos imbasan struktur separuh lebih rendah
+            if ((dayIndex + v.id) % 2 != 0) continue
+            val allMembers = livingByVillage[v.id] ?: continue
+            val members = ArrayList<Settler>(min(allMembers.size, 32))
+            for (m in allMembers) {
+                if (m.isAlive && m.ageYears >= config.adultAge && m.health > 50f) {
+                    members.add(m)
+                    if (members.size >= 32) break
+                }
+            }
             if (members.isEmpty()) continue
 
             // A. Kumpul bahan & cuba cipta alat baharu (1-2 pekerja/hari)
