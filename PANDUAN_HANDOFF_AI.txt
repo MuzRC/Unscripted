@@ -86,9 +86,10 @@ REKOD STATUS KERJA
 - [Fasa 1B] Hapuskan gelung O(N^2) dalam perkahwinan, perkahwinan rentas kampung, lantikan Tetua, broadcastRespect, pickName, dan pembangunan makro; ketatkan had keras MAX_SETTLERS = 1000 serta imbangan kadar kelahiran mengikut kepadatan dalam SocialGenetics.kt dan WorldEngine.kt.
 - [Fasa 1C] Optimumkan findFertileMigrationSpotAwayFromAll (48 sampel pintar + jarak kuasa dua awal sebelum carian petak kering + single pass sumber), tambah tempoh bertenang (backoff 30 hari makro) apabila peta tiada tapak kampung baharu, elak reset cache pagar perimeter apabila binaan lain dibina/rosak, dan jadikan refreshVillagePoiCaches/syncAmbientNpcs single-pass dalam WorldEngine.kt & SocialGenetics.kt.
 - [Fasa 2] Kemaskini rekod & paparan audit Makro + Mikro (macroDaysExecuted & microTicksExecuted, serasi penuh fail .sav lama) dalam ChronicleEngine.kt, HistoryTab.kt, dan MainActivity.kt, serta tambah kunci penyelarasan (Mutex) dalam SaveManager.kt untuk elak pertembungan auto-save.
+- [Buang NPC] Mengalih keluar keseluruhan sistem NPC Warga Kampung (tatasusunan kolam 10,000 NPC, AI/sync, jambatan JNI & teras Rust nativeStepAmbientNpcs, lukisan NPC di WorldCanvas, serta paparan bilangan NPC di ObserverHud dan HistoryTab) merentas WorldEngine.kt, NativeSimBridge.kt, rust_core/src/lib.rs, WorldCanvas.kt, ObserverHud.kt, dan HistoryTab.kt.
 
 [SEDANG DILAKSANAKAN]
-- [Fasa 1C + Fasa 2] Semakan kompilasi APK di GitHub Actions dan ujian akhir sync offline penuh & paparan audit oleh pengguna.
+- [Buang NPC] Semakan kompilasi APK & pustaka Rust JNI serta ujian prestasi FPS tanpa NPC oleh pengguna.
 
 [DALAM PERANCANGAN]
-- [Fasa 3 - Pilihan] Optimumkan lukisan ribuan entiti dalam WorldCanvas.kt jika pengguna mahu FPS live dinaikkan lagi apabila populasi cecah 1,000 + ribuan NPC.
+- [Fasa 3 - Pilihan] Optimumkan lukisan entiti dalam WorldCanvas.kt sekiranya pengguna mahu penambahbaikan FPS tambahan pada populasi Settler maksimum.

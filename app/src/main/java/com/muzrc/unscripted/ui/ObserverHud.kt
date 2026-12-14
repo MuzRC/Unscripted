@@ -125,8 +125,7 @@ fun ObserverHud(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val popLabel = if (stats.npcCount > 0) "👥 ${stats.population} (+${stats.npcCount})" else "👥 ${stats.population}"
-                Text(popLabel, color = Color(0xFFFFD166), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("👥 ${stats.population}", color = Color(0xFFFFD166), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Text("🍗 ${stats.totalFood}", color = Color(0xFFFFB74D), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Text("🏕️ ${stats.villageCount}", color = Color(0xFF81C784), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Text("🧬 Gen ${stats.maxGeneration}", color = Color(0xFF80DEEA), fontSize = 11.sp, fontWeight = FontWeight.Bold)

@@ -126,27 +126,6 @@ object NativeSimBridge {
         defR2: FloatArray
     ): Boolean
 
-    @JvmStatic
-    external fun nativeStepAmbientNpcs(
-        count: Int,
-        dt: Float,
-        gridSize: Int,
-        isNight: Boolean,
-        bridgeCount: Int,
-        brX: FloatArray,
-        brY: FloatArray,
-        npcX: FloatArray,
-        npcY: FloatArray,
-        npcTx: FloatArray,
-        npcTy: FloatArray,
-        npcHomeX: FloatArray,
-        npcHomeY: FloatArray,
-        npcState: ByteArray,
-        npcTimer: FloatArray,
-        npcPhase: FloatArray,
-        outHelpedIndices: IntArray
-    ): Int
-
     fun setTerrain(gridSize: Int, terrain: ByteArray) {
         if (!isAvailable) return
         try {
@@ -238,36 +217,4 @@ object NativeSimBridge {
         }
     }
 
-    fun stepAmbientNpcs(
-        count: Int,
-        dt: Float,
-        gridSize: Int,
-        isNight: Boolean,
-        bridgeCount: Int,
-        brX: FloatArray,
-        brY: FloatArray,
-        npcX: FloatArray,
-        npcY: FloatArray,
-        npcTx: FloatArray,
-        npcTy: FloatArray,
-        npcHomeX: FloatArray,
-        npcHomeY: FloatArray,
-        npcState: ByteArray,
-        npcTimer: FloatArray,
-        npcPhase: FloatArray,
-        outHelpedIndices: IntArray
-    ): Int {
-        if (!isAvailable) return -1
-        return try {
-            nativeStepAmbientNpcs(
-                count, dt, gridSize, isNight,
-                bridgeCount, brX, brY,
-                npcX, npcY, npcTx, npcTy, npcHomeX, npcHomeY,
-                npcState, npcTimer, npcPhase, outHelpedIndices
-            )
-        } catch (_: Throwable) {
-            isAvailable = false
-            -1
-        }
-    }
 }

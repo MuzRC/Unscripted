@@ -52,11 +52,6 @@ private fun villageBorderAndroidColor(villageId: Int): Int = when ((villageId - 
     else -> android.graphics.Color.parseColor("#88FFB74D")
 }
 
-private val NPC_SHIRT_PALETTE = arrayOf(
-    Color(0xFF6B8E78), Color(0xFF8C7A6B), Color(0xFF5C7E96), Color(0xFFA67C52),
-    Color(0xFF7D6B8E), Color(0xFF966B6B), Color(0xFF6F8A5B), Color(0xFF7A858C)
-)
-
 private val WORKING_ACTIONS = setOf(
     ActionType.TEBANG_KAYU, ActionType.KUTIP_SUMBER, ActionType.MEMBURU,
     ActionType.TANAM_TUAI, ActionType.SERBU, ActionType.LINDUNG,
@@ -1259,53 +1254,6 @@ fun WorldCanvas(
             }
         }
 
-        // 4B. Warga Kampung Tambahan (NPC Ultra-Ringan — Viewport Culling + Zoom LOD, jimat GPU & bateri)
-        if (engine.npcCount > 0) {
-
-            val npcSkinCol = Color(0xFFD2A074)
-            val npcHairCol = Color(0xFF2B211A)
-            val npcCountNow = engine.npcCount
-            // Pelindung GPU: bila NPC sangat ramai (ratusan-ribuan) & kamera jauh, lukis secara bertapis supaya FPS kekal lancar
-            val npcDrawStep = when {
-                npcCountNow > 4500 && z < 20f -> 10
-                npcCountNow > 2200 && z < 20f -> 6
-                npcCountNow > 1000 && z < 20f -> 4
-                npcCountNow > 300 && z < 18f -> 2
-                else -> 1
-            }
-            for (i in 0 until npcCountNow step npcDrawStep) {
-                if (engine.npcState[i] == 1.toByte()) continue // Sedang tidur dalam rumah -> langkau lukis
-                val nx = engine.npcX[i]
-                val ny = engine.npcY[i]
-                if (nx < minGx - 1 || nx > maxGx + 1 || ny < minGy - 1 || ny > maxGy + 1) continue
-                val np = toScreen(nx, ny)
-                val shirt = NPC_SHIRT_PALETTE[engine.npcColorIdx[i].toInt() and 7]
-                val zn = z * 0.84f
-
-                if (z < 22f) {
-                    // LOD 1 (Zoom Jauh): 2 bulatan super pantas
-                    drawCircle(shirt, radius = max(1.8f, zn * 0.24f), center = np)
-                    drawCircle(npcSkinCol, radius = max(1.3f, zn * 0.15f), center = Offset(np.x, np.y - zn * 0.22f))
-                } else if (z < 36f) {
-                    // LOD 2 (Zoom Sederhana): bayang + badan + kepala
-                    drawOval(Color(0x36000000), Offset(np.x - zn * 0.24f, np.y + zn * 0.14f), Size(zn * 0.48f, zn * 0.20f))
-                    drawRoundRect(shirt, Offset(np.x - zn * 0.20f, np.y - zn * 0.14f), Size(zn * 0.40f, zn * 0.34f), CornerRadius(zn * 0.12f, zn * 0.12f))
-                    drawCircle(npcSkinCol, radius = zn * 0.18f, center = Offset(np.x, np.y - zn * 0.28f))
-                } else {
-                    // LOD 3 (Zoom Dekat): bayang + kaki berayun + baju + kepala + rambut
-                    val nBob = sin(engine.npcPhase[i].toDouble()).toFloat() * (zn * 0.045f)
-                    val nStride = sin(engine.npcPhase[i].toDouble()).toFloat() * (zn * 0.10f)
-                    drawOval(Color(0x40000000), Offset(np.x - zn * 0.26f, np.y + zn * 0.16f), Size(zn * 0.52f, zn * 0.22f))
-                    val lw = max(1.4f, zn * 0.08f)
-                    drawLine(Color(0xFF3E2723), Offset(np.x - zn * 0.08f, np.y + zn * 0.12f + nBob), Offset(np.x - zn * 0.08f - nStride, np.y + zn * 0.30f), strokeWidth = lw, cap = StrokeCap.Round)
-                    drawLine(Color(0xFF3E2723), Offset(np.x + zn * 0.08f, np.y + zn * 0.12f + nBob), Offset(np.x + zn * 0.08f + nStride, np.y + zn * 0.30f), strokeWidth = lw, cap = StrokeCap.Round)
-                    drawRoundRect(shirt, Offset(np.x - zn * 0.21f, np.y - zn * 0.16f + nBob), Size(zn * 0.42f, zn * 0.34f), CornerRadius(zn * 0.12f, zn * 0.12f))
-                    drawCircle(npcSkinCol, radius = zn * 0.19f, center = Offset(np.x, np.y - zn * 0.30f + nBob))
-                    drawArc(npcHairCol, startAngle = 190f, sweepAngle = 160f, useCenter = true, topLeft = Offset(np.x - zn * 0.20f, np.y - zn * 0.50f + nBob), size = Size(zn * 0.40f, zn * 0.26f))
-                }
-            }
-        }
-
         // 5. Figura Mini Settler Hidup (LOD pantas bila zoom jauh; perincian penuh bila zoom >= 22f)
         val visibleCloseUpSettlers = if (z >= 65f) ArrayList<Pair<Settler, Offset>>() else null
         val detailedSettlers = z >= 22f
@@ -1826,13 +1774,11 @@ fun WorldCanvas(
                     val p = toScreen(v.centerX, v.centerY)
                     if (p.x < -180f || p.x > size.width + 180f || p.y < -100f || p.y > size.height + 100f) continue
                     val popCount = engine.settlers.count { it.isAlive && it.villageId == v.id }
-                    val npcInV = engine.countNpcsInVillage(v.id)
-                    val popTag = if (npcInV > 0) "$popCount+$npcInV" else "$popCount"
                     val fest = if (v.festivalTimer > 0f) " 🎉" else ""
                     val kingdom = v.kingdomId?.let { kid -> engine.kingdoms.firstOrNull { it.id == kid } }
                     val isCapital = kingdom != null && kingdom.capitalVillageId == v.id
                     val iconPrefix = if (isCapital) "👑" else "🏕️"
-                    val label = "$iconPrefix ${v.name} ($popTag)$fest"
+                    val label = "$iconPrefix ${v.name} ($popCount)$fest"
                     val textW = labelTextPaint.measureText(label)
                     val padX = 18f
                     val boxH = 44f

@@ -221,7 +221,7 @@ fun HistoryTabContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        StatTile("Jiwa Hidup", if (engine.npcCount > 0) "${engine.settlers.size}(+${engine.npcCount})" else "${engine.settlers.size}", Modifier.weight(1f)) {
+                        StatTile("Jiwa Hidup", "${engine.settlers.size}", Modifier.weight(1f)) {
                             activeStatDetail = StatDetailType.JIWA_HIDUP
                         }
                         StatTile("Generasi", "Gen $maxGen", Modifier.weight(1f)) {
@@ -395,8 +395,6 @@ fun HistoryTabContent(
                         )
                         engine.villages.forEach { v ->
                             val pop = engine.settlers.count { it.isAlive && it.villageId == v.id }
-                            val vNpc = engine.countNpcsInVillage(v.id)
-                            val popLabel = if (vNpc > 0) "$pop (+$vNpc NPC)" else "$pop"
                             val chief = v.chiefId?.let { cid -> engine.settlers.firstOrNull { it.id == cid } }
                             Row(
                                 modifier = Modifier
@@ -411,7 +409,7 @@ fun HistoryTabContent(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("🏕️ ${v.name} (${formatWorldYear(v.foundedYear)})", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                     Text(
-                                        text = "👥 $popLabel jiwa • Tetua: ${chief?.displayName ?: "Belum dilantik"}",
+                                        text = "👥 $pop jiwa • Tetua: ${chief?.displayName ?: "Belum dilantik"}",
                                         color = Color(0xFFB5C7BC),
                                         fontSize = 11.sp
                                     )
@@ -813,8 +811,7 @@ private fun StatDetailDialog(
                         val sickCount = living.count { it.ailment != AilmentType.NONE }
 
                         DetailSummaryBox {
-                            DetailRow("Settler Utama", "${living.size} jiwa (♂ $maleCount • ♀ $femaleCount)", Color(0xFF81C784))
-                            DetailRow("Warga Kampung (NPC)", "+${engine.npcCount} jiwa (ringan & automatik)", Color(0xFF4FC3F7))
+                            DetailRow("Populasi Hidup", "${living.size} jiwa (♂ $maleCount • ♀ $femaleCount)", Color(0xFF81C784))
                             DetailRow("Pecahan Umur", "Kanak $childCount • Dewasa $adultCount • Emas $elderCount", Color(0xFFE0EAE4))
                             if (pregnantCount > 0 || sickCount > 0) {
                                 DetailRow("Status Khas", "🤰 Hamil: $pregnantCount  •  🩹 Sakit: $sickCount", Color(0xFFFFE082))

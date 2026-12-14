@@ -21,7 +21,6 @@ data class HudStats(
     val weather: WeatherType = WeatherType.CERAH,
     val temperatureC: Int = 29,
     val population: Int = 0,
-    val npcCount: Int = 0,
     val maxGeneration: Int = 1,
     val totalFood: Int = 0,
     val totalWood: Int = 0,
@@ -92,9 +91,7 @@ class WorldEngine(
     val completedBridgeSegmentIds = hashSetOf<Int>()
     val completedBridgeCrossings = mutableListOf<Triple<Float, Float, Float>>()
 
-    // Kolam NPC Warga Kampung Ultra-Ringan (Primitive Arrays / Zero-GC, sehingga 180 NPC tanpa panaskan telefon)
     companion object {
-        const val MAX_AMBIENT_NPCS = 10000
         const val MAX_SETTLERS = 1000
         private const val OFFLINE_MACRO_THRESHOLD_SEC = 900L
         private const val OFFLINE_MICRO_TAIL_SEC = 300L
@@ -107,26 +104,6 @@ class WorldEngine(
         private val UPGRADE_TO_BATU = listOf(StructureType.PONDOK_KEKAL, StructureType.PONDOK_DAUN)
         private val UPGRADE_TO_AGAM = listOf(StructureType.RUMAH_BATU, StructureType.PONDOK_KEKAL)
     }
-    var npcCount: Int = 0
-    val npcX = FloatArray(MAX_AMBIENT_NPCS)
-    val npcY = FloatArray(MAX_AMBIENT_NPCS)
-    val npcTx = FloatArray(MAX_AMBIENT_NPCS)
-    val npcTy = FloatArray(MAX_AMBIENT_NPCS)
-    val npcHomeX = FloatArray(MAX_AMBIENT_NPCS)
-    val npcHomeY = FloatArray(MAX_AMBIENT_NPCS)
-    val npcVillageId = IntArray(MAX_AMBIENT_NPCS)
-    val npcState = ByteArray(MAX_AMBIENT_NPCS)      // 0=JALAN/AKTIF, 1=TIDUR_DALAM_RUMAH, 2=BANTU, 3=LARI
-    val npcTimer = FloatArray(MAX_AMBIENT_NPCS)
-    val npcPhase = FloatArray(MAX_AMBIENT_NPCS)
-    val npcColorIdx = ByteArray(MAX_AMBIENT_NPCS)
-    val npcRole = ByteArray(MAX_AMBIENT_NPCS)       // 0=warga, 1=ladang/stor, 2=baiki
-    private var npcAiCursor: Int = 0
-    private var npcSyncAccum: Float = 0f
-    private val cachedVillageHubs = hashMapOf<Int, List<Structure>>()
-    private val cachedVillageFarms = hashMapOf<Int, List<Structure>>()
-    private val cachedVillageStorages = hashMapOf<Int, List<Structure>>()
-    private val cachedVillageDamaged = hashMapOf<Int, List<Structure>>()
-
     val settlers = mutableListOf<Settler>()
     val resources = mutableListOf<ResourceNode>()
     val structures = mutableListOf<Structure>()
@@ -156,7 +133,6 @@ class WorldEngine(
     private var bridgeXBuf = FloatArray(64)
     private var bridgeYBuf = FloatArray(64)
     private var cachedBridgeCount: Int = 0
-    private val npcHelpedIdxBuf = IntArray(MAX_AMBIENT_NPCS)
     private var movTxBuf = FloatArray(1024)
     private var movTyBuf = FloatArray(1024)
     private var movSpdBuf = FloatArray(1024)
@@ -446,9 +422,6 @@ class WorldEngine(
         perimeterFenceSlotCache.clear()
         markStructuresDirty(fenceAffected = true)
         settlerById.clear()
-        npcCount = 0
-        npcAiCursor = 0
-        npcSyncAccum = 0f
 
         // 2. Tabur sumber alam
         val treeDensity = when (config.terrainPreset) {
@@ -582,7 +555,6 @@ class WorldEngine(
         rebuildSettlerIndex()
         markStructuresDirty()
         recordCurrentYearMetrics()
-        syncAmbientNpcs()
     }
 
     private fun spawnNodes(type: ResourceType, count: Int, maxAmt: Int, rng: Random, preferBank: Boolean) {
@@ -682,13 +654,6 @@ class WorldEngine(
         val subSteps = if (simDelta > 0.55f) 2 else 1
         val dt = simDelta / subSteps
 
-        // Segerakkan bilangan NPC ikut masa sebenar (bukan setiap sub-step speed-up)
-        npcSyncAccum += clampedReal
-        if (npcSyncAccum >= 2.5f) {
-            npcSyncAccum = 0f
-            syncAmbientNpcs()
-        }
-
         repeat(subSteps) {
             updateClockAndWeather(dt)
             updateActiveWorldEvent(dt)
@@ -699,7 +664,6 @@ class WorldEngine(
             updateWildlife(dt)
             updatePredatorDens(dt)
             updateResources(dt)
-            updateAmbientNpcs(dt)
 
             socialPulseAccum += dt
             if (socialPulseAccum >= 8f) {
@@ -858,7 +822,6 @@ class WorldEngine(
             lastAutoSaveYear = currentYear
             floatingIcons.clear()
             particles.clear()
-            syncAmbientNpcs()
         } finally {
             isOfflineHeadless = false
             onProgress(1f)
@@ -3070,7 +3033,6 @@ class WorldEngine(
                     spawnStructure(StructureType.UNGGUN_API, fx, fy, s)
                     val (hx, hy) = findOrganizedBuildSpot(StructureType.PONDOK_DAUN, s.villageId, s.iq, anchorX, anchorY)
                     spawnStructure(StructureType.PONDOK_DAUN, hx, hy, s)
-                    syncAmbientNpcs()
                 }
                 s.morale = (s.morale + 15f).coerceAtMost(100f)
                 s.thoughtText = "Tiba di ${getVillageName(s.villageId)}! Menyalakan unggun penempatan baharu."
@@ -4275,348 +4237,6 @@ class WorldEngine(
         structures.addAll(rebuiltFences)
     }
 
-    // --- SISTEM NPC WARGA KAMPUNG ULTRA-RINGAN (DATA-ORIENTED / ZERO-GC) ---
-    fun countNpcsInVillage(villageId: Int): Int {
-        var c = 0
-        for (i in 0 until npcCount) {
-            if (npcVillageId[i] == villageId) c++
-        }
-        return c
-    }
-
-    private fun refreshVillagePoiCaches() {
-        cachedVillageHubs.clear()
-        cachedVillageFarms.clear()
-        cachedVillageStorages.clear()
-        cachedVillageDamaged.clear()
-        for (st in structures) {
-            val vid = st.villageId
-            when (st.type) {
-                StructureType.PASAR_BARTER, StructureType.BALAI_AGUNG, StructureType.ISTANA_DIRAJA,
-                StructureType.MENARA_ILMU, StructureType.UNGGUN_API, StructureType.BENGKEL_TUKANG,
-                StructureType.RELAU_GANGSA -> {
-                    cachedVillageHubs.getOrPut(vid) { ArrayList() }.let { (it as MutableList).add(st) }
-                }
-                StructureType.PETAK_TANAMAN -> {
-                    cachedVillageFarms.getOrPut(vid) { ArrayList() }.let { (it as MutableList).add(st) }
-                }
-                StructureType.JELAPANG, StructureType.RAK_SALAI -> {
-                    cachedVillageStorages.getOrPut(vid) { ArrayList() }.let { (it as MutableList).add(st) }
-                }
-                StructureType.PONDOK_DAUN, StructureType.PONDOK_KEKAL, StructureType.RUMAH_BATU,
-                StructureType.RUMAH_AGAM, StructureType.PAGAR_KAYU -> {
-                    if (st.durability < 96f) {
-                        cachedVillageDamaged.getOrPut(vid) { ArrayList() }.let { (it as MutableList).add(st) }
-                    }
-                }
-                else -> {}
-            }
-        }
-    }
-
-    fun syncAmbientNpcs() {
-        refreshVillagePoiCaches()
-        val maxCap = MAX_AMBIENT_NPCS
-
-        val desiredPerVillage = linkedMapOf<Int, Int>()
-        val homesPerVillage = hashMapOf<Int, MutableList<Structure>>()
-        val villageBonusMap = hashMapOf<Int, Int>()
-        val villageHasFireSet = hashSetOf<Int>()
-
-        for (st in structures) {
-            val vid = st.villageId
-            when (st.type) {
-                StructureType.PONDOK_DAUN, StructureType.PONDOK_KEKAL,
-                StructureType.RUMAH_BATU, StructureType.RUMAH_AGAM -> {
-                    homesPerVillage.getOrPut(vid) { ArrayList() }.add(st)
-                }
-                StructureType.BALAI_AGUNG -> {
-                    villageBonusMap[vid] = (villageBonusMap[vid] ?: 0) + 12
-                }
-                StructureType.ISTANA_DIRAJA -> {
-                    villageBonusMap[vid] = (villageBonusMap[vid] ?: 0) + 24
-                }
-                StructureType.UNGGUN_API -> {
-                    villageHasFireSet.add(vid)
-                }
-                else -> {}
-            }
-        }
-
-        val eraMult = when (civStage) {
-            CivStage.NOMAD, CivStage.KAMPUNG -> 1.0f
-            CivStage.TUKANG -> 1.5f
-            CivStage.PEKAN -> 2.2f
-            CivStage.PERSEKUTUAN -> 3.2f
-            CivStage.ZAMAN_GANGSA -> 4.5f
-            CivStage.KERAJAAN_BERDAULAT -> 6.5f
-            CivStage.ZAMAN_BESI -> 8.5f
-            CivStage.EMPAYAR_NUSANTARA -> 11.5f
-            CivStage.ERA_DINASTI -> 14.0f + (dynastyNumber.coerceIn(1, 10) * 1.5f)
-        }
-
-        var totalDesired = 0
-        for (v in villages) {
-            val houses = homesPerVillage[v.id].orEmpty()
-            var rawTarget = villageBonusMap[v.id] ?: 0
-            for (h in houses) {
-                rawTarget += when (h.type) {
-                    StructureType.PONDOK_DAUN -> 2
-                    StructureType.PONDOK_KEKAL -> 3
-                    StructureType.RUMAH_BATU -> 5
-                    StructureType.RUMAH_AGAM -> 8
-                    else -> 0
-                }
-            }
-            var target = (rawTarget * eraMult).toInt()
-            if (target == 0 && v.id in villageHasFireSet) {
-                target = 2
-            }
-            desiredPerVillage[v.id] = target
-            totalDesired += target
-        }
-
-        val scale = if (totalDesired > maxCap && totalDesired > 0) maxCap.toFloat() / totalDesired.toFloat() else 1f
-
-        // 1. Kemas kini / buang NPC bagi kampung yang tiada lagi atau terlebih bilangan
-        var writeIdx = 0
-        val currentCounts = hashMapOf<Int, Int>()
-        for (i in 0 until npcCount) {
-            val vid = npcVillageId[i]
-            val limit = ((desiredPerVillage[vid] ?: 0) * scale).toInt()
-            val cur = currentCounts[vid] ?: 0
-            if (cur < limit) {
-                if (writeIdx != i) {
-                    npcX[writeIdx] = npcX[i]
-                    npcY[writeIdx] = npcY[i]
-                    npcTx[writeIdx] = npcTx[i]
-                    npcTy[writeIdx] = npcTy[i]
-                    npcHomeX[writeIdx] = npcHomeX[i]
-                    npcHomeY[writeIdx] = npcHomeY[i]
-                    npcVillageId[writeIdx] = npcVillageId[i]
-                    npcState[writeIdx] = npcState[i]
-                    npcTimer[writeIdx] = npcTimer[i]
-                    npcPhase[writeIdx] = npcPhase[i]
-                    npcColorIdx[writeIdx] = npcColorIdx[i]
-                    npcRole[writeIdx] = npcRole[i]
-                }
-                currentCounts[vid] = cur + 1
-                writeIdx++
-            }
-        }
-        npcCount = writeIdx
-
-        // 2. Tambah NPC baharu mengikut pertambahan rumah di setiap kampung
-        for ((vid, rawTarget) in desiredPerVillage) {
-            val target = (rawTarget * scale).toInt()
-            var cur = currentCounts[vid] ?: 0
-            val v = villages.firstOrNull { it.id == vid } ?: continue
-            val houses = homesPerVillage[vid].orEmpty()
-            while (cur < target && npcCount < maxCap) {
-                val idx = npcCount
-                val home = if (houses.isNotEmpty()) houses[cur % houses.size] else null
-                val hx = home?.x ?: v.centerX
-                val hy = home?.y ?: v.centerY
-                val (sx, sy) = findNearestDryBuildSpot(
-                    (hx + (cryptoRng.nextFloat() - 0.5f) * 3.2f).coerceIn(4f, gridSize - 5f),
-                    (hy + (cryptoRng.nextFloat() - 0.5f) * 3.2f).coerceIn(4f, gridSize - 5f),
-                    maxRadius = 8
-                )
-                npcX[idx] = sx
-                npcY[idx] = sy
-                npcTx[idx] = sx
-                npcTy[idx] = sy
-                npcHomeX[idx] = hx
-                npcHomeY[idx] = hy
-                npcVillageId[idx] = vid
-                npcState[idx] = if (isNight()) 1.toByte() else 0.toByte()
-                npcTimer[idx] = 1f + cryptoRng.nextFloat() * 4f
-                npcPhase[idx] = cryptoRng.nextFloat() * 6.28f
-                npcColorIdx[idx] = cryptoRng.nextInt(8).toByte()
-                npcRole[idx] = (idx % 3).toByte()
-                npcCount++
-                cur++
-            }
-        }
-    }
-
-    private fun updateAmbientNpcs(dt: Float) {
-        if (isOfflineHeadless || npcCount <= 0) return
-
-        val night = isNight()
-        val hasThreat = wildfires.isNotEmpty() || (night && wildlife.any { it.kind.isPredator })
-        val aiBudget = if (autoThrottled) 14 else 32
-
-        // 1. Time-sliced AI (hanya 10-22 NPC fikir setiap tick -> hampir 0% CPU)
-        val thinkCount = min(aiBudget, npcCount)
-        for (k in 0 until thinkCount) {
-            if (npcAiCursor >= npcCount) npcAiCursor = 0
-            val i = npcAiCursor++
-            if (npcTimer[i] > 0f) continue
-
-            val vid = npcVillageId[i]
-            // Waktu malam -> pulang masuk rumah & tidur (tidak dilukis, jimat GPU & bateri)
-            if (night) {
-                val dHome = abs(npcHomeX[i] - npcX[i]) + abs(npcHomeY[i] - npcY[i])
-                if (dHome <= 1.8f) {
-                    npcState[i] = 1.toByte()
-                    npcTimer[i] = 4f
-                } else {
-                    npcState[i] = 0.toByte()
-                    npcTx[i] = npcHomeX[i]
-                    npcTy[i] = npcHomeY[i]
-                    npcTimer[i] = 3f
-                }
-                continue
-            }
-
-            // Siang hari -> bangun & aktif semula
-            if (npcState[i] == 1.toByte()) {
-                npcState[i] = 0.toByte()
-            }
-
-            // Semak bahaya api/pemangsa jika ada sahaja
-            if (hasThreat) {
-                val fire = wildfires.firstOrNull { abs(it.x - npcX[i]) < 7f && abs(it.y - npcY[i]) < 7f }
-                if (fire != null) {
-                    val awayX = (npcX[i] + (npcX[i] - fire.x) * 1.8f).coerceIn(4f, gridSize - 5f)
-                    val awayY = (npcY[i] + (npcY[i] - fire.y) * 1.8f).coerceIn(4f, gridSize - 5f)
-                    if (!isWater(awayX, awayY)) {
-                        npcTx[i] = awayX
-                        npcTy[i] = awayY
-                        npcState[i] = 3.toByte()
-                        npcTimer[i] = 3f
-                        continue
-                    }
-                }
-            }
-
-            // Pilih destinasi kampung ikut peranan (Mod B: Ambient + Bantu Ekonomi Ringan)
-            val roll = cryptoRng.nextInt(100)
-            val farms = cachedVillageFarms[vid].orEmpty()
-            val storages = cachedVillageStorages[vid].orEmpty()
-            val damaged = cachedVillageDamaged[vid].orEmpty()
-            val hubs = cachedVillageHubs[vid].orEmpty()
-
-            var chosenStruct: Structure? = null
-            var isHelping = false
-            when {
-                npcRole[i] == 2.toByte() && damaged.isNotEmpty() && roll < 45 -> {
-                    chosenStruct = damaged[cryptoRng.nextInt(damaged.size)]
-                    isHelping = true
-                }
-                npcRole[i] == 1.toByte() && farms.isNotEmpty() && roll < 45 -> {
-                    chosenStruct = farms[cryptoRng.nextInt(farms.size)]
-                    isHelping = true
-                }
-                storages.isNotEmpty() && roll in 45..62 -> {
-                    chosenStruct = storages[cryptoRng.nextInt(storages.size)]
-                    isHelping = true
-                }
-                hubs.isNotEmpty() && roll < 82 -> {
-                    chosenStruct = hubs[cryptoRng.nextInt(hubs.size)]
-                }
-            }
-
-            if (chosenStruct != null && canReach(npcX[i], npcY[i], chosenStruct.x, chosenStruct.y)) {
-                val tx = (chosenStruct.x + (cryptoRng.nextFloat() - 0.5f) * 2.4f).coerceIn(4f, gridSize - 5f)
-                val ty = (chosenStruct.y + (cryptoRng.nextFloat() - 0.5f) * 2.4f).coerceIn(4f, gridSize - 5f)
-                if (!isWater(tx, ty)) {
-                    npcTx[i] = tx
-                    npcTy[i] = ty
-                    npcState[i] = if (isHelping) 2.toByte() else 0.toByte()
-                    npcTimer[i] = 4f + cryptoRng.nextFloat() * 5f
-                    continue
-                }
-            }
-
-            // Jalan santai sekitar kampung dalam sempadan kering
-            val v = villages.firstOrNull { it.id == vid }
-            val anchorX = v?.centerX ?: npcHomeX[i]
-            val anchorY = v?.centerY ?: npcHomeY[i]
-            val wx = (anchorX + (cryptoRng.nextFloat() - 0.5f) * 18f).coerceIn(4f, gridSize - 5f)
-            val wy = (anchorY + (cryptoRng.nextFloat() - 0.5f) * 18f).coerceIn(4f, gridSize - 5f)
-            if (!isWater(wx, wy) && canReach(npcX[i], npcY[i], wx, wy)) {
-                npcTx[i] = wx
-                npcTy[i] = wy
-            } else {
-                npcTx[i] = npcHomeX[i]
-                npcTy[i] = npcHomeY[i]
-            }
-            npcState[i] = 0.toByte()
-            npcTimer[i] = 3.5f + cryptoRng.nextFloat() * 5.5f
-        }
-
-        // 2. Pergerakan & Fizik NPC melalui teras natif Rust (fallback automatik ke Kotlin jika .so tiada)
-        val rustHelpedCount = NativeSimBridge.stepAmbientNpcs(
-            npcCount, dt, gridSize, night,
-            cachedBridgeCount, bridgeXBuf, bridgeYBuf,
-            npcX, npcY, npcTx, npcTy, npcHomeX, npcHomeY,
-            npcState, npcTimer, npcPhase, npcHelpedIdxBuf
-        )
-        if (rustHelpedCount >= 0) {
-            for (h in 0 until rustHelpedCount) {
-                applyAmbientNpcHelp(npcHelpedIdxBuf[h])
-            }
-        } else {
-            val stepMove = 2.6f * dt
-            val fleeMove = 4.4f * dt
-            for (i in 0 until npcCount) {
-                if (npcTimer[i] > 0f) npcTimer[i] -= dt
-                if (npcState[i] == 1.toByte()) continue
-
-                val dx = npcTx[i] - npcX[i]
-                val dy = npcTy[i] - npcY[i]
-                val distApprox = abs(dx) + abs(dy)
-                if (distApprox > 0.7f) {
-                    val spd = if (npcState[i] == 3.toByte()) fleeMove else stepMove
-                    val inv = min(1f, spd / distApprox)
-                    val nx = (npcX[i] + dx * inv).coerceIn(3f, gridSize - 4f)
-                    val ny = (npcY[i] + dy * inv).coerceIn(3f, gridSize - 4f)
-                    if (!isWater(nx, ny) || isOnCompletedBridge(nx, ny)) {
-                        npcX[i] = nx
-                        npcY[i] = ny
-                        npcPhase[i] += dt * 6.5f
-                    } else {
-                        npcTx[i] = npcHomeX[i]
-                        npcTy[i] = npcHomeY[i]
-                    }
-                } else if (night) {
-                    val dHome = abs(npcHomeX[i] - npcX[i]) + abs(npcHomeY[i] - npcY[i])
-                    if (dHome <= 2.2f) {
-                        npcState[i] = 1.toByte()
-                        npcTimer[i] = 5f
-                    }
-                } else if (npcState[i] == 2.toByte()) {
-                    npcState[i] = 0.toByte()
-                    applyAmbientNpcHelp(i)
-                }
-            }
-        }
-    }
-
-    private fun applyAmbientNpcHelp(i: Int) {
-        val vid = npcVillageId[i]
-        val nx = npcX[i]
-        val ny = npcY[i]
-        // 1) Bantu suburkan kebun
-        val nearFarm = cachedVillageFarms[vid]?.firstOrNull { abs(it.x - nx) < 3f && abs(it.y - ny) < 3f }
-        if (nearFarm != null && nearFarm.cropProgress < 100f) {
-            nearFarm.cropProgress = (nearFarm.cropProgress + 2.5f).coerceAtMost(100f)
-        }
-        // 2) Bantu tambah sedikit bekalan stor (peluang kecil 14%, had terkawal)
-        val nearStore = cachedVillageStorages[vid]?.firstOrNull { abs(it.x - nx) < 3f && abs(it.y - ny) < 3f }
-        if (nearStore != null && cryptoRng.nextInt(100) < 14) {
-            val cap = if (nearStore.type == StructureType.JELAPANG) 65 else 28
-            if (nearStore.storedFood < cap) nearStore.storedFood++
-        }
-        // 3) Bantu baiki sedikit ketahanan rumah/pagar rosak
-        val nearDamaged = cachedVillageDamaged[vid]?.firstOrNull { abs(it.x - nx) < 3.2f && abs(it.y - ny) < 3.2f }
-        if (nearDamaged != null && nearDamaged.durability < 100f) {
-            nearDamaged.durability = (nearDamaged.durability + 5f).coerceAtMost(100f)
-        }
-    }
-
     fun toRoman(num: Int): String {
         if (num <= 0) return "I"
         var n = num
@@ -5398,7 +5018,6 @@ class WorldEngine(
             weather = currentWeather,
             temperatureC = temperatureC,
             population = settlers.size,
-            npcCount = npcCount,
             maxGeneration = maxGen,
             totalFood = food,
             totalWood = wood,
@@ -5781,8 +5400,5 @@ class WorldEngine(
         perimeterFenceSlotCache.clear()
         rebuildSettlerIndex()
         markStructuresDirty(fenceAffected = true)
-        npcCount = 0
-        npcAiCursor = 0
-        syncAmbientNpcs()
     }
 }
