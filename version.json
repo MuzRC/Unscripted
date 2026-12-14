@@ -1,10 +1,10 @@
 {
-  "versionCode": 86,
-  "versionName": "1.0.86",
-  "latestVersion": "1.0.86",
-  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.86/Unscripted-v1.0.86-signed.apk",
-  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.86/Unscripted-v1.0.86-signed.apk",
+  "versionCode": 88,
+  "versionName": "1.0.88",
+  "latestVersion": "1.0.88",
+  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.88/Unscripted-v1.0.88-signed.apk",
+  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.88/Unscripted-v1.0.88-signed.apk",
   "size": 1911158,
-  "releaseNotes": "- Fasa 1C & 2: Optimum carian migrasi makro, audit makro-mikro & Mutex auto-save",
+  "releaseNotes": "- Alih keluar sistem NPC sepenuhnya (Kotlin, Rust JNI & UI)",
   "updatedAt": "2026-12-14"
 }
