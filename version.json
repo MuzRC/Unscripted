@@ -1,10 +1,10 @@
 {
-  "versionCode": 95,
-  "versionName": "1.0.95",
-  "latestVersion": "1.0.95",
-  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.95/Unscripted-v1.0.95-signed.apk",
-  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.95/Unscripted-v1.0.95-signed.apk",
-  "size": 2009462,
-  "releaseNotes": "- Migrasi teras Rust penuh Fasa R1: asas memori padat & dunia",
+  "versionCode": 97,
+  "versionName": "1.0.97",
+  "latestVersion": "1.0.97",
+  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.97/Unscripted-v1.0.97-signed.apk",
+  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.97/Unscripted-v1.0.97-signed.apk",
+  "size": 2025846,
+  "releaseNotes": "- Tambah sokongan dwibahasa EN/BM (lalai English) Fasa B1",
   "updatedAt": "2026-12-17"
 }
