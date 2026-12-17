@@ -343,27 +343,97 @@ object CraftRules {
         )
     )
 
+    private val rawMaterialPool: List<ItemType> = listOf(
+        ItemType.KAYU, ItemType.RANTING, ItemType.DEDAUN, ItemType.ROTAN,
+        ItemType.RUMPUT_KERING, ItemType.BUAH, ItemType.DAGING_MENTAH, ItemType.DAGING_SALAI,
+        ItemType.HERBA, ItemType.BATU_TAJAM, ItemType.BATU_BULAT, ItemType.TANAH_LIAT,
+        ItemType.KULIT, ItemType.TULANG, ItemType.BENIH, ItemType.ANAK_POKOK, ItemType.BIJIH_LOGAM
+    )
+
+    private fun fallbackTagFor(preferred: ItemType, allowedTags: Set<MaterialTag>?): MaterialTag? {
+        val tags = itemTags[preferred] ?: return null
+        if (allowedTags != null) {
+            return tags.firstOrNull { it in allowedTags }
+        }
+        return when (preferred) {
+            ItemType.BATU_TAJAM -> MaterialTag.TAJAM
+            ItemType.BATU_BULAT -> MaterialTag.BERAT_TUMPUL
+            ItemType.KAYU -> MaterialTag.PANJANG
+            ItemType.RANTING, ItemType.RUMPUT_KERING -> MaterialTag.MUDAH_TERBAKAR
+            ItemType.ROTAN -> MaterialTag.MENGIKAT
+            ItemType.DEDAUN -> MaterialTag.MELINDUNG
+            ItemType.TANAH_LIAT -> MaterialTag.BOLEH_BENTUK
+            ItemType.HERBA -> MaterialTag.PERUBATAN
+            ItemType.KULIT -> MaterialTag.KULIT_TEBAT
+            ItemType.BIJIH_LOGAM -> MaterialTag.LOGAM
+            else -> null
+        }
+    }
+
+    private fun resolveIngredientsByTags(
+        settler: Settler,
+        ingredients: Map<ItemType, Int>,
+        allowedTags: Set<MaterialTag>? = null
+    ): Map<ItemType, Int>? {
+        val tempInv = HashMap<ItemType, Int>(settler.inventory)
+        val deductions = LinkedHashMap<ItemType, Int>()
+        for ((preferred, qty) in ingredients) {
+            var need = qty
+            if (need <= 0) continue
+            val havePref = tempInv[preferred] ?: 0
+            if (havePref > 0) {
+                val take = minOf(need, havePref)
+                tempInv[preferred] = havePref - take
+                deductions[preferred] = (deductions[preferred] ?: 0) + take
+                need -= take
+            }
+            if (need > 0) {
+                val tag = fallbackTagFor(preferred, allowedTags)
+                if (tag != null) {
+                    for (candidate in rawMaterialPool) {
+                        if (candidate == preferred) continue
+                        val haveCand = tempInv[candidate] ?: 0
+                        if (haveCand <= 0) continue
+                        if (tag in (itemTags[candidate] ?: emptySet())) {
+                            val take = minOf(need, haveCand)
+                            tempInv[candidate] = haveCand - take
+                            deductions[candidate] = (deductions[candidate] ?: 0) + take
+                            need -= take
+                            if (need == 0) break
+                        }
+                    }
+                }
+            }
+            if (need > 0) return null
+        }
+        return deductions
+    }
+
     fun canCraft(settler: Settler, law: CraftLaw, nearWorkshop: Boolean = false): Boolean {
         val effectiveMinIq = if (nearWorkshop) (law.minIq - 12).coerceAtLeast(20) else law.minIq
         if (settler.iq < effectiveMinIq && !settler.knownCrafts.contains(law.output)) return false
-        return law.ingredients.all { (item, qty) -> settler.countItem(item) >= qty }
+        return resolveIngredientsByTags(settler, law.ingredients, law.requiredTags) != null
     }
 
-    fun canBuild(settler: Settler, law: StructureLaw, currentStage: CivStage = CivStage.ERA_DINASTI): Boolean {
-        if (currentStage.stageNumber < law.minStage.stageNumber) return false
+    /**
+     * Binaan organik tanpa sekatan kunci era (minStage): terbuka terus mengikut IQ/ilmu & bahan fizikal sebenar.
+     */
+    fun canBuild(settler: Settler, law: StructureLaw, @Suppress("UNUSED_PARAMETER") currentStage: CivStage = CivStage.ERA_DINASTI): Boolean {
         if (settler.iq < law.minIq && !settler.knownStructures.contains(law.output)) return false
-        return law.ingredients.all { (item, qty) -> settler.countItem(item) >= qty }
+        return resolveIngredientsByTags(settler, law.ingredients) != null
     }
 
     fun consumeForCraft(settler: Settler, law: CraftLaw) {
-        law.ingredients.forEach { (item, qty) -> settler.removeItem(item, qty) }
+        val plan = resolveIngredientsByTags(settler, law.ingredients, law.requiredTags) ?: law.ingredients
+        plan.forEach { (item, qty) -> settler.removeItem(item, qty) }
         settler.addItem(law.output, 1)
         settler.knownCrafts.add(law.output)
         settler.craftsCreated += 1
     }
 
     fun consumeForStructure(settler: Settler, law: StructureLaw) {
-        law.ingredients.forEach { (item, qty) -> settler.removeItem(item, qty) }
+        val plan = resolveIngredientsByTags(settler, law.ingredients) ?: law.ingredients
+        plan.forEach { (item, qty) -> settler.removeItem(item, qty) }
         settler.knownStructures.add(law.output)
     }
 

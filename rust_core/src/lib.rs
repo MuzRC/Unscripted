@@ -1,3 +1,5 @@
+pub mod craft;
+pub mod economy;
 pub mod legacy_bridge;
 pub mod spatial;
 pub mod types;
@@ -25,7 +27,7 @@ pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeEn
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jint {
-    1
+    2
 }
 
 /// Inisialisasi penuh WorldState (Fasa R1) daripada konfigurasi, jam dunia, terrain, bioma & denai.
@@ -402,6 +404,7 @@ pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeSy
     ws.rebuild_resource_grid();
     ws.rebuild_structure_grid();
     ws.rebuild_wildlife_grid();
+    crate::economy::rebuild_bridge_connectivity(ws);
     1
 }
 
@@ -537,4 +540,133 @@ pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeDr
         return -1;
     }
     take as jint
+}
+
+
+/// Jalankan N langkah ekonomi alam & struktur dalam Rust (Fasa R2 — sifar sihir bahan).
+#[no_mangle]
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeStepEconomy(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    dt: jfloat,
+    steps: jint,
+) -> jboolean {
+    if dt <= 0.0 || steps <= 0 {
+        return 0;
+    }
+    let mut guard = match WORLD_STATE.lock() {
+        Ok(g) => g,
+        Err(_) => return 0,
+    };
+    let ws = match guard.as_mut() {
+        Some(w) => w,
+        None => return 0,
+    };
+    for _ in 0..steps {
+        ws.step_economy(dt);
+    }
+    1
+}
+
+/// Semak sama ada settler pada indeks tertentu boleh mencipta alat berasaskan MaterialTag dalam Rust.
+#[no_mangle]
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeCanCraftByTags(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    settler_idx: jint,
+    item_ordinal: jint,
+    near_workshop: jboolean,
+) -> jboolean {
+    if settler_idx < 0 || item_ordinal < 0 {
+        return 0;
+    }
+    let guard = match WORLD_STATE.lock() {
+        Ok(g) => g,
+        Err(_) => return 0,
+    };
+    let ws = match guard.as_ref() {
+        Some(w) => w,
+        None => return 0,
+    };
+    let s_idx = settler_idx as usize;
+    if s_idx >= ws.settlers.len() || !ws.settlers[s_idx].is_alive {
+        return 0;
+    }
+    let Some(law) = crate::craft::find_craft_law(item_ordinal as usize) else {
+        return 0;
+    };
+    if crate::craft::can_craft_by_tags(&ws.settlers[s_idx], law, near_workshop != 0) {
+        1
+    } else {
+        0
+    }
+}
+
+/// Cuba cipta alat berasaskan MaterialTag dalam memori Rust (menolak bahan sebenar).
+#[no_mangle]
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeTryCraftItem(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    settler_idx: jint,
+    item_ordinal: jint,
+    near_workshop: jboolean,
+) -> jboolean {
+    if settler_idx < 0 || item_ordinal < 0 {
+        return 0;
+    }
+    let mut guard = match WORLD_STATE.lock() {
+        Ok(g) => g,
+        Err(_) => return 0,
+    };
+    let ws = match guard.as_mut() {
+        Some(w) => w,
+        None => return 0,
+    };
+    if crate::economy::try_craft_item(ws, settler_idx as usize, item_ordinal as usize, near_workshop != 0) {
+        1
+    } else {
+        0
+    }
+}
+
+/// Cuba bina atau naik taraf struktur secara organik dalam memori Rust (tanpa kunci minStage).
+#[no_mangle]
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeTryBuildStructure(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    settler_idx: jint,
+    struct_ordinal: jint,
+) -> jboolean {
+    if settler_idx < 0 || struct_ordinal < 0 || struct_ordinal >= STRUCT_COUNT as jint {
+        return 0;
+    }
+    let mut guard = match WORLD_STATE.lock() {
+        Ok(g) => g,
+        Err(_) => return 0,
+    };
+    let ws = match guard.as_mut() {
+        Some(w) => w,
+        None => return 0,
+    };
+    if crate::economy::try_build_structure(ws, settler_idx as usize, struct_ordinal as u8) {
+        1
+    } else {
+        0
+    }
+}
+
+/// Bilangan jambatan lengkap merentas sungai yang dikira oleh teras Rust.
+#[no_mangle]
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeGetBridgeCrossingCount(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+) -> jint {
+    let guard = match WORLD_STATE.lock() {
+        Ok(g) => g,
+        Err(_) => return 0,
+    };
+    match guard.as_ref() {
+        Some(ws) => ws.completed_bridge_crossings.len() as jint,
+        None => 0,
+    }
 }

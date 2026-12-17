@@ -98,6 +98,11 @@ object RustEventCode {
     const val SETTLER_BORN = 9
     const val SETTLER_DIED = 10
     const val STAGE_CHANGED = 11
+    const val STRUCT_UPGRADED = 12
+    const val STRUCT_COLLAPSED = 13
+    const val SAPLING_MATURED = 14
+    const val BRIDGE_COMPLETED = 15
+    const val RESOURCE_HARVESTED = 16
 }
 
 /**
@@ -246,6 +251,23 @@ object NativeSimBridge {
         outInts: IntArray,
         outFloats: FloatArray
     ): Int
+
+    // --- Fungsi JNI baharu (Fasa R2: Ekonomi Alam, Kraf MaterialTag & Binaan Organik) ---
+
+    @JvmStatic
+    external fun nativeStepEconomy(dt: Float, steps: Int): Boolean
+
+    @JvmStatic
+    external fun nativeCanCraftByTags(settlerIdx: Int, itemOrdinal: Int, nearWorkshop: Boolean): Boolean
+
+    @JvmStatic
+    external fun nativeTryCraftItem(settlerIdx: Int, itemOrdinal: Int, nearWorkshop: Boolean): Boolean
+
+    @JvmStatic
+    external fun nativeTryBuildStructure(settlerIdx: Int, structOrdinal: Int): Boolean
+
+    @JvmStatic
+    external fun nativeGetBridgeCrossingCount(): Int
 
     // --- Pembungkus selamat sedia ada ---
 
@@ -607,6 +629,53 @@ object NativeSimBridge {
             out
         } catch (_: Throwable) {
             emptyList()
+        }
+    }
+
+    // --- Pembungkus Fasa R2 (Ekonomi Alam, Kraf MaterialTag & Binaan Organik dalam Rust) ---
+
+    fun stepRustEconomy(dt: Float, steps: Int = 1): Boolean {
+        if (!isAvailable || rustEngineVersion < 2) return false
+        return try {
+            nativeStepEconomy(dt, steps)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun canRustCraftByTags(settlerIdx: Int, item: ItemType, nearWorkshop: Boolean = false): Boolean {
+        if (!isAvailable || rustEngineVersion < 2) return false
+        return try {
+            nativeCanCraftByTags(settlerIdx, item.ordinal, nearWorkshop)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun tryRustCraftItem(settlerIdx: Int, item: ItemType, nearWorkshop: Boolean = false): Boolean {
+        if (!isAvailable || rustEngineVersion < 2) return false
+        return try {
+            nativeTryCraftItem(settlerIdx, item.ordinal, nearWorkshop)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun tryRustBuildStructure(settlerIdx: Int, type: StructureType): Boolean {
+        if (!isAvailable || rustEngineVersion < 2) return false
+        return try {
+            nativeTryBuildStructure(settlerIdx, type.ordinal)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun getRustBridgeCrossingCount(): Int {
+        if (!isAvailable || rustEngineVersion < 2) return 0
+        return try {
+            nativeGetBridgeCrossingCount()
+        } catch (_: Throwable) {
+            0
         }
     }
 }

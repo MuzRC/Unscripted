@@ -216,6 +216,11 @@ pub const SIM_EV_STRUCT_BUILT: i32 = 8;
 pub const SIM_EV_SETTLER_BORN: i32 = 9;
 pub const SIM_EV_SETTLER_DIED: i32 = 10;
 pub const SIM_EV_STAGE_CHANGED: i32 = 11;
+pub const SIM_EV_STRUCT_UPGRADED: i32 = 12;
+pub const SIM_EV_STRUCT_COLLAPSED: i32 = 13;
+pub const SIM_EV_SAPLING_MATURED: i32 = 14;
+pub const SIM_EV_BRIDGE_COMPLETED: i32 = 15;
+pub const SIM_EV_RESOURCE_HARVESTED: i32 = 16;
 
 #[inline]
 pub fn is_fireproof_structure(struct_type: u8) -> bool {

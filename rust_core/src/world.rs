@@ -50,6 +50,12 @@ pub struct WorldState {
     pub total_deaths: i32,
     pub recent_deaths_decade: i32,
 
+    pub completed_bridge_ids: Vec<i32>,
+    pub completed_bridge_crossings: Vec<(f32, f32, f32)>,
+    pub has_any_jetty: bool,
+    pub first_discoveries_crafts_mask: u32,
+    pub first_discoveries_structs_mask: u32,
+
     pub events: Vec<SimEventRecord>,
 }
 
@@ -112,6 +118,11 @@ impl WorldState {
             total_births: 0,
             total_deaths: 0,
             recent_deaths_decade: 0,
+            completed_bridge_ids: Vec::with_capacity(64),
+            completed_bridge_crossings: Vec::with_capacity(8),
+            has_any_jetty: false,
+            first_discoveries_crafts_mask: 0,
+            first_discoveries_structs_mask: 0,
             events: Vec::with_capacity(128),
         };
         ws.compute_river_bounds();
@@ -314,6 +325,15 @@ impl WorldState {
         self.update_clock_and_weather(dt);
         self.update_active_world_event(dt);
         self.update_wildfires(dt);
+    }
+
+    /// Langkah ekonomi alam & struktur fizikal (Fasa R2 — sifar sihir bahan).
+    pub fn step_economy(&mut self, dt: f32) {
+        if dt <= 0.0 {
+            return;
+        }
+        crate::economy::step_structures(self, dt);
+        crate::economy::step_resources(self, dt);
     }
 
     fn update_clock_and_weather(&mut self, dt: f32) {

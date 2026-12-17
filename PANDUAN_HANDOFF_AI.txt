@@ -63,6 +63,8 @@ PANDUAN HANDOFF AI - PROJEK UNSCRIPTED
 ├── rust_core
 │   ├── Cargo.toml
 │   └── src
+│       ├── craft.rs
+│       ├── economy.rs
 │       ├── legacy_bridge.rs
 │       ├── lib.rs
 │       ├── spatial.rs
@@ -71,7 +73,7 @@ PANDUAN HANDOFF AI - PROJEK UNSCRIPTED
 ├── settings.gradle.kts
 └── version.json
 
-21 directories, 44 files
+21 directories, 46 files
 
 --- TAMAT STRUKTUR FAIL ---
 
@@ -102,13 +104,13 @@ REKOD STATUS KERJA
 - [Dwibahasa EN/BM (Default English) - Fasa B1] Membina sistem terjemahan reaktif AppStrings.kt (AppLanguage EN/MS dengan lalai English + penukaran bahasa serta-merta tanpa restart), menyimpan pilihan bahasa dalam AppPreferences.kt, menambah penukar bahasa pantas di SetupScreen.kt dan SettingsTab.kt, serta menterjemah sepenuhnya Skrin Mula, Tetapan, MainActivity, SaveManager, dan sistem kemas kini (UpdateChecker, UpdateDownloadService, UpdateInstallReceiver).
 - [Dwibahasa EN/BM - Fasa B2] Menterjemah sepenuhnya semua label enum dinamik dalam Entities.kt & WorldConfig.kt (termasuk formatWorldYear, 12 Kuasa Langit, semua alatan/binaan/aksi/cuaca/musim/tahap tamadun), serta antaramuka HUD Pemerhati (ObserverHud.kt), Khazanah Sumber (ResourceOverview.kt), dan Buku Tawarikh / Graf / Audit Offline / Kad Riwayat Pusara (HistoryTab.kt).
 - [Dwibahasa EN/BM - Fasa B3] Melengkapkan dwibahasa penuh (EN lalai + BM, selamat-thread melalui trBg) bagi semua nota penemuan kraf & binaan (CraftRules.kt), fikiran penduduk (SettlerBrain.kt), peristiwa sosial/perkahwinan/kelahiran/barter/karavan/serbuan/kerajaan/nama penempatan (SocialGenetics.kt), peristiwa dunia/Kuasa Langit/ekspedisi/punca kematian/gelaran/evolusi nama & dinasti (WorldEngine.kt), serta rekod kematian, era, audit offline, dan eksport Buku Tawarikh .md & .txt (ChronicleEngine.kt).
+- [Migrasi Enjin Rust Penuh - Fasa R2] Menambah modul rust_core/src/craft.rs (sistem kraf berasaskan penggantian MaterialTag sifar-alokasi + nilai subjektif barter + binaan organik tanpa kunci minStage) dan rust_core/src/economy.rs (kitaran struktur fizikal tanpa sihir bahan, pemulihan ekosistem sumber, enjin BFS kesambungan jambatan merentas sungai, penempatan binaan organik berasaskan bioma/denai/populasi tanpa slot koordinat kaku, serta penuaian fizikal nod peta), menaikkan nativeEngineVersion ke 2 dengan 5 sambungan JNI R2 dalam lib.rs & NativeSimBridge.kt, serta menaik taraf CraftRules.kt sebelah Kotlin supaya turut menyokong penggantian MaterialTag dan membuka kunci minStage.
 
 [SEDANG DILAKSANAKAN]
-- [Dwibahasa EN/BM - Fasa B3] Semakan kompilasi APK & ujian penuh dwibahasa EN/BM pada naratif enjin, fikiran penduduk, peristiwa dunia, dan eksport Buku Tawarikh oleh pengguna.
-- [Migrasi Enjin Rust Penuh - Fasa R1] Semakan kompilasi Rust (arm64-v8a & armeabi-v7a) + APK di GitHub Actions oleh pengguna.
+- [Migrasi Enjin Rust Penuh - Fasa R2] Semakan kompilasi Rust (arm64-v8a & armeabi-v7a) + APK di GitHub Actions oleh pengguna.
+- [Dwibahasa EN/BM - Fasa B3] Semakan ujian penuh dwibahasa EN/BM pada naratif enjin, fikiran penduduk, peristiwa dunia, dan eksport Buku Tawarikh oleh pengguna.
 
 [DALAM PERANCANGAN]
-- [Migrasi Enjin Rust Penuh - Fasa R2] Ekonomi alam, sistem kraf berasaskan MaterialTag, binaan organik tanpa kunci minStage & tanpa sihir bahan dalam rust_core/src/craft.rs & economy.rs.
 - [Migrasi Enjin Rust Penuh - Fasa R3] Otak penduduk (SettlerBrain), 7 meter badan, naluri ibu bapa, pertempuran pemangsa, serta penerokaan tanpa GPS ghaib dalam rust_core/src/brain.rs.
 - [Migrasi Enjin Rust Penuh - Fasa R4] Sosial, genetik IQ, perkahwinan tanpa teleport rentas sungai, Tetua, barter subjektif, karavan, serbuan, wabak, kerajaan & CivStage dua hala (boleh naik dan runtuh) dalam rust_core/src/social.rs.
 - [Migrasi Enjin Rust Penuh - Fasa R5] Suis utama Live & Offline Catch-Up 100% Pure Micro dalam 1 panggilan JNI ke Rust (buang mod Makro) serta keserasian penuh SaveManager.
