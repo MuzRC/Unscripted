@@ -72,6 +72,7 @@ private fun buildTerrainBitmap(
     n: Int,
     terrain: ByteArray,
     biomes: ByteArray,
+    footpaths: ByteArray,
     season: Season,
     isFlood: Boolean
 ): Bitmap {
@@ -117,11 +118,19 @@ private fun buildTerrainBitmap(
                     val hash = (gx * 73856093 xor gy * 19349663) and 0x7FFFFFFF
                     val alt = (hash % 17) <= 2
                     val bCode = if (idx < biomes.size) biomes[idx].toInt() else 0
-                    when (bCode) {
+                    val baseTile = when (bCode) {
                         1 -> if (alt) biome1Alt else biome1
                         2 -> if (alt) biome2Alt else biome2
                         3 -> if (alt) biome3Alt else biome3
                         else -> if (alt) grassAlt else grassBase
+                    }
+                    val wear = if (idx < footpaths.size) footpaths[idx].toInt() else 0
+                    if (wear > 2) {
+                        val pathAlpha = ((wear * 175) / 55).coerceIn(38, 185)
+                        val pathRgb = if (wear > 18) 0x008A6E4B else 0x009C7E58
+                        blendArgb(baseTile, (pathAlpha shl 24) or pathRgb)
+                    } else {
+                        baseTile
                     }
                 }
             }
@@ -204,8 +213,9 @@ fun WorldCanvas(
     }
 
     val isFloodEvent = engine.activeEvent?.type == WorldEventType.BANJIR_KILAT
-    val terrainBitmap = remember(engine.terrain, engine.currentSeason, isFloodEvent) {
-        buildTerrainBitmap(engine.gridSize, engine.terrain, engine.biomes, engine.currentSeason, isFloodEvent)
+    val fpVer = engine.footpathRenderVersion
+    val terrainBitmap = remember(engine.terrain, engine.currentSeason, isFloodEvent, fpVer) {
+        buildTerrainBitmap(engine.gridSize, engine.terrain, engine.biomes, engine.footpaths, engine.currentSeason, isFloodEvent)
     }
     val terrainBmpPaint = remember {
         Paint().apply {
@@ -318,39 +328,16 @@ fun WorldCanvas(
             }
         }
 
-        // 1B. Denai tapak kaki & perincian halus permukaan (LOD ikut zoom)
-        val detailStep = when {
-            z < 12f -> 3
-            z < 22f -> 2
-            else -> 1
-        }
-        val showMicroDetails = z >= 22f
+        // 1B. Perincian halus permukaan sahaja bila zoom dekat (denai sudah dibakar dalam terrainBitmap — 1 blit GPU!)
+        val showMicroDetails = z >= 28f
         val isFloodNow = engine.activeEvent?.type == WorldEventType.BANJIR_KILAT
-        for (gy in minGy..maxGy step detailStep) {
+        if (showMicroDetails) for (gy in minGy..maxGy) {
             val rowOff = gy * n
-            for (gx in minGx..maxGx step detailStep) {
+            for (gx in minGx..maxGx) {
                 val idx = rowOff + gx
                 val t = engine.terrain[idx].toInt()
                 if (t == 0) {
-                    val wear = engine.footpaths[idx].toInt()
-                    if (wear > 2) {
-                        val pos = toScreen(gx.toFloat(), gy.toFloat())
-                        val alpha = (wear / 55f).coerceIn(0.14f, 0.72f)
-                        val rPath = z * (if (detailStep > 1) 0.75f else 0.56f)
-                        drawCircle(
-                            color = Color(0xFF9C7E58).copy(alpha = alpha),
-                            radius = rPath,
-                            center = Offset(pos.x + z * 0.5f, pos.y + z * 0.5f)
-                        )
-                        if (wear > 18 && showMicroDetails) {
-                            drawCircle(
-                                color = Color(0xFF7D6241).copy(alpha = alpha * 0.5f),
-                                radius = z * 0.28f,
-                                center = Offset(pos.x + z * 0.5f, pos.y + z * 0.5f)
-                            )
-                        }
-                    }
-                    if (showMicroDetails) {
+                    run {
                         val hash = (gx * 73856093 xor gy * 19349663) and 0x7FFFFFFF
                         when (hash % 17) {
                             3 -> {
@@ -1288,10 +1275,11 @@ fun WorldCanvas(
             }
         }
 
-        // 5. Figura Mini Settler Hidup (LOD pantas bila zoom jauh; perincian penuh bila zoom >= 22f)
+        // 5. Figura Mini Settler Hidup (3-peringkat LOD: Jauh < 18f, Sederhana 18..36f, Dekat >= 36f — lancar 60fps walau 80 orang sekampung!)
         scratchCloseUpSettlers.clear()
         val visibleCloseUpSettlers = if (z >= 65f) scratchCloseUpSettlers else null
-        val detailedSettlers = z >= 22f
+        val detailedSettlers = z >= 36f
+        val mediumSettlers = z >= 18f
         for (s in engine.settlers) {
             if (s.x < minGx - 2 || s.x > maxGx + 2 || s.y < minGy - 2 || s.y > maxGy + 2) continue
             val p = toScreen(s.x, s.y)
@@ -1303,22 +1291,48 @@ fun WorldCanvas(
             val zs = z * scale
 
             if (!detailedSettlers) {
+                val bobM = if (mediumSettlers && s.currentAction != ActionType.TIDUR && s.currentAction != ActionType.IDLE) {
+                    sin(s.animPhase.toDouble()).toFloat() * (z * 0.05f)
+                } else 0f
                 if (s.id == selectedSettlerId) {
                     drawCircle(Color(0xFFFFD166), radius = max(5f, zs * 0.65f), center = p, style = Stroke(width = 2.2f))
                 }
                 if (s.isChief) {
-                    drawCircle(Color(0x44FFD166), radius = max(4.5f, zs * 0.68f), center = p)
+                    drawCircle(Color(0x38FFD166), radius = max(4.5f, zs * 0.68f), center = p)
                 }
-                drawCircle(Color(s.clothesColorHex), radius = max(2.2f, zs * 0.25f), center = p)
-                drawCircle(Color(s.skinColorHex), radius = max(1.6f, zs * 0.17f), center = Offset(p.x, p.y - zs * 0.25f))
+                if (mediumSettlers) {
+                    drawOval(Color(0x36000000), Offset(p.x - zs * 0.26f, p.y + zs * 0.14f), Size(zs * 0.52f, zs * 0.20f))
+                }
+                drawCircle(Color(s.clothesColorHex), radius = max(2.2f, zs * 0.25f), center = Offset(p.x, p.y + bobM))
+                drawCircle(Color(s.skinColorHex), radius = max(1.6f, zs * 0.18f), center = Offset(p.x, p.y - zs * 0.25f + bobM))
+                if (mediumSettlers) {
+                    val hairColM = if (s.ageYears >= 55f) Color(0xFFE0E0E0) else Color(s.hairColorHex)
+                    drawArc(
+                        color = hairColM,
+                        startAngle = 185f,
+                        sweepAngle = 170f,
+                        useCenter = true,
+                        topLeft = Offset(p.x - zs * 0.19f, p.y - zs * 0.44f + bobM),
+                        size = Size(zs * 0.38f, zs * 0.26f)
+                    )
+                    if (s.equippedTool != null) {
+                        val tCol = when (s.equippedTool) {
+                            ItemType.OBOR_API -> Color(0xFFFF9800)
+                            ItemType.ALAT_GANGSA -> Color(0xFFFFB74D)
+                            ItemType.SENJATA_BESI -> Color(0xFF80DEEA)
+                            else -> Color(0xFFCFD8DC)
+                        }
+                        drawLine(tCol, Offset(p.x + zs * 0.18f, p.y + bobM), Offset(p.x + zs * 0.36f, p.y - zs * 0.22f + bobM), strokeWidth = max(1.5f, zs * 0.07f), cap = StrokeCap.Round)
+                    }
+                }
                 if (s.isChief) {
-                    drawCircle(Color(0xFFFFD700), radius = max(1.5f, zs * 0.11f), center = Offset(p.x, p.y - zs * 0.44f))
+                    drawCircle(Color(0xFFFFD700), radius = max(1.6f, zs * 0.11f), center = Offset(p.x, p.y - zs * 0.46f + bobM))
                 }
                 when {
                     s.ailment != AilmentType.NONE || s.health < 40f ->
-                        drawCircle(Color(0xFFEF476F), radius = 2.8f, center = Offset(p.x + zs * 0.25f, p.y - zs * 0.42f))
+                        drawCircle(Color(0xFFEF476F), radius = 2.8f, center = Offset(p.x + zs * 0.25f, p.y - zs * 0.42f + bobM))
                     s.pregnancyTimer >= 0f ->
-                        drawCircle(Color(0xFFF48FB1), radius = 2.6f, center = Offset(p.x - zs * 0.23f, p.y - zs * 0.42f))
+                        drawCircle(Color(0xFFF48FB1), radius = 2.6f, center = Offset(p.x - zs * 0.23f, p.y - zs * 0.42f + bobM))
                 }
                 continue
             }
@@ -1340,13 +1354,10 @@ fun WorldCanvas(
                 )
             }
 
-            // Aura emas lembut jika Tetua / Ketua Kampung
+            // Aura emas lembut jika Tetua / Ketua Kampung (sifar alokasi Shader)
             if (s.isChief) {
-                drawCircle(
-                    brush = Brush.radialGradient(listOf(Color(0x55FFD166), Color(0x00FFD166)), center = p, radius = zs * 0.78f),
-                    radius = zs * 0.78f,
-                    center = p
-                )
+                drawCircle(Color(0x22FFD166), radius = zs * 0.78f, center = p)
+                drawCircle(Color(0x38FFD166), radius = zs * 0.48f, center = p)
             }
 
             // Jika sedang belayar di atas sungai (bukan atas jambatan), lukis Perahu Kayu + riak air!

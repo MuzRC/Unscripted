@@ -323,42 +323,15 @@ fn update_pregnancies_and_births(ws: &mut WorldState, dt: f32) {
     let days_per_year = ws.config.days_per_year.max(1) as f32;
     let year_pace_scale = (12.0 / days_per_year).clamp(1.0, 2.5);
 
-    let mut village_pops: HashMap<i32, usize> = HashMap::new();
+    let mut village_pops = [0usize; 64];
     let mut living_total = 0usize;
     for s in &ws.settlers {
         if s.is_alive {
             living_total += 1;
-            *village_pops.entry(s.village_id).or_insert(0) += 1;
+            village_pops[(s.village_id.max(0) as usize) & 63] += 1;
         }
     }
-
-    let mut village_has_good_house: HashMap<i32, bool> = HashMap::new();
-    let mut village_has_any_house: HashMap<i32, bool> = HashMap::new();
-    let mut village_edu_bonus: HashMap<i32, i32> = HashMap::new();
-    for st in &ws.structures {
-        match st.struct_type {
-            STRUCT_RUMAH_AGAM | STRUCT_RUMAH_BATU => {
-                village_has_good_house.insert(st.village_id, true);
-                village_has_any_house.insert(st.village_id, true);
-            }
-            STRUCT_PONDOK_KEKAL | STRUCT_PONDOK_DAUN => {
-                village_has_any_house.insert(st.village_id, true);
-            }
-            STRUCT_MENARA_ILMU => {
-                let cur = village_edu_bonus.entry(st.village_id).or_insert(0);
-                *cur = (*cur).max(8);
-            }
-            STRUCT_ISTANA_DIRAJA => {
-                let cur = village_edu_bonus.entry(st.village_id).or_insert(0);
-                *cur = (*cur).max(6);
-            }
-            STRUCT_BALAI_AGUNG => {
-                let cur = village_edu_bonus.entry(st.village_id).or_insert(0);
-                *cur = (*cur).max(4);
-            }
-            _ => {}
-        }
-    }
+    ws.ensure_village_structure_cache();
 
     let mut newborns: Vec<SettlerState> = Vec::new();
     let mut parent_child_links: Vec<(usize, i32)> = Vec::new();
@@ -417,7 +390,7 @@ fn update_pregnancies_and_births(ws: &mut WorldState, dt: f32) {
                     1
                 };
                 let count = desired.min(remaining);
-                let edu_bonus = *village_edu_bonus.get(&m_vid).unwrap_or(&0);
+                let edu_bonus = ws.cached_village_edu_bonus[(m_vid.max(0) as usize) & 63];
                 let max_c = (ws.config.grid_size as f32 - 4.0).max(4.0);
                 let mut first_baby_id = -1;
 
@@ -527,7 +500,7 @@ fn update_pregnancies_and_births(ws: &mut WorldState, dt: f32) {
                     }
                 }
 
-                *village_pops.entry(m_vid).or_insert(0) += count;
+                village_pops[(m_vid.max(0) as usize) & 63] += count;
                 birth_events.push((m_id, first_baby_id, count as i32, m_vid, m_x, m_y));
                 respect_bumps.push((m_id, m_vid, if count >= 2 { 7.0 } else { 4.0 }));
             }
@@ -583,8 +556,10 @@ fn update_pregnancies_and_births(ws: &mut WorldState, dt: f32) {
                     .unwrap_or(false);
 
                 if spouse_close {
-                    let has_good = *village_has_good_house.get(&vid).unwrap_or(&false);
-                    let has_any = has_good || *village_has_any_house.get(&vid).unwrap_or(&false);
+                    let v_slot = (vid.max(0) as usize) & 63;
+                    let h_flags = ws.cached_village_house_flags[v_slot];
+                    let has_good = (h_flags & 2) != 0;
+                    let has_any = (h_flags & 1) != 0;
                     let base_chance = if has_good {
                         0.0062f32
                     } else if has_any {
@@ -603,7 +578,7 @@ fn update_pregnancies_and_births(ws: &mut WorldState, dt: f32) {
                     } else {
                         1.0
                     };
-                    let local_pop = *village_pops.get(&vid).unwrap_or(&0);
+                    let local_pop = village_pops[v_slot];
                     let crowd_scale = if local_pop >= 46 {
                         0.35
                     } else if local_pop >= 36 {

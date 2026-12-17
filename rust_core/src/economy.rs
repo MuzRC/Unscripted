@@ -35,9 +35,17 @@ pub fn step_structures(ws: &mut WorldState, dt: f32) {
     let mut i = 0usize;
     while i < ws.structures.len() {
         let st_type = ws.structures[i].struct_type;
+        if st_type == STRUCT_BATU_NISAN {
+            i += 1;
+            continue;
+        }
         let sx = ws.structures[i].x;
         let sy = ws.structures[i].y;
-        let biome = ws.get_biome_at(sx, sy);
+        let farm_biome_boost = if st_type == STRUCT_PETAK_TANAMAN && ws.get_biome_at(sx, sy) == BIOME_LEMBAH_SUBUR {
+            1.4f32
+        } else {
+            1.0f32
+        };
 
         let mut remove_now = false;
         {
@@ -55,8 +63,7 @@ pub fn step_structures(ws: &mut WorldState, dt: f32) {
                     st.durability -= storm_drain * dt;
                 }
                 STRUCT_PETAK_TANAMAN => {
-                    let biome_boost = if biome == BIOME_LEMBAH_SUBUR { 1.4 } else { 1.0 };
-                    st.crop_progress = (st.crop_progress + crop_rate * biome_boost * dt).min(100.0);
+                    st.crop_progress = (st.crop_progress + crop_rate * farm_biome_boost * dt).min(100.0);
                 }
                 STRUCT_SEMAIAN_POKOK => {
                     st.crop_progress = (st.crop_progress + sapling_rate * dt).min(100.0);

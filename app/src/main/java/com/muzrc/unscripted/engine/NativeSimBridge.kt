@@ -212,6 +212,14 @@ object NativeSimBridge {
     private const val EVENT_INT_STRIDE = 8
     private const val EVENT_FLOAT_STRIDE = 2
 
+    // Fasa R8: Penimbal boleh kitar semula (elak alokasi array pada setiap frame 60fps)
+    private var drainIntsBuf = IntArray(256 * EVENT_INT_STRIDE)
+    private var drainFloatsBuf = FloatArray(256 * EVENT_FLOAT_STRIDE)
+    private val pullCountsBuf = IntArray(12)
+    private val pullMetaIntsBuf = IntArray(21)
+    private val pullMetaDoublesBuf = DoubleArray(1)
+    private val pullMetaFloatsBuf = FloatArray(5)
+
     @Volatile
     var isAvailable: Boolean = false
         private set
@@ -466,6 +474,14 @@ object NativeSimBridge {
         outFpVal: ByteArray
     ): Boolean
 
+    @JvmStatic
+    external fun nativePullDynamicEntities(
+        wlInts: IntArray,
+        wlFloats: FloatArray,
+        fireInts: IntArray,
+        fireFloats: FloatArray
+    ): Boolean
+
     // --- Pembungkus selamat sedia ada ---
 
     fun setTerrain(gridSize: Int, terrain: ByteArray) {
@@ -562,7 +578,7 @@ object NativeSimBridge {
     // --- Pembungkus Fasa R1 (Segerak Penuh Dunia -> Memori Padat Rust) ---
 
     fun syncFullWorldToRust(engine: WorldEngine): Boolean {
-        if (!isAvailable || rustEngineVersion < 6) return false
+        if (!isAvailable || rustEngineVersion < 7) return false
         return try {
             val headerInts = intArrayOf(
                 engine.gridSize,
@@ -821,8 +837,13 @@ object NativeSimBridge {
     fun drainRustEvents(maxEvents: Int = 256): List<RustSimEvent> {
         if (!isAvailable || rustEngineVersion < 1 || maxEvents <= 0) return emptyList()
         return try {
-            val ints = IntArray(maxEvents * EVENT_INT_STRIDE)
-            val floats = FloatArray(maxEvents * EVENT_FLOAT_STRIDE)
+            val needInts = maxEvents * EVENT_INT_STRIDE
+            if (drainIntsBuf.size < needInts) {
+                drainIntsBuf = IntArray(needInts)
+                drainFloatsBuf = FloatArray(maxEvents * EVENT_FLOAT_STRIDE)
+            }
+            val ints = drainIntsBuf
+            val floats = drainFloatsBuf
             val count = nativeDrainEvents(maxEvents, ints, floats)
             if (count <= 0) return emptyList()
             val out = ArrayList<RustSimEvent>(count)
@@ -1118,7 +1139,7 @@ object NativeSimBridge {
     fun getRustPullCounts(): RustPullCounts? {
         if (!isAvailable || rustEngineVersion < 5) return null
         return try {
-            val c = IntArray(12)
+            val c = pullCountsBuf
             if (!nativeGetPullCounts(c)) return null
             RustPullCounts(
                 settlers = c[0],
@@ -1142,9 +1163,9 @@ object NativeSimBridge {
     fun pullRustWorldMeta(): RustWorldMeta? {
         if (!isAvailable || rustEngineVersion < 5) return null
         return try {
-            val ints = IntArray(21)
-            val doubles = DoubleArray(1)
-            val floats = FloatArray(5)
+            val ints = pullMetaIntsBuf
+            val doubles = pullMetaDoublesBuf
+            val floats = pullMetaFloatsBuf
             if (!nativePullWorldMeta(ints, doubles, floats)) return null
             RustWorldMeta(
                 currentYear = ints[0],

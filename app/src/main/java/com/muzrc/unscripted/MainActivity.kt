@@ -596,7 +596,12 @@ class MainActivity : ComponentActivity() {
                         saveSlots = saveManager.listSlots()
                     }
                 }
-                delay(33L)
+                if (worldEngine.speedMultiplier <= 0) {
+                    delay(50L)
+                } else {
+                    val frameWorkMs = (System.nanoTime() - now) / 1_000_000L
+                    delay((16L - frameWorkMs).coerceAtLeast(1L))
+                }
             }
         }
 

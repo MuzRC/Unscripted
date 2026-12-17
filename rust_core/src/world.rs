@@ -6,6 +6,7 @@ use crate::spatial::SpatialGrid;
 use crate::types::*;
 
 const MAX_EVENT_QUEUE: usize = 2048;
+pub const MAX_MAP_GRAVESTONES: usize = 120;
 
 pub struct WorldState {
     pub config: SimConfig,
@@ -63,6 +64,16 @@ pub struct WorldState {
     pub stage_decline_years: i32,
     pub headless_mode: bool,
 
+    // Fasa R8: Cache prestasi tinggi (sifar alokasi setiap tick + kiraan denai O(1))
+    pub cached_settler_auras: Vec<u8>,
+    pub aura_tick_counter: u32,
+    pub struct_rev: u32,
+    pub footpath_non_zero_count: i32,
+    pub footpath_rev: u32,
+    pub cached_village_house_flags: [u8; 64],
+    pub cached_village_edu_bonus: [i32; 64],
+    pub village_cache_struct_rev: u32,
+
     pub events: Vec<SimEventRecord>,
 }
 
@@ -86,6 +97,7 @@ impl WorldState {
     ) -> Self {
         let grid_size = config.grid_size;
         let rng = FastRng::new(config.seed ^ 0x9E37_79B9_7F4A_7C15);
+        let fp_nz = footpaths.iter().filter(|&&v| v > 1).count() as i32;
         let mut ws = Self {
             config,
             rng,
@@ -137,6 +149,14 @@ impl WorldState {
             dynasty_clan_id: 0,
             stage_decline_years: 0,
             headless_mode: false,
+            cached_settler_auras: Vec::with_capacity(256),
+            aura_tick_counter: 0,
+            struct_rev: 1,
+            footpath_non_zero_count: fp_nz,
+            footpath_rev: 1,
+            cached_village_house_flags: [0u8; 64],
+            cached_village_edu_bonus: [0i32; 64],
+            village_cache_struct_rev: 0,
             events: Vec::with_capacity(128),
         };
         ws.compute_river_bounds();
@@ -216,9 +236,73 @@ impl WorldState {
     }
 
     pub fn rebuild_structure_grid(&mut self) {
+        self.struct_rev = self.struct_rev.wrapping_add(1);
         let structures = &self.structures;
         self.structure_grid
             .rebuild(structures.len(), |i| Some((structures[i].x, structures[i].y)));
+    }
+
+    /// Kekalkan maksimum MAX_MAP_GRAVESTONES batu nisan fizikal paling baharu atas peta (rekod Tawarikh kekal penuh!).
+    pub fn prune_excess_gravestones(&mut self) -> bool {
+        let mut tomb_ids: Vec<i32> = Vec::new();
+        for st in &self.structures {
+            if st.struct_type == STRUCT_BATU_NISAN {
+                tomb_ids.push(st.id);
+            }
+        }
+        if tomb_ids.len() <= MAX_MAP_GRAVESTONES {
+            return false;
+        }
+        tomb_ids.sort_unstable_by(|a, b| b.cmp(a));
+        let cutoff_id = tomb_ids[MAX_MAP_GRAVESTONES - 1];
+        let mut kept = 0usize;
+        self.structures.retain(|st| {
+            if st.struct_type != STRUCT_BATU_NISAN {
+                return true;
+            }
+            if st.id >= cutoff_id && kept < MAX_MAP_GRAVESTONES {
+                kept += 1;
+                true
+            } else {
+                false
+            }
+        });
+        self.struct_rev = self.struct_rev.wrapping_add(1);
+        true
+    }
+
+    /// Cache rumah & bonus ilmu per kampung O(1) — hanya dikira semula bila struktur berubah.
+    pub fn ensure_village_structure_cache(&mut self) {
+        if self.village_cache_struct_rev == self.struct_rev {
+            return;
+        }
+        self.cached_village_house_flags.fill(0);
+        self.cached_village_edu_bonus.fill(0);
+        for st in &self.structures {
+            let slot = (st.village_id.max(0) as usize) & 63;
+            match st.struct_type {
+                STRUCT_RUMAH_AGAM | STRUCT_RUMAH_BATU => {
+                    self.cached_village_house_flags[slot] |= 3;
+                }
+                STRUCT_PONDOK_KEKAL | STRUCT_PONDOK_DAUN => {
+                    self.cached_village_house_flags[slot] |= 1;
+                }
+                STRUCT_MENARA_ILMU => {
+                    self.cached_village_edu_bonus[slot] =
+                        self.cached_village_edu_bonus[slot].max(8);
+                }
+                STRUCT_ISTANA_DIRAJA => {
+                    self.cached_village_edu_bonus[slot] =
+                        self.cached_village_edu_bonus[slot].max(6);
+                }
+                STRUCT_BALAI_AGUNG => {
+                    self.cached_village_edu_bonus[slot] =
+                        self.cached_village_edu_bonus[slot].max(4);
+                }
+                _ => {}
+            }
+        }
+        self.village_cache_struct_rev = self.struct_rev;
     }
 
     pub fn rebuild_wildlife_grid(&mut self) {

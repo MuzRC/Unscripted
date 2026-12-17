@@ -89,6 +89,22 @@ fn compute_all_settler_auras(ws: &WorldState, out: &mut Vec<u8>) {
         let mut flags = 0u8;
         ws.structure_grid.for_each_in_radius(sx, sy, 24.0, |st_idx| {
             let st = &structures[st_idx];
+            if !matches!(
+                st.struct_type,
+                STRUCT_RUMAH_AGAM
+                    | STRUCT_RUMAH_BATU
+                    | STRUCT_PONDOK_KEKAL
+                    | STRUCT_PONDOK_DAUN
+                    | STRUCT_PONDOK_SINGGAH
+                    | STRUCT_UNGGUN_API
+                    | STRUCT_BALAI_AGUNG
+                    | STRUCT_ISTANA_DIRAJA
+                    | STRUCT_MENARA_ILMU
+                    | STRUCT_MONUMEN_DINASTI
+                    | STRUCT_RUMAH_UBAT
+            ) {
+                return true;
+            }
             let dx = st.x - sx;
             let dy = st.y - sy;
             let d2 = dx * dx + dy * dy;
@@ -1641,9 +1657,13 @@ fn step_settlers(ws: &mut WorldState, dt: f32) {
         }
     }
 
-    // 2. Kira aura bangunan O(1) & senarai ketua kampung aktif
-    let mut auras = Vec::with_capacity(ws.settlers.len());
-    compute_all_settler_auras(ws, &mut auras);
+    // 2. Kira aura bangunan O(1) dengan kitar semula cache (jimat 50-75% carian SpatialGrid & sifar alokasi!)
+    ws.aura_tick_counter = ws.aura_tick_counter.wrapping_add(1);
+    let mut auras = std::mem::take(&mut ws.cached_settler_auras);
+    let aura_interval = if ws.headless_mode { 4u32 } else { 2u32 };
+    if auras.len() != ws.settlers.len() || (ws.aura_tick_counter % aura_interval) == 0 {
+        compute_all_settler_auras(ws, &mut auras);
+    }
     let chiefs: Vec<(i32, i32, f32, f32)> = ws
         .settlers
         .iter()
@@ -2030,14 +2050,24 @@ fn step_settlers(ws: &mut WorldState, dt: f32) {
             let step_d = nav_dist.min(move_spd * dt);
             let nx = (x + (dx / nav_dist) * step_d).clamp(2.0, max_coord);
             let ny = (y + (dy / nav_dist) * step_d).clamp(2.0, max_coord);
-            let can_step = !ws.is_water(nx, ny)
-                || economy::is_on_completed_bridge(ws, nx, ny)
-                || has_boat;
+            let mid_blocked = if step_d > 2.2 && !has_boat {
+                let mx = (x + nx) * 0.5;
+                let my = (y + ny) * 0.5;
+                ws.is_water(mx, my) && !economy::is_on_completed_bridge(ws, mx, my)
+            } else {
+                false
+            };
+            let can_step = !mid_blocked
+                && (!ws.is_water(nx, ny)
+                    || economy::is_on_completed_bridge(ws, nx, ny)
+                    || has_boat);
 
             if can_step {
                 ws.settlers[i].x = nx;
                 ws.settlers[i].y = ny;
-                ws.settlers[i].anim_phase += dt * 7.0;
+                if !ws.headless_mode {
+                    ws.settlers[i].anim_phase += dt * 7.0;
+                }
                 moved_any = true;
 
                 let gx = (nx as i32).clamp(0, max_idx) as usize;
@@ -2049,7 +2079,12 @@ fn step_settlers(ws: &mut WorldState, dt: f32) {
                     && ws.footpaths[tidx] < 95
                     && ws.rng.next_i32(6) == 0
                 {
-                    ws.footpaths[tidx] += 1;
+                    let prev_fp = ws.footpaths[tidx];
+                    ws.footpaths[tidx] = prev_fp + 1;
+                    if prev_fp == 1 {
+                        ws.footpath_non_zero_count += 1;
+                    }
+                    ws.footpath_rev = ws.footpath_rev.wrapping_add(1);
                 }
                 // Imbasan penglihatan organik untuk mengesan tapak misteri & sarang pemangsa
                 if ws.rng.next_i32(4) == 0 {
@@ -2057,11 +2092,15 @@ fn step_settlers(ws: &mut WorldState, dt: f32) {
                 }
             } else if !ws.is_water(nx, y) {
                 ws.settlers[i].x = nx;
-                ws.settlers[i].anim_phase += dt * 5.0;
+                if !ws.headless_mode {
+                    ws.settlers[i].anim_phase += dt * 5.0;
+                }
                 moved_any = true;
             } else if !ws.is_water(x, ny) {
                 ws.settlers[i].y = ny;
-                ws.settlers[i].anim_phase += dt * 5.0;
+                if !ws.headless_mode {
+                    ws.settlers[i].anim_phase += dt * 5.0;
+                }
                 moved_any = true;
             } else if act == ACT_CARI_AIR {
                 arrived_indices.push(i);
@@ -2077,7 +2116,8 @@ fn step_settlers(ws: &mut WorldState, dt: f32) {
         }
     }
 
-    if moved_any {
+    ws.cached_settler_auras = auras;
+    if moved_any && (!ws.headless_mode || (ws.aura_tick_counter & 1) == 0 || !dead_indices.is_empty()) {
         ws.rebuild_settler_grid();
     }
 
@@ -2884,6 +2924,7 @@ fn process_deaths(ws: &mut WorldState) {
             dy,
         );
     }
+    ws.prune_excess_gravestones();
     ws.rebuild_structure_grid();
 }
 

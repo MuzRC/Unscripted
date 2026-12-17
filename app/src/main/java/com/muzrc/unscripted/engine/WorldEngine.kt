@@ -97,6 +97,9 @@ class WorldEngine(
 
     companion object {
         const val MAX_SETTLERS = 600
+        const val MAX_MAP_GRAVESTONES = 120
+        private val PULL_CLOTHES_PALETTE = longArrayOf(0xFF4A7C59, 0xFF6B705C, 0xFF8D6E63, 0xFF5C6B73, 0xFFB07D62, 0xFF52796F, 0xFF7F5539, 0xFF6D597A)
+        private val PULL_SKIN_PALETTE = longArrayOf(0xFFD9A679, 0xFFC68E62, 0xFFE3B78F, 0xFFB57C52)
         private val STORAGE_TYPES = listOf(StructureType.JELAPANG, StructureType.RAK_SALAI)
         private val HOUSE_TYPES = listOf(
             StructureType.PONDOK_DAUN, StructureType.PONDOK_KEKAL,
@@ -201,14 +204,56 @@ class WorldEngine(
     private var rainTickSoundAccum: Float = 0f
     private var smokeEmitAccum: Float = 0f
 
-    // Fasa R5: Status suis utama 100% Pure Micro dalam teras Rust v5
+    // Fasa R5/R8: Status suis utama 100% Pure Micro dalam teras Rust v7 + penimbal boleh kitar semula (60fps)
     private var rustSyncedOnce: Boolean = false
     private var rustNeedsResync: Boolean = true
     private var relationsPullAccum: Float = 0f
+    private var worldEntitiesPullAccum: Float = 0f
+    private var footpathsPullAccum: Float = 0f
+    private var forceFullEntityPull: Boolean = true
+    private var forceFootpathPull: Boolean = true
+    @Volatile
+    var footpathRenderVersion: Int = 1
+        private set
     private val clanNameByHash = hashMapOf<Int, String>()
     private var rustDynastyClanId: Int = 0
     private var rustStageDeclineYears: Int = 0
     private var rustLastEvaluatedYear: Int = 1
+
+    // Penimbal praperuntukan untuk pull JNI (sifar GC frame drop)
+    private var pullResInts = IntArray(0)
+    private var pullResFloats = FloatArray(0)
+    private var pullStInts = IntArray(0)
+    private var pullStFloats = FloatArray(0)
+    private var pullWlInts = IntArray(0)
+    private var pullWlFloats = FloatArray(0)
+    private var pullVilInts = IntArray(0)
+    private var pullVilFloats = FloatArray(0)
+    private var pullFireInts = IntArray(0)
+    private var pullFireFloats = FloatArray(0)
+    private var pullSiteInts = IntArray(0)
+    private var pullSiteMasks = IntArray(0)
+    private var pullSiteFloats = FloatArray(0)
+    private var pullDenInts = IntArray(0)
+    private var pullDenFloats = FloatArray(0)
+    private var pullKingInts = IntArray(0)
+    private var pullBrArr = IntArray(0)
+    private var pullFpIdxArr = IntArray(0)
+    private var pullFpValArr = ByteArray(0)
+    private var pullSetInts = IntArray(0)
+    private var pullSetFloats = FloatArray(0)
+    private var pullSetInvs = IntArray(0)
+    private var pullRelOwners = IntArray(0)
+    private var pullRelTargets = IntArray(0)
+    private var pullRelVals = FloatArray(0)
+    private var pullRelKinds = ByteArray(0)
+    private val pullOldSettlerMap = HashMap<Int, Settler>(640)
+    private val pullSeenIds = HashSet<Int>(640)
+    private val pullNextSettlers = ArrayList<Settler>(640)
+    private val pullOldStructMeta = HashMap<Int, Pair<String, String>>(256)
+    private val pullOldVillages = HashMap<Int, VillageInfo>(24)
+    private val pullOldSites = HashMap<Int, MysterySite>(12)
+    private val pullOldKings = HashMap<Int, KingdomInfo>(8)
 
     internal val eventCooldownDaysPublic: Int get() = eventCooldownDays
     internal val recentDeathsDecadePublic: Int get() = recentDeathsThisDecade
@@ -217,7 +262,7 @@ class WorldEngine(
     internal val lastEvaluatedYearPublic: Int get() = rustLastEvaluatedYear
     internal fun peekNextEntityId(): Int = nextEntityId
     private val useRustPureMicro: Boolean
-        get() = NativeSimBridge.isAvailable && NativeSimBridge.rustEngineVersion >= 6
+        get() = NativeSimBridge.isAvailable && NativeSimBridge.rustEngineVersion >= 7
 
     // Name banks
     private val borneoMale = listOf("Awang", "Lajim", "Kinsung", "Matusin", "Anding", "Bansuang", "Majimbun", "Tinus", "Gundohing", "Jaimon", "Raimin", "Saiman", "Daud", "Haris", "Rizal", "Jali", "Salim", "Bakar", "Yusof", "Latif", "Nordin", "Kadir", "Hamid", "Sabri", "Azlan", "Fauzi", "Razak", "Hassan")
@@ -578,6 +623,11 @@ class WorldEngine(
         rustStageDeclineYears = 0
         rustLastEvaluatedYear = currentYear
         relationsPullAccum = 0f
+        worldEntitiesPullAccum = 0f
+        footpathsPullAccum = 0f
+        forceFullEntityPull = true
+        forceFootpathPull = true
+        footpathRenderVersion++
         rustSyncedOnce = false
         rustNeedsResync = true
         rebuildSettlerIndex()
@@ -691,10 +741,28 @@ class WorldEngine(
             }
             val stepped = NativeSimBridge.stepRustFullTick(dt, subSteps)
             if (stepped) {
+                worldEntitiesPullAccum += realDeltaSec
+                footpathsPullAccum += realDeltaSec
                 relationsPullAccum += realDeltaSec
+                val pullEntities = worldEntitiesPullAccum >= 0.40f || forceFullEntityPull
+                val pullFootpaths = footpathsPullAccum >= 2.0f || forceFootpathPull
                 val pullRels = relationsPullAccum >= 3.0f
+                if (pullEntities) {
+                    worldEntitiesPullAccum = 0f
+                    forceFullEntityPull = false
+                }
+                if (pullFootpaths) {
+                    footpathsPullAccum = 0f
+                    forceFootpathPull = false
+                }
                 if (pullRels) relationsPullAccum = 0f
-                pullFullStateFromRust(includeRelations = pullRels, processEvents = true, spawnVisuals = true)
+                pullFullStateFromRust(
+                    includeWorldEntities = pullEntities,
+                    includeFootpaths = pullFootpaths,
+                    includeRelations = pullRels,
+                    processEvents = true,
+                    spawnVisuals = true
+                )
             } else {
                 stepKotlinPureMicro(dt, subSteps)
             }
@@ -775,10 +843,15 @@ class WorldEngine(
         val wallStartMs = System.currentTimeMillis()
         var microTicksDone = 0
         var simulatedSecAccum = 0.0
-        val stepDt = if (targetSimSec <= 1800L) 0.5f else 1.0f
+        val ranRust = useRustPureMicro && settlers.isNotEmpty()
+        // Fasa R8: stepDt adaptif (Rust v7 ada semakan titik tengah sungai — selamat hingga 2.0s untuk 48 jam penuh!)
+        val stepDt = when {
+            targetSimSec <= 1800L -> 0.5f
+            ranRust && targetSimSec > 21600L -> 2.0f
+            else -> 1.0f
+        }
 
         isOfflineHeadless = true
-        val ranRust = useRustPureMicro && settlers.isNotEmpty()
         try {
             if (ranRust) {
                 if (!rustSyncedOnce || rustNeedsResync) {
@@ -790,7 +863,7 @@ class WorldEngine(
                 NativeSimBridge.setRustHeadlessMode(true)
                 val collectedEvents = ArrayList<RustSimEvent>(256)
                 val totalTargetTicks = max(1, (targetSimSec.toDouble() / stepDt.toDouble()).toInt())
-                val chunkTicks = if (stepDt >= 1.0f) 600 else 1200
+                val chunkTicks = if (stepDt >= 1.5f) 1200 else if (stepDt >= 1.0f) 900 else 1200
 
                 try {
                     var remainingTicks = totalTargetTicks
@@ -818,8 +891,8 @@ class WorldEngine(
                         val frac = (microTicksDone.toFloat() / totalTargetTicks.toFloat()).coerceIn(0f, 0.96f)
                         onProgress(frac)
 
-                        // Had masa keselamatan dinding 20 saat supaya app kekal responsif walaupun 600 jiwa / 48 jam
-                        if (System.currentTimeMillis() - wallStartMs >= 20_000L) {
+                        // Had masa keselamatan dinding 25 saat supaya 48 jam Pure Micro sempat habis penuh
+                        if (System.currentTimeMillis() - wallStartMs >= 25_000L) {
                             wasCapped = true
                             break
                         }
@@ -832,8 +905,10 @@ class WorldEngine(
                     NativeSimBridge.setRustHeadlessMode(false)
                 }
 
-                // Tarik semula keseluruhan keadaan dunia + hubungan daripada Rust sekali sahaja
+                // Tarik semula keseluruhan keadaan dunia + denai + hubungan daripada Rust sekali sahaja
                 val removedMap = pullFullStateFromRust(
+                    includeWorldEntities = true,
+                    includeFootpaths = true,
                     includeRelations = true,
                     processEvents = false,
                     spawnVisuals = false
@@ -1080,7 +1155,46 @@ class WorldEngine(
         return ok
     }
 
+    private fun ensureIntBuf(cur: IntArray, need: Int): IntArray =
+        if (cur.size >= need) cur else IntArray(max(need, cur.size * 2))
+
+    private fun ensureFloatBuf(cur: FloatArray, need: Int): FloatArray =
+        if (cur.size >= need) cur else FloatArray(max(need, cur.size * 2))
+
+    private fun ensureByteBuf(cur: ByteArray, need: Int): ByteArray =
+        if (cur.size >= need) cur else ByteArray(max(need, cur.size * 2))
+
+    private fun pruneExcessGravestones() {
+        var tombCount = 0
+        for (st in structures) {
+            if (st.type == StructureType.BATU_NISAN) tombCount++
+        }
+        if (tombCount <= MAX_MAP_GRAVESTONES) return
+        val ids = IntArray(tombCount)
+        var ptr = 0
+        for (st in structures) {
+            if (st.type == StructureType.BATU_NISAN) ids[ptr++] = st.id
+        }
+        ids.sort()
+        val cutoffId = ids[tombCount - MAX_MAP_GRAVESTONES]
+        var kept = 0
+        val it = structures.iterator()
+        while (it.hasNext()) {
+            val st = it.next()
+            if (st.type == StructureType.BATU_NISAN) {
+                if (st.id >= cutoffId && kept < MAX_MAP_GRAVESTONES) {
+                    kept++
+                } else {
+                    it.remove()
+                }
+            }
+        }
+        markStructuresDirty()
+    }
+
     private fun pullFullStateFromRust(
+        includeWorldEntities: Boolean = true,
+        includeFootpaths: Boolean = true,
         includeRelations: Boolean,
         processEvents: Boolean,
         spawnVisuals: Boolean
@@ -1146,228 +1260,316 @@ class WorldEngine(
             }
         }
 
-        // 1. Tarik semua entiti dunia
-        val rInts = IntArray(counts.resources * 4)
-        val rFloats = FloatArray(counts.resources * 3)
-        val sInts = IntArray(counts.structures * 5)
-        val sFloats = FloatArray(counts.structures * 5)
-        val wInts = IntArray(counts.wildlife * 2)
-        val wFloats = FloatArray(counts.wildlife * 7)
-        val vInts = IntArray(counts.villages * 4)
-        val vFloats = FloatArray(counts.villages * 3)
-        val fInts = IntArray(counts.wildfires)
-        val fFloats = FloatArray(counts.wildfires * 4)
-        val siteInts = IntArray(counts.sites * 4)
-        val siteMasks = IntArray(counts.sites)
-        val siteFloats = FloatArray(counts.sites * 2)
-        val denInts = IntArray(counts.dens * 2)
-        val denFloats = FloatArray(counts.dens * 4)
-        val kingInts = IntArray(counts.kingdoms * 3)
+        // 1. Tarik entiti dunia secara pintar (penuh setiap ~0.4s atau bila berubah; frame pantas cuma tarik haiwan & kebakaran!)
+        if (includeWorldEntities) {
+            pullResInts = ensureIntBuf(pullResInts, counts.resources * 4)
+            pullResFloats = ensureFloatBuf(pullResFloats, counts.resources * 3)
+            pullStInts = ensureIntBuf(pullStInts, counts.structures * 5)
+            pullStFloats = ensureFloatBuf(pullStFloats, counts.structures * 5)
+            pullWlInts = ensureIntBuf(pullWlInts, counts.wildlife * 2)
+            pullWlFloats = ensureFloatBuf(pullWlFloats, counts.wildlife * 7)
+            pullVilInts = ensureIntBuf(pullVilInts, counts.villages * 4)
+            pullVilFloats = ensureFloatBuf(pullVilFloats, counts.villages * 3)
+            pullFireInts = ensureIntBuf(pullFireInts, counts.wildfires)
+            pullFireFloats = ensureFloatBuf(pullFireFloats, counts.wildfires * 4)
+            pullSiteInts = ensureIntBuf(pullSiteInts, counts.sites * 4)
+            pullSiteMasks = ensureIntBuf(pullSiteMasks, counts.sites)
+            pullSiteFloats = ensureFloatBuf(pullSiteFloats, counts.sites * 2)
+            pullDenInts = ensureIntBuf(pullDenInts, counts.dens * 2)
+            pullDenFloats = ensureFloatBuf(pullDenFloats, counts.dens * 4)
+            pullKingInts = ensureIntBuf(pullKingInts, counts.kingdoms * 3)
 
-        val entOk = NativeSimBridge.nativePullWorldEntities(
-            rInts, rFloats, sInts, sFloats, wInts, wFloats,
-            vInts, vFloats, fInts, fFloats,
-            siteInts, siteMasks, siteFloats, denInts, denFloats, kingInts
-        )
-        if (entOk) {
-            resources.clear()
-            for (i in 0 until counts.resources) {
-                val rType = ResourceType.entries.getOrNull(rInts[i * 4 + 1]) ?: continue
-                resources.add(
-                    ResourceNode(
-                        id = rInts[i * 4],
-                        type = rType,
-                        x = rFloats[i * 3],
-                        y = rFloats[i * 3 + 1],
-                        amount = rInts[i * 4 + 2],
-                        maxAmount = rInts[i * 4 + 3],
-                        regrowTimer = rFloats[i * 3 + 2]
+            val entOk = NativeSimBridge.nativePullWorldEntities(
+                pullResInts, pullResFloats, pullStInts, pullStFloats, pullWlInts, pullWlFloats,
+                pullVilInts, pullVilFloats, pullFireInts, pullFireFloats,
+                pullSiteInts, pullSiteMasks, pullSiteFloats, pullDenInts, pullDenFloats, pullKingInts
+            )
+            if (entOk) {
+                val rInts = pullResInts
+                val rFloats = pullResFloats
+                resources.clear()
+                for (i in 0 until counts.resources) {
+                    val rType = ResourceType.entries.getOrNull(rInts[i * 4 + 1]) ?: continue
+                    resources.add(
+                        ResourceNode(
+                            id = rInts[i * 4],
+                            type = rType,
+                            x = rFloats[i * 3],
+                            y = rFloats[i * 3 + 1],
+                            amount = rInts[i * 4 + 2],
+                            maxAmount = rInts[i * 4 + 3],
+                            regrowTimer = rFloats[i * 3 + 2]
+                        )
                     )
-                )
-            }
+                }
 
-            val oldStructMeta = HashMap<Int, Pair<String, String>>(structures.size)
-            for (st in structures) {
-                if (st.inscription.isNotBlank() || st.clanName.isNotBlank()) {
-                    oldStructMeta[st.id] = st.inscription to st.clanName
+                pullOldStructMeta.clear()
+                for (st in structures) {
+                    if (st.inscription.isNotBlank() || st.clanName.isNotBlank()) {
+                        pullOldStructMeta[st.id] = st.inscription to st.clanName
+                    }
+                }
+                val sInts = pullStInts
+                val sFloats = pullStFloats
+                structures.clear()
+                for (i in 0 until counts.structures) {
+                    val sId = sInts[i * 5]
+                    val sType = StructureType.entries.getOrNull(sInts[i * 5 + 1]) ?: continue
+                    val metaPair = pullOldStructMeta[sId]
+                    val ownerVal = sInts[i * 5 + 3]
+                    structures.add(
+                        Structure(
+                            id = sId,
+                            type = sType,
+                            x = sFloats[i * 5],
+                            y = sFloats[i * 5 + 1],
+                            durability = sFloats[i * 5 + 2],
+                            fuel = sFloats[i * 5 + 3],
+                            storedFood = sInts[i * 5 + 2],
+                            cropProgress = sFloats[i * 5 + 4],
+                            ownerId = if (ownerVal > 0) ownerVal else null,
+                            villageId = sInts[i * 5 + 4],
+                            inscription = metaPair?.first ?: "",
+                            clanName = metaPair?.second ?: ""
+                        )
+                    )
+                }
+
+                val wInts = pullWlInts
+                val wFloats = pullWlFloats
+                wildlife.clear()
+                for (i in 0 until counts.wildlife) {
+                    val kind = WildlifeKind.entries.getOrNull(wInts[i * 2 + 1]) ?: continue
+                    wildlife.add(
+                        Wildlife(
+                            id = wInts[i * 2],
+                            kind = kind,
+                            x = wFloats[i * 7],
+                            y = wFloats[i * 7 + 1],
+                            targetX = wFloats[i * 7 + 2],
+                            targetY = wFloats[i * 7 + 3],
+                            health = wFloats[i * 7 + 4],
+                            hunger = wFloats[i * 7 + 5],
+                            aiTimer = wFloats[i * 7 + 6]
+                        )
+                    )
+                }
+
+                pullOldVillages.clear()
+                for (v in villages) pullOldVillages[v.id] = v
+                val vInts = pullVilInts
+                val vFloats = pullVilFloats
+                villages.clear()
+                for (i in 0 until counts.villages) {
+                    val vid = vInts[i * 4]
+                    val prev = pullOldVillages[vid]
+                    val chiefVal = vInts[i * 4 + 2]
+                    val kVal = vInts[i * 4 + 3]
+                    villages.add(
+                        VillageInfo(
+                            id = vid,
+                            name = prev?.name ?: pickNewVillageName(vid),
+                            centerX = vFloats[i * 3],
+                            centerY = vFloats[i * 3 + 1],
+                            founderName = prev?.founderName ?: trBg("Pioneers", "Perintis"),
+                            foundedYear = vInts[i * 4 + 1],
+                            chiefId = if (chiefVal > 0) chiefVal else null,
+                            festivalTimer = vFloats[i * 3 + 2],
+                            festivalReason = prev?.festivalReason ?: "",
+                            kingdomId = if (kVal > 0) kVal else null
+                        )
+                    )
+                }
+
+                val fInts = pullFireInts
+                val fFloats = pullFireFloats
+                wildfires.clear()
+                for (i in 0 until counts.wildfires) {
+                    wildfires.add(
+                        FireSpot(
+                            id = fInts[i],
+                            x = fFloats[i * 4],
+                            y = fFloats[i * 4 + 1],
+                            intensity = fFloats[i * 4 + 2],
+                            lifeSec = fFloats[i * 4 + 3]
+                        )
+                    )
+                }
+
+                pullOldSites.clear()
+                for (ms in mysterySites) pullOldSites[ms.id] = ms
+                val siteInts = pullSiteInts
+                val siteMasks = pullSiteMasks
+                val siteFloats = pullSiteFloats
+                mysterySites.clear()
+                for (i in 0 until counts.sites) {
+                    val msid = siteInts[i * 4]
+                    val msType = MysterySiteType.entries.getOrNull(siteInts[i * 4 + 1]) ?: MysterySiteType.GUA_PURBA
+                    val prev = pullOldSites[msid]
+                    mysterySites.add(
+                        MysterySite(
+                            id = msid,
+                            type = msType,
+                            x = siteFloats[i * 2],
+                            y = siteFloats[i * 2 + 1],
+                            discovered = siteInts[i * 4 + 2] != 0,
+                            discoveredBy = prev?.discoveredBy ?: "",
+                            discoveredYear = siteInts[i * 4 + 3],
+                            knownByVillagesMask = siteMasks[i]
+                        )
+                    )
+                }
+
+                val denInts = pullDenInts
+                val denFloats = pullDenFloats
+                predatorDens.clear()
+                for (i in 0 until counts.dens) {
+                    predatorDens.add(
+                        PredatorDen(
+                            id = denInts[i * 2],
+                            x = denFloats[i * 4],
+                            y = denFloats[i * 4 + 1],
+                            hp = denFloats[i * 4 + 2],
+                            spawnCooldown = denFloats[i * 4 + 3],
+                            discoveredMask = denInts[i * 2 + 1]
+                        )
+                    )
+                }
+
+                pullOldKings.clear()
+                for (k in kingdoms) pullOldKings[k.id] = k
+                val kingInts = pullKingInts
+                kingdoms.clear()
+                for (i in 0 until counts.kingdoms) {
+                    val kid = kingInts[i * 3]
+                    val capVid = kingInts[i * 3 + 1]
+                    val prev = pullOldKings[kid]
+                    val (kName, kCol) = if (prev != null) {
+                        prev.name to prev.colorHex
+                    } else {
+                        pickNewKingdomName(kid, getVillageName(capVid))
+                    }
+                    kingdoms.add(
+                        KingdomInfo(
+                            id = kid,
+                            name = kName,
+                            colorHex = kCol,
+                            capitalVillageId = capVid,
+                            foundedYear = kingInts[i * 3 + 2]
+                        )
+                    )
                 }
             }
-            structures.clear()
-            for (i in 0 until counts.structures) {
-                val sId = sInts[i * 5]
-                val sType = StructureType.entries.getOrNull(sInts[i * 5 + 1]) ?: continue
-                val metaPair = oldStructMeta[sId]
-                val ownerVal = sInts[i * 5 + 3]
-                structures.add(
-                    Structure(
-                        id = sId,
-                        type = sType,
-                        x = sFloats[i * 5],
-                        y = sFloats[i * 5 + 1],
-                        durability = sFloats[i * 5 + 2],
-                        fuel = sFloats[i * 5 + 3],
-                        storedFood = sInts[i * 5 + 2],
-                        cropProgress = sFloats[i * 5 + 4],
-                        ownerId = if (ownerVal > 0) ownerVal else null,
-                        villageId = sInts[i * 5 + 4],
-                        inscription = metaPair?.first ?: "",
-                        clanName = metaPair?.second ?: ""
+        } else {
+            // Frame pantas 60fps: hanya tarik haiwan liar & kebakaran padang
+            pullWlInts = ensureIntBuf(pullWlInts, counts.wildlife * 2)
+            pullWlFloats = ensureFloatBuf(pullWlFloats, counts.wildlife * 7)
+            pullFireInts = ensureIntBuf(pullFireInts, counts.wildfires)
+            pullFireFloats = ensureFloatBuf(pullFireFloats, counts.wildfires * 4)
+            if (NativeSimBridge.nativePullDynamicEntities(pullWlInts, pullWlFloats, pullFireInts, pullFireFloats)) {
+                val wInts = pullWlInts
+                val wFloats = pullWlFloats
+                wildlife.clear()
+                for (i in 0 until counts.wildlife) {
+                    val kind = WildlifeKind.entries.getOrNull(wInts[i * 2 + 1]) ?: continue
+                    wildlife.add(
+                        Wildlife(
+                            id = wInts[i * 2],
+                            kind = kind,
+                            x = wFloats[i * 7],
+                            y = wFloats[i * 7 + 1],
+                            targetX = wFloats[i * 7 + 2],
+                            targetY = wFloats[i * 7 + 3],
+                            health = wFloats[i * 7 + 4],
+                            hunger = wFloats[i * 7 + 5],
+                            aiTimer = wFloats[i * 7 + 6]
+                        )
                     )
-                )
-            }
-
-            wildlife.clear()
-            for (i in 0 until counts.wildlife) {
-                val kind = WildlifeKind.entries.getOrNull(wInts[i * 2 + 1]) ?: continue
-                wildlife.add(
-                    Wildlife(
-                        id = wInts[i * 2],
-                        kind = kind,
-                        x = wFloats[i * 7],
-                        y = wFloats[i * 7 + 1],
-                        targetX = wFloats[i * 7 + 2],
-                        targetY = wFloats[i * 7 + 3],
-                        health = wFloats[i * 7 + 4],
-                        hunger = wFloats[i * 7 + 5],
-                        aiTimer = wFloats[i * 7 + 6]
-                    )
-                )
-            }
-
-            val oldVillages = villages.associateBy { it.id }
-            villages.clear()
-            for (i in 0 until counts.villages) {
-                val vid = vInts[i * 4]
-                val prev = oldVillages[vid]
-                val chiefVal = vInts[i * 4 + 2]
-                val kVal = vInts[i * 4 + 3]
-                villages.add(
-                    VillageInfo(
-                        id = vid,
-                        name = prev?.name ?: pickNewVillageName(vid),
-                        centerX = vFloats[i * 3],
-                        centerY = vFloats[i * 3 + 1],
-                        founderName = prev?.founderName ?: trBg("Pioneers", "Perintis"),
-                        foundedYear = vInts[i * 4 + 1],
-                        chiefId = if (chiefVal > 0) chiefVal else null,
-                        festivalTimer = vFloats[i * 3 + 2],
-                        festivalReason = prev?.festivalReason ?: "",
-                        kingdomId = if (kVal > 0) kVal else null
-                    )
-                )
-            }
-
-            wildfires.clear()
-            for (i in 0 until counts.wildfires) {
-                wildfires.add(
-                    FireSpot(
-                        id = fInts[i],
-                        x = fFloats[i * 4],
-                        y = fFloats[i * 4 + 1],
-                        intensity = fFloats[i * 4 + 2],
-                        lifeSec = fFloats[i * 4 + 3]
-                    )
-                )
-            }
-
-            val oldSites = mysterySites.associateBy { it.id }
-            mysterySites.clear()
-            for (i in 0 until counts.sites) {
-                val msid = siteInts[i * 4]
-                val msType = MysterySiteType.entries.getOrNull(siteInts[i * 4 + 1]) ?: MysterySiteType.GUA_PURBA
-                val prev = oldSites[msid]
-                mysterySites.add(
-                    MysterySite(
-                        id = msid,
-                        type = msType,
-                        x = siteFloats[i * 2],
-                        y = siteFloats[i * 2 + 1],
-                        discovered = siteInts[i * 4 + 2] != 0,
-                        discoveredBy = prev?.discoveredBy ?: "",
-                        discoveredYear = siteInts[i * 4 + 3],
-                        knownByVillagesMask = siteMasks[i]
-                    )
-                )
-            }
-
-            predatorDens.clear()
-            for (i in 0 until counts.dens) {
-                predatorDens.add(
-                    PredatorDen(
-                        id = denInts[i * 2],
-                        x = denFloats[i * 4],
-                        y = denFloats[i * 4 + 1],
-                        hp = denFloats[i * 4 + 2],
-                        spawnCooldown = denFloats[i * 4 + 3],
-                        discoveredMask = denInts[i * 2 + 1]
-                    )
-                )
-            }
-
-            val oldKings = kingdoms.associateBy { it.id }
-            kingdoms.clear()
-            for (i in 0 until counts.kingdoms) {
-                val kid = kingInts[i * 3]
-                val capVid = kingInts[i * 3 + 1]
-                val prev = oldKings[kid]
-                val (kName, kCol) = if (prev != null) {
-                    prev.name to prev.colorHex
-                } else {
-                    pickNewKingdomName(kid, getVillageName(capVid))
                 }
-                kingdoms.add(
-                    KingdomInfo(
-                        id = kid,
-                        name = kName,
-                        colorHex = kCol,
-                        capitalVillageId = capVid,
-                        foundedYear = kingInts[i * 3 + 2]
+                val fInts = pullFireInts
+                val fFloats = pullFireFloats
+                wildfires.clear()
+                for (i in 0 until counts.wildfires) {
+                    wildfires.add(
+                        FireSpot(
+                            id = fInts[i],
+                            x = fFloats[i * 4],
+                            y = fFloats[i * 4 + 1],
+                            intensity = fFloats[i * 4 + 2],
+                            lifeSec = fFloats[i * 4 + 3]
+                        )
                     )
-                )
+                }
             }
         }
 
-        // 2. Tarik jambatan siap & denai tapak kaki jarang
-        val bridgeCap = counts.bridgeIds.coerceAtLeast(0)
-        val fpCap = counts.footpathNonZero.coerceAtLeast(0)
-        if (bridgeCap > 0 || fpCap > 0) {
-            val brArr = IntArray(bridgeCap)
-            val fpIdxArr = IntArray(fpCap)
-            val fpValArr = ByteArray(fpCap)
-            if (NativeSimBridge.nativePullBridgeAndFootpaths(brArr, fpIdxArr, fpValArr)) {
-                val prevBrCount = completedBridgeSegmentIds.size
-                if (bridgeCap != prevBrCount || brArr.any { it !in completedBridgeSegmentIds }) {
-                    completedBridgeSegmentIds.clear()
-                    for (bid in brArr) if (bid > 0) completedBridgeSegmentIds.add(bid)
-                    rebuildBridgeConnectivity()
+        // 2. Tarik jambatan siap & denai tapak kaki hanya secara berkala (~2s, jambatan siap, offline atau save)
+        if (includeFootpaths) {
+            val bridgeCap = counts.bridgeIds.coerceAtLeast(0)
+            val fpCap = counts.footpathNonZero.coerceAtLeast(0)
+            if (bridgeCap > 0 || fpCap > 0) {
+                pullBrArr = ensureIntBuf(pullBrArr, bridgeCap)
+                pullFpIdxArr = ensureIntBuf(pullFpIdxArr, fpCap)
+                pullFpValArr = ensureByteBuf(pullFpValArr, fpCap)
+                if (NativeSimBridge.nativePullBridgeAndFootpaths(pullBrArr, pullFpIdxArr, pullFpValArr)) {
+                    val prevBrCount = completedBridgeSegmentIds.size
+                    var brChanged = bridgeCap != prevBrCount
+                    if (!brChanged) {
+                        for (bi in 0 until bridgeCap) {
+                            if (pullBrArr[bi] !in completedBridgeSegmentIds) {
+                                brChanged = true
+                                break
+                            }
+                        }
+                    }
+                    if (brChanged) {
+                        completedBridgeSegmentIds.clear()
+                        for (bi in 0 until bridgeCap) {
+                            val bid = pullBrArr[bi]
+                            if (bid > 0) completedBridgeSegmentIds.add(bid)
+                        }
+                        rebuildBridgeConnectivity()
+                    }
+                    var fpChanged = false
+                    for (i in 0 until fpCap) {
+                        val idx = pullFpIdxArr[i]
+                        val nv = pullFpValArr[i]
+                        if (idx in footpaths.indices && footpaths[idx] != nv) {
+                            footpaths[idx] = nv
+                            fpChanged = true
+                        }
+                    }
+                    if (fpChanged) footpathRenderVersion++
                 }
-                for (i in 0 until fpCap) {
-                    val idx = fpIdxArr[i]
-                    if (idx in footpaths.indices) footpaths[idx] = fpValArr[i]
-                }
+            } else if (completedBridgeSegmentIds.isNotEmpty()) {
+                completedBridgeSegmentIds.clear()
+                completedBridgeCrossings.clear()
+                cachedBridgeCount = 0
             }
-        } else if (completedBridgeSegmentIds.isNotEmpty()) {
-            completedBridgeSegmentIds.clear()
-            completedBridgeCrossings.clear()
-            cachedBridgeCount = 0
         }
 
-        // 3. Tarik semua SettlerState padat & kekalkan identiti Kotlin (nama, warna, diari, gelaran)
-        val oldMap = HashMap<Int, Settler>(settlers.size)
+        // 3. Tarik semua SettlerState padat guna penimbal boleh kitar semula (sifar alokasi array/map!)
+        val oldMap = pullOldSettlerMap
+        oldMap.clear()
         for (s in settlers) oldMap[s.id] = s
 
         val stI = NativeSimBridge.SETTLER_INT_STRIDE
         val stF = NativeSimBridge.SETTLER_FLOAT_STRIDE
         val itemCnt = ItemType.entries.size
-        val setInts = IntArray(counts.settlers * stI)
-        val setFloats = FloatArray(counts.settlers * stF)
-        val setInvs = IntArray(counts.settlers * itemCnt)
+        pullSetInts = ensureIntBuf(pullSetInts, counts.settlers * stI)
+        pullSetFloats = ensureFloatBuf(pullSetFloats, counts.settlers * stF)
+        pullSetInvs = ensureIntBuf(pullSetInvs, counts.settlers * itemCnt)
+        val setInts = pullSetInts
+        val setFloats = pullSetFloats
+        val setInvs = pullSetInvs
         val pulled = NativeSimBridge.nativePullSettlers(setInts, setFloats, setInvs)
 
-        val clothesPalette = listOf(0xFF4A7C59, 0xFF6B705C, 0xFF8D6E63, 0xFF5C6B73, 0xFFB07D62, 0xFF52796F, 0xFF7F5539, 0xFF6D597A)
-        val skinPalette = listOf(0xFFD9A679, 0xFFC68E62, 0xFFE3B78F, 0xFFB57C52)
-        val seenIds = hashSetOf<Int>()
-        val nextSettlers = ArrayList<Settler>(pulled.coerceAtLeast(0))
+        val clothesPalette = PULL_CLOTHES_PALETTE
+        val skinPalette = PULL_SKIN_PALETTE
+        val seenIds = pullSeenIds
+        seenIds.clear()
+        val nextSettlers = pullNextSettlers
+        nextSettlers.clear()
 
         if (pulled > 0) {
             for (i in 0 until pulled) {
@@ -1562,10 +1764,14 @@ class WorldEngine(
 
         // 4. Tarik hubungan respect & affinity bila perlu (save, offline catch-up, atau setiap ~3s)
         if (includeRelations && counts.relations > 0) {
-            val owners = IntArray(counts.relations)
-            val targets = IntArray(counts.relations)
-            val vals = FloatArray(counts.relations)
-            val kinds = ByteArray(counts.relations)
+            pullRelOwners = ensureIntBuf(pullRelOwners, counts.relations)
+            pullRelTargets = ensureIntBuf(pullRelTargets, counts.relations)
+            pullRelVals = ensureFloatBuf(pullRelVals, counts.relations)
+            pullRelKinds = ensureByteBuf(pullRelKinds, counts.relations)
+            val owners = pullRelOwners
+            val targets = pullRelTargets
+            val vals = pullRelVals
+            val kinds = pullRelKinds
             val got = NativeSimBridge.nativePullRelations(owners, targets, vals, kinds)
             if (got >= 0) {
                 for (s in settlers) {
@@ -1627,6 +1833,7 @@ class WorldEngine(
                 }
             }
             RustEventCode.SETTLER_DIED -> {
+                forceFullEntityPull = true
                 val dead = removedMap[ev.actorId] ?: settlerLookup(ev.actorId)
                 if (dead != null) {
                     if (ev.extra1 > 0) dead.causeOfDeath = causeStringFromCode(ev.extra1)
@@ -1669,6 +1876,8 @@ class WorldEngine(
                 chronicle.recordRustEvent(ev, this, settlerLookup)
             }
             RustEventCode.STRUCT_BUILT, RustEventCode.BRIDGE_COMPLETED -> {
+                forceFullEntityPull = true
+                if (ev.code == RustEventCode.BRIDGE_COMPLETED) forceFootpathPull = true
                 if (spawnVisuals) {
                     spawnFloatingIcon(if (ev.code == RustEventCode.BRIDGE_COMPLETED) "🌉" else "🏗️", ev.x, ev.y)
                     if (ev.extra2 != 0 || ev.code == RustEventCode.BRIDGE_COMPLETED) playDiscoverySound()
@@ -1736,6 +1945,7 @@ class WorldEngine(
                 clanName = dead.clanName
             )
         )
+        pruneExcessGravestones()
         markStructuresDirty()
     }
 
@@ -5500,7 +5710,13 @@ class WorldEngine(
     @Synchronized
     fun exportStateJson(): JSONObject {
         if (useRustPureMicro && rustSyncedOnce && !rustNeedsResync) {
-            pullFullStateFromRust(includeRelations = true, processEvents = false, spawnVisuals = false)
+            pullFullStateFromRust(
+                includeWorldEntities = true,
+                includeFootpaths = true,
+                includeRelations = true,
+                processEvents = false,
+                spawnVisuals = false
+            )
         }
         return JSONObject().apply {
             put("formatVersion", 3)
@@ -5636,6 +5852,7 @@ class WorldEngine(
             spawnPredatorDens(upgradeRng, v1?.centerX ?: (gridSize / 2f), v1?.centerY ?: (gridSize / 2f))
         }
         NativeSimBridge.setTerrain(gridSize, terrain)
+        pruneExcessGravestones()
         cleanupScatteredBridges()
         sanitizeStructuresAndSettlersOutOfWater()
         reorganizeStrayBuildings()
@@ -5646,6 +5863,9 @@ class WorldEngine(
         rustDynastyClanId = 0
         rustStageDeclineYears = 0
         rustLastEvaluatedYear = currentYear
+        forceFullEntityPull = true
+        forceFootpathPull = true
+        footpathRenderVersion++
         rustSyncedOnce = false
         rustNeedsResync = true
         rebuildSettlerIndex()

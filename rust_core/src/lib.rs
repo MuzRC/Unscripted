@@ -29,7 +29,7 @@ pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeEn
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jint {
-    6
+    7
 }
 
 /// Inisialisasi penuh WorldState (Fasa R1) daripada konfigurasi, jam dunia, terrain, bioma & denai.
@@ -426,6 +426,7 @@ pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeSy
         });
     }
 
+    ws.prune_excess_gravestones();
     ws.rebuild_resource_grid();
     ws.rebuild_structure_grid();
     ws.rebuild_wildlife_grid();
@@ -1140,7 +1141,7 @@ pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeGe
         None => return 0,
     };
 
-    let fp_nz = ws.footpaths.iter().filter(|&&v| v > 1).count() as i32;
+    let fp_nz = ws.footpath_non_zero_count;
     let rel_cnt: usize = ws
         .settlers
         .iter()
@@ -1646,6 +1647,68 @@ pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativePu
             || env.set_byte_array_region(&out_fp_val_arr, 0, &fp_val).is_err())
     {
         return 0;
+    }
+    1
+}
+
+
+/// Fasa R8: Tarik entiti dinamik ringan sahaja (haiwan liar & kebakaran padang) untuk frame 60fps tanpa tarik sumber/struktur.
+#[no_mangle]
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativePullDynamicEntities(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    wl_ints_arr: JIntArray<'_>,
+    wl_floats_arr: JFloatArray<'_>,
+    fire_ints_arr: JIntArray<'_>,
+    fire_floats_arr: JFloatArray<'_>,
+) -> jboolean {
+    let guard = match WORLD_STATE.lock() {
+        Ok(g) => g,
+        Err(_) => return 0,
+    };
+    let ws = match guard.as_ref() {
+        Some(w) => w,
+        None => return 0,
+    };
+
+    let wc = ws.wildlife.len();
+    if wc > 0 {
+        let mut w_i = vec![0i32; wc * 2];
+        let mut w_f = vec![0f32; wc * 7];
+        for (i, w) in ws.wildlife.iter().enumerate() {
+            w_i[i * 2] = w.id;
+            w_i[i * 2 + 1] = w.kind as i32;
+            w_f[i * 7] = w.x;
+            w_f[i * 7 + 1] = w.y;
+            w_f[i * 7 + 2] = w.target_x;
+            w_f[i * 7 + 3] = w.target_y;
+            w_f[i * 7 + 4] = w.health;
+            w_f[i * 7 + 5] = w.hunger;
+            w_f[i * 7 + 6] = w.ai_timer;
+        }
+        if env.set_int_array_region(&wl_ints_arr, 0, &w_i).is_err()
+            || env.set_float_array_region(&wl_floats_arr, 0, &w_f).is_err()
+        {
+            return 0;
+        }
+    }
+
+    let fc = ws.wildfires.len();
+    if fc > 0 {
+        let mut f_i = vec![0i32; fc];
+        let mut f_f = vec![0f32; fc * 4];
+        for (i, f) in ws.wildfires.iter().enumerate() {
+            f_i[i] = f.id;
+            f_f[i * 4] = f.x;
+            f_f[i * 4 + 1] = f.y;
+            f_f[i * 4 + 2] = f.intensity;
+            f_f[i * 4 + 3] = f.life_sec;
+        }
+        if env.set_int_array_region(&fire_ints_arr, 0, &f_i).is_err()
+            || env.set_float_array_region(&fire_floats_arr, 0, &f_f).is_err()
+        {
+            return 0;
+        }
     }
     1
 }
