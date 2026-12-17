@@ -19,8 +19,8 @@ use crate::world::WorldState;
 
 pub static WORLD_STATE: Mutex<Option<WorldState>> = Mutex::new(None);
 
-const SETTLER_INT_STRIDE: usize = 21;
-const SETTLER_FLOAT_STRIDE: usize = 17;
+const SETTLER_INT_STRIDE: usize = 25;
+const SETTLER_FLOAT_STRIDE: usize = 19;
 const EVENT_INT_STRIDE: usize = 8;
 const EVENT_FLOAT_STRIDE: usize = 2;
 
@@ -29,7 +29,7 @@ pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeEn
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jint {
-    4
+    5
 }
 
 /// Inisialisasi penuh WorldState (Fasa R1) daripada konfigurasi, jam dunia, terrain, bioma & denai.
@@ -215,11 +215,11 @@ pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeSy
             traits_locked: (flags & 2) != 0,
             childhood_upbringing_score: floats[fo + 15],
             is_chief: (flags & 4) != 0,
-            migration_target_x: -1.0,
-            migration_target_y: -1.0,
-            caravan_target_village_id: -1,
-            expedition_site_id: -1,
-            target_den_id: -1,
+            migration_target_x: floats[fo + 17],
+            migration_target_y: floats[fo + 18],
+            caravan_target_village_id: ints[io + 22],
+            expedition_site_id: ints[io + 23],
+            target_den_id: ints[io + 24],
             current_action: ints[io + 10].clamp(0, 25) as u8,
             decision_cooldown: floats[fo + 16],
             fail_counter: 0,
@@ -229,7 +229,7 @@ pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeSy
             target_settler_id: ints[io + 18],
             village_id: ints[io + 11],
             is_alive: (flags & 1) != 0,
-            cause_of_death_code: DEATH_UNKNOWN,
+            cause_of_death_code: ints[io + 21].clamp(0, 10) as u8,
             spouse_id: ints[io + 12],
             parent_ids: [ints[io + 13], ints[io + 14]],
             children_ids: Vec::new(),
@@ -976,4 +976,670 @@ pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeGe
     } else {
         0
     }
+}
+
+
+// ============================================================================
+// FASA R5: Penyelarasan Penuh Dua Hala (Sync Meta/Relations + Pull Full State)
+// ============================================================================
+
+/// Segerak metadata dunia tambahan ke Rust (kelahiran/kematian, bitmask penemuan, dinasti, activeEvent & mod headless).
+/// metaInts (min 10):
+///   [0]=totalBirths, [1]=totalDeaths, [2]=recentDeathsDecade, [3]=firstCraftsMask, [4]=firstStructsMask,
+///   [5]=dynastyClanId, [6]=stageDeclineYears, [7]=lastEvaluatedYear, [8]=activeEventType(-1 tiada), [9]=headless(0/1)
+/// metaFloats (min 4):
+///   [0]=activeEventRemainingSec, [1]=activeEventMaxDurationSec, [2]=activeEventX, [3]=activeEventY
+#[no_mangle]
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeSyncWorldMeta(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    meta_ints_arr: JIntArray<'_>,
+    meta_floats_arr: JFloatArray<'_>,
+) -> jboolean {
+    let i_len = env.get_array_length(&meta_ints_arr).unwrap_or(0) as usize;
+    let f_len = env.get_array_length(&meta_floats_arr).unwrap_or(0) as usize;
+    if i_len < 10 || f_len < 4 {
+        return 0;
+    }
+    let mut mi = vec![0i32; i_len];
+    let mut mf = vec![0f32; f_len];
+    if env.get_int_array_region(&meta_ints_arr, 0, &mut mi).is_err()
+        || env.get_float_array_region(&meta_floats_arr, 0, &mut mf).is_err()
+    {
+        return 0;
+    }
+    let mut guard = match WORLD_STATE.lock() {
+        Ok(g) => g,
+        Err(_) => return 0,
+    };
+    let ws = match guard.as_mut() {
+        Some(w) => w,
+        None => return 0,
+    };
+
+    ws.total_births = mi[0].max(0);
+    ws.total_deaths = mi[1].max(0);
+    ws.recent_deaths_decade = mi[2].max(0);
+    ws.first_discoveries_crafts_mask = mi[3] as u32;
+    ws.first_discoveries_structs_mask = mi[4] as u32;
+    ws.dynasty_clan_id = mi[5];
+    ws.stage_decline_years = mi[6].max(0);
+    ws.last_evaluated_year = mi[7].max(1);
+    ws.headless_mode = mi[9] != 0;
+    ws.active_event = if mi[8] >= 0 && mi[8] < EVENT_COUNT as i32 && mf[0] > 0.0 {
+        Some(ActiveEventState {
+            event_type: mi[8] as u8,
+            remaining_sec: mf[0],
+            max_duration_sec: mf[1].max(mf[0]),
+            epicentre_x: mf[2],
+            epicentre_y: mf[3],
+        })
+    } else {
+        None
+    };
+    1
+}
+
+/// Hidup/matikan mod headless (abaikan peristiwa importance < 5 semasa offline catch-up).
+#[no_mangle]
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeSetHeadlessMode(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    enabled: jboolean,
+) -> jboolean {
+    let mut guard = match WORLD_STATE.lock() {
+        Ok(g) => g,
+        Err(_) => return 0,
+    };
+    let ws = match guard.as_mut() {
+        Some(w) => w,
+        None => return 0,
+    };
+    ws.headless_mode = enabled != 0;
+    1
+}
+
+/// Segerak hubungan respect (kind=0) & affinity (kind=1) daripada Kotlin ke Rust.
+#[no_mangle]
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeSyncRelations(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    count: jint,
+    owner_ids_arr: JIntArray<'_>,
+    target_ids_arr: JIntArray<'_>,
+    values_arr: JFloatArray<'_>,
+    kinds_arr: JByteArray<'_>,
+) -> jboolean {
+    let n = count.max(0) as usize;
+    let mut guard = match WORLD_STATE.lock() {
+        Ok(g) => g,
+        Err(_) => return 0,
+    };
+    let ws = match guard.as_mut() {
+        Some(w) => w,
+        None => return 0,
+    };
+    for s in &mut ws.settlers {
+        s.respect.clear();
+        s.affinity.clear();
+    }
+    if n == 0 {
+        return 1;
+    }
+
+    let mut owners = vec![0i32; n];
+    let mut targets = vec![0i32; n];
+    let mut vals = vec![0f32; n];
+    let mut kinds = vec![0i8; n];
+    if env.get_int_array_region(&owner_ids_arr, 0, &mut owners).is_err()
+        || env.get_int_array_region(&target_ids_arr, 0, &mut targets).is_err()
+        || env.get_float_array_region(&values_arr, 0, &mut vals).is_err()
+        || env.get_byte_array_region(&kinds_arr, 0, &mut kinds).is_err()
+    {
+        return 0;
+    }
+
+    for i in 0..n {
+        if let Some(&idx) = ws.settler_id_to_idx.get(&owners[i]) {
+            if idx < ws.settlers.len() {
+                let s = &mut ws.settlers[idx];
+                if kinds[i] == 0 {
+                    if s.respect.len() < 96 {
+                        s.respect.push((targets[i], vals[i].clamp(0.0, 100.0)));
+                    }
+                } else if s.affinity.len() < 96 {
+                    s.affinity.push((targets[i], vals[i].clamp(-100.0, 100.0)));
+                }
+            }
+        }
+    }
+    1
+}
+
+/// Dapatkan saiz tepat semua penimbal sebelum menarik keadaan penuh daripada Rust.
+/// outInts (min 12):
+///   [0]=settlers, [1]=resources, [2]=structures, [3]=wildlife, [4]=villages, [5]=wildfires,
+///   [6]=sites, [7]=dens, [8]=kingdoms, [9]=footpathNonZero, [10]=bridgeIds, [11]=relationEntries
+#[no_mangle]
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeGetPullCounts(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    out_ints_arr: JIntArray<'_>,
+) -> jboolean {
+    let guard = match WORLD_STATE.lock() {
+        Ok(g) => g,
+        Err(_) => return 0,
+    };
+    let ws = match guard.as_ref() {
+        Some(w) => w,
+        None => return 0,
+    };
+
+    let fp_nz = ws.footpaths.iter().filter(|&&v| v > 1).count() as i32;
+    let rel_cnt: usize = ws
+        .settlers
+        .iter()
+        .map(|s| s.respect.len() + s.affinity.len())
+        .sum();
+    let counts: [i32; 12] = [
+        ws.settlers.len() as i32,
+        ws.resources.len() as i32,
+        ws.structures.len() as i32,
+        ws.wildlife.len() as i32,
+        ws.villages.len() as i32,
+        ws.wildfires.len() as i32,
+        ws.mystery_sites.len() as i32,
+        ws.predator_dens.len() as i32,
+        ws.kingdoms.len() as i32,
+        fp_nz,
+        ws.completed_bridge_ids.len() as i32,
+        rel_cnt as i32,
+    ];
+    if env.set_int_array_region(&out_ints_arr, 0, &counts).is_ok() {
+        1
+    } else {
+        0
+    }
+}
+
+/// Tarik metadata jam dunia, cuaca, era, dinasti, penemuan & peristiwa aktif daripada Rust.
+/// outInts (min 21), outDoubles (min 1), outFloats (min 5).
+#[no_mangle]
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativePullWorldMeta(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    out_ints_arr: JIntArray<'_>,
+    out_doubles_arr: jni::objects::JDoubleArray<'_>,
+    out_floats_arr: JFloatArray<'_>,
+) -> jboolean {
+    let guard = match WORLD_STATE.lock() {
+        Ok(g) => g,
+        Err(_) => return 0,
+    };
+    let ws = match guard.as_ref() {
+        Some(w) => w,
+        None => return 0,
+    };
+
+    let (ev_type, ev_rem, ev_max, ev_x, ev_y) = match &ws.active_event {
+        Some(ev) => (
+            ev.event_type as i32,
+            ev.remaining_sec,
+            ev.max_duration_sec,
+            ev.epicentre_x,
+            ev.epicentre_y,
+        ),
+        None => (-1, 0.0, 0.0, -1.0, -1.0),
+    };
+
+    let ints: [i32; 21] = [
+        ws.current_year,
+        ws.current_day,
+        ws.current_season as i32,
+        ws.current_weather as i32,
+        ws.temperature_c,
+        ws.civ_stage as i32,
+        ws.dynasty_number,
+        ws.dynasty_clan_id,
+        ws.dynasty_start_year,
+        ws.event_cooldown_days,
+        ws.next_entity_id,
+        ws.total_births,
+        ws.total_deaths,
+        ws.recent_deaths_decade,
+        ws.first_discoveries_crafts_mask as i32,
+        ws.first_discoveries_structs_mask as i32,
+        ws.stage_decline_years,
+        ws.last_evaluated_year,
+        ev_type,
+        ws.events.len() as i32,
+        if ws.headless_mode { 1 } else { 0 },
+    ];
+    let doubles: [f64; 1] = [ws.total_sim_seconds];
+    let floats: [f32; 5] = [ws.time_of_day, ev_rem, ev_max, ev_x, ev_y];
+
+    if env.set_int_array_region(&out_ints_arr, 0, &ints).is_err()
+        || env.set_double_array_region(&out_doubles_arr, 0, &doubles).is_err()
+        || env.set_float_array_region(&out_floats_arr, 0, &floats).is_err()
+    {
+        return 0;
+    }
+    1
+}
+
+/// Tarik semua SettlerState padat daripada Rust ke Kotlin.
+#[no_mangle]
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativePullSettlers(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    out_ints_arr: JIntArray<'_>,
+    out_floats_arr: JFloatArray<'_>,
+    out_inv_arr: JIntArray<'_>,
+) -> jint {
+    let guard = match WORLD_STATE.lock() {
+        Ok(g) => g,
+        Err(_) => return -1,
+    };
+    let ws = match guard.as_ref() {
+        Some(w) => w,
+        None => return -1,
+    };
+
+    let cap_i = (env.get_array_length(&out_ints_arr).unwrap_or(0).max(0) as usize) / SETTLER_INT_STRIDE;
+    let cap_f = (env.get_array_length(&out_floats_arr).unwrap_or(0).max(0) as usize) / SETTLER_FLOAT_STRIDE;
+    let cap_v = (env.get_array_length(&out_inv_arr).unwrap_or(0).max(0) as usize) / ITEM_COUNT;
+    let take = ws.settlers.len().min(cap_i).min(cap_f).min(cap_v);
+    if take == 0 {
+        return 0;
+    }
+
+    let mut ints = vec![0i32; take * SETTLER_INT_STRIDE];
+    let mut floats = vec![0f32; take * SETTLER_FLOAT_STRIDE];
+    let mut invs = vec![0i32; take * ITEM_COUNT];
+
+    for i in 0..take {
+        let s = &ws.settlers[i];
+        let io = i * SETTLER_INT_STRIDE;
+        let fo = i * SETTLER_FLOAT_STRIDE;
+        let vo = i * ITEM_COUNT;
+
+        let mut flags = 0i32;
+        if s.is_alive {
+            flags |= 1;
+        }
+        if s.traits_locked {
+            flags |= 2;
+        }
+        if s.is_chief {
+            flags |= 4;
+        }
+        let packed_stats = (s.hunts_completed.min(1023) as i32)
+            | ((s.crafts_created.min(1023) as i32) << 10)
+            | ((s.heals_given.min(1023) as i32) << 20);
+
+        ints[io] = s.id;
+        ints[io + 1] = s.gender as i32;
+        ints[io + 2] = s.generation as i32;
+        ints[io + 3] = s.iq as i32;
+        ints[io + 4] = s.traits_mask as i32;
+        ints[io + 5] = s.known_crafts_mask as i32;
+        ints[io + 6] = s.known_structs_mask as i32;
+        ints[io + 7] = s.equipped_tool as i32;
+        ints[io + 8] = s.ailment as i32;
+        ints[io + 9] = flags;
+        ints[io + 10] = s.current_action as i32;
+        ints[io + 11] = s.village_id;
+        ints[io + 12] = s.spouse_id;
+        ints[io + 13] = s.parent_ids[0];
+        ints[io + 14] = s.parent_ids[1];
+        ints[io + 15] = s.target_node_id;
+        ints[io + 16] = s.target_struct_id;
+        ints[io + 17] = s.target_wildlife_id;
+        ints[io + 18] = s.target_settler_id;
+        ints[io + 19] = packed_stats;
+        ints[io + 20] = s.clan_id;
+        ints[io + 21] = s.cause_of_death_code as i32;
+        ints[io + 22] = s.caravan_target_village_id;
+        ints[io + 23] = s.expedition_site_id;
+        ints[io + 24] = s.target_den_id;
+
+        floats[fo] = s.age_years;
+        floats[fo + 1] = s.x;
+        floats[fo + 2] = s.y;
+        floats[fo + 3] = s.target_x;
+        floats[fo + 4] = s.target_y;
+        floats[fo + 5] = s.anim_phase;
+        floats[fo + 6] = s.thirst;
+        floats[fo + 7] = s.hunger;
+        floats[fo + 8] = s.energy;
+        floats[fo + 9] = s.body_temp;
+        floats[fo + 10] = s.health;
+        floats[fo + 11] = s.morale;
+        floats[fo + 12] = s.curiosity;
+        floats[fo + 13] = s.ailment_severity;
+        floats[fo + 14] = s.pregnancy_timer;
+        floats[fo + 15] = s.childhood_upbringing_score;
+        floats[fo + 16] = s.decision_cooldown;
+        floats[fo + 17] = s.migration_target_x;
+        floats[fo + 18] = s.migration_target_y;
+
+        for k in 0..ITEM_COUNT {
+            invs[vo + k] = s.inventory[k] as i32;
+        }
+    }
+
+    if env.set_int_array_region(&out_ints_arr, 0, &ints).is_err()
+        || env.set_float_array_region(&out_floats_arr, 0, &floats).is_err()
+        || env.set_int_array_region(&out_inv_arr, 0, &invs).is_err()
+    {
+        return -1;
+    }
+    take as jint
+}
+
+/// Tarik semua hubungan respect (kind=0) & affinity (kind=1) daripada Rust ke Kotlin.
+#[no_mangle]
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativePullRelations(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    out_owners_arr: JIntArray<'_>,
+    out_targets_arr: JIntArray<'_>,
+    out_values_arr: JFloatArray<'_>,
+    out_kinds_arr: JByteArray<'_>,
+) -> jint {
+    let guard = match WORLD_STATE.lock() {
+        Ok(g) => g,
+        Err(_) => return -1,
+    };
+    let ws = match guard.as_ref() {
+        Some(w) => w,
+        None => return -1,
+    };
+
+    let cap = env
+        .get_array_length(&out_owners_arr)
+        .unwrap_or(0)
+        .max(0) as usize;
+    if cap == 0 {
+        return 0;
+    }
+
+    let mut owners = Vec::with_capacity(cap.min(2048));
+    let mut targets = Vec::with_capacity(cap.min(2048));
+    let mut values = Vec::with_capacity(cap.min(2048));
+    let mut kinds = Vec::with_capacity(cap.min(2048));
+
+    'done: for s in &ws.settlers {
+        if !s.is_alive {
+            continue;
+        }
+        for &(tid, val) in &s.respect {
+            if owners.len() >= cap {
+                break 'done;
+            }
+            owners.push(s.id);
+            targets.push(tid);
+            values.push(val);
+            kinds.push(0i8);
+        }
+        for &(tid, val) in &s.affinity {
+            if owners.len() >= cap {
+                break 'done;
+            }
+            owners.push(s.id);
+            targets.push(tid);
+            values.push(val);
+            kinds.push(1i8);
+        }
+    }
+
+    let written = owners.len();
+    if written > 0
+        && (env.set_int_array_region(&out_owners_arr, 0, &owners).is_err()
+            || env.set_int_array_region(&out_targets_arr, 0, &targets).is_err()
+            || env.set_float_array_region(&out_values_arr, 0, &values).is_err()
+            || env.set_byte_array_region(&out_kinds_arr, 0, &kinds).is_err())
+    {
+        return -1;
+    }
+    written as jint
+}
+
+/// Tarik semua entiti dunia (sumber, struktur, haiwan, kampung, kebakaran, tapak misteri, sarang & kerajaan).
+#[no_mangle]
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativePullWorldEntities(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    res_ints_arr: JIntArray<'_>,
+    res_floats_arr: JFloatArray<'_>,
+    st_ints_arr: JIntArray<'_>,
+    st_floats_arr: JFloatArray<'_>,
+    wl_ints_arr: JIntArray<'_>,
+    wl_floats_arr: JFloatArray<'_>,
+    vil_ints_arr: JIntArray<'_>,
+    vil_floats_arr: JFloatArray<'_>,
+    fire_ints_arr: JIntArray<'_>,
+    fire_floats_arr: JFloatArray<'_>,
+    site_ints_arr: JIntArray<'_>,
+    site_masks_arr: JIntArray<'_>,
+    site_floats_arr: JFloatArray<'_>,
+    den_ints_arr: JIntArray<'_>,
+    den_floats_arr: JFloatArray<'_>,
+    king_ints_arr: JIntArray<'_>,
+) -> jboolean {
+    let guard = match WORLD_STATE.lock() {
+        Ok(g) => g,
+        Err(_) => return 0,
+    };
+    let ws = match guard.as_ref() {
+        Some(w) => w,
+        None => return 0,
+    };
+
+    let rc = ws.resources.len();
+    if rc > 0 {
+        let mut r_i = vec![0i32; rc * 4];
+        let mut r_f = vec![0f32; rc * 3];
+        for (i, r) in ws.resources.iter().enumerate() {
+            r_i[i * 4] = r.id;
+            r_i[i * 4 + 1] = r.res_type as i32;
+            r_i[i * 4 + 2] = r.amount as i32;
+            r_i[i * 4 + 3] = r.max_amount as i32;
+            r_f[i * 3] = r.x;
+            r_f[i * 3 + 1] = r.y;
+            r_f[i * 3 + 2] = r.regrow_timer;
+        }
+        if env.set_int_array_region(&res_ints_arr, 0, &r_i).is_err()
+            || env.set_float_array_region(&res_floats_arr, 0, &r_f).is_err()
+        {
+            return 0;
+        }
+    }
+
+    let sc = ws.structures.len();
+    if sc > 0 {
+        let mut s_i = vec![0i32; sc * 5];
+        let mut s_f = vec![0f32; sc * 5];
+        for (i, st) in ws.structures.iter().enumerate() {
+            s_i[i * 5] = st.id;
+            s_i[i * 5 + 1] = st.struct_type as i32;
+            s_i[i * 5 + 2] = st.stored_food;
+            s_i[i * 5 + 3] = st.owner_id;
+            s_i[i * 5 + 4] = st.village_id;
+            s_f[i * 5] = st.x;
+            s_f[i * 5 + 1] = st.y;
+            s_f[i * 5 + 2] = st.durability;
+            s_f[i * 5 + 3] = st.fuel;
+            s_f[i * 5 + 4] = st.crop_progress;
+        }
+        if env.set_int_array_region(&st_ints_arr, 0, &s_i).is_err()
+            || env.set_float_array_region(&st_floats_arr, 0, &s_f).is_err()
+        {
+            return 0;
+        }
+    }
+
+    let wc = ws.wildlife.len();
+    if wc > 0 {
+        let mut w_i = vec![0i32; wc * 2];
+        let mut w_f = vec![0f32; wc * 7];
+        for (i, w) in ws.wildlife.iter().enumerate() {
+            w_i[i * 2] = w.id;
+            w_i[i * 2 + 1] = w.kind as i32;
+            w_f[i * 7] = w.x;
+            w_f[i * 7 + 1] = w.y;
+            w_f[i * 7 + 2] = w.target_x;
+            w_f[i * 7 + 3] = w.target_y;
+            w_f[i * 7 + 4] = w.health;
+            w_f[i * 7 + 5] = w.hunger;
+            w_f[i * 7 + 6] = w.ai_timer;
+        }
+        if env.set_int_array_region(&wl_ints_arr, 0, &w_i).is_err()
+            || env.set_float_array_region(&wl_floats_arr, 0, &w_f).is_err()
+        {
+            return 0;
+        }
+    }
+
+    let vc = ws.villages.len();
+    if vc > 0 {
+        let mut v_i = vec![0i32; vc * 4];
+        let mut v_f = vec![0f32; vc * 3];
+        for (i, v) in ws.villages.iter().enumerate() {
+            v_i[i * 4] = v.id;
+            v_i[i * 4 + 1] = v.founded_year;
+            v_i[i * 4 + 2] = v.chief_id;
+            v_i[i * 4 + 3] = v.kingdom_id;
+            v_f[i * 3] = v.center_x;
+            v_f[i * 3 + 1] = v.center_y;
+            v_f[i * 3 + 2] = v.festival_timer;
+        }
+        if env.set_int_array_region(&vil_ints_arr, 0, &v_i).is_err()
+            || env.set_float_array_region(&vil_floats_arr, 0, &v_f).is_err()
+        {
+            return 0;
+        }
+    }
+
+    let fc = ws.wildfires.len();
+    if fc > 0 {
+        let mut f_i = vec![0i32; fc];
+        let mut f_f = vec![0f32; fc * 4];
+        for (i, f) in ws.wildfires.iter().enumerate() {
+            f_i[i] = f.id;
+            f_f[i * 4] = f.x;
+            f_f[i * 4 + 1] = f.y;
+            f_f[i * 4 + 2] = f.intensity;
+            f_f[i * 4 + 3] = f.life_sec;
+        }
+        if env.set_int_array_region(&fire_ints_arr, 0, &f_i).is_err()
+            || env.set_float_array_region(&fire_floats_arr, 0, &f_f).is_err()
+        {
+            return 0;
+        }
+    }
+
+    let msc = ws.mystery_sites.len();
+    if msc > 0 {
+        let mut si = vec![0i32; msc * 4];
+        let mut sm = vec![0i32; msc];
+        let mut sf = vec![0f32; msc * 2];
+        for (i, ms) in ws.mystery_sites.iter().enumerate() {
+            si[i * 4] = ms.id;
+            si[i * 4 + 1] = ms.site_type as i32;
+            si[i * 4 + 2] = if ms.discovered { 1 } else { 0 };
+            si[i * 4 + 3] = ms.discovered_year;
+            sm[i] = ms.known_by_villages_mask as i32;
+            sf[i * 2] = ms.x;
+            sf[i * 2 + 1] = ms.y;
+        }
+        if env.set_int_array_region(&site_ints_arr, 0, &si).is_err()
+            || env.set_int_array_region(&site_masks_arr, 0, &sm).is_err()
+            || env.set_float_array_region(&site_floats_arr, 0, &sf).is_err()
+        {
+            return 0;
+        }
+    }
+
+    let dc = ws.predator_dens.len();
+    if dc > 0 {
+        let mut di = vec![0i32; dc * 2];
+        let mut df = vec![0f32; dc * 4];
+        for (i, d) in ws.predator_dens.iter().enumerate() {
+            di[i * 2] = d.id;
+            di[i * 2 + 1] = d.discovered_mask as i32;
+            df[i * 4] = d.x;
+            df[i * 4 + 1] = d.y;
+            df[i * 4 + 2] = d.hp;
+            df[i * 4 + 3] = d.spawn_cooldown;
+        }
+        if env.set_int_array_region(&den_ints_arr, 0, &di).is_err()
+            || env.set_float_array_region(&den_floats_arr, 0, &df).is_err()
+        {
+            return 0;
+        }
+    }
+
+    let kc = ws.kingdoms.len();
+    if kc > 0 {
+        let mut ki = vec![0i32; kc * 3];
+        for (i, k) in ws.kingdoms.iter().enumerate() {
+            ki[i * 3] = k.id;
+            ki[i * 3 + 1] = k.capital_village_id;
+            ki[i * 3 + 2] = k.founded_year;
+        }
+        if env.set_int_array_region(&king_ints_arr, 0, &ki).is_err() {
+            return 0;
+        }
+    }
+    1
+}
+
+/// Tarik ID segmen jambatan lengkap dan indeks jarang denai kaki (footpaths > 1) daripada Rust.
+#[no_mangle]
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativePullBridgeAndFootpaths(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    out_bridge_ids_arr: JIntArray<'_>,
+    out_fp_idx_arr: JIntArray<'_>,
+    out_fp_val_arr: JByteArray<'_>,
+) -> jboolean {
+    let guard = match WORLD_STATE.lock() {
+        Ok(g) => g,
+        Err(_) => return 0,
+    };
+    let ws = match guard.as_ref() {
+        Some(w) => w,
+        None => return 0,
+    };
+
+    let b_cap = env.get_array_length(&out_bridge_ids_arr).unwrap_or(0).max(0) as usize;
+    let b_take = ws.completed_bridge_ids.len().min(b_cap);
+    if b_take > 0
+        && env
+            .set_int_array_region(&out_bridge_ids_arr, 0, &ws.completed_bridge_ids[..b_take])
+            .is_err()
+    {
+        return 0;
+    }
+
+    let fp_cap = env.get_array_length(&out_fp_idx_arr).unwrap_or(0).max(0) as usize;
+    let mut fp_idx = Vec::with_capacity(fp_cap.min(2048));
+    let mut fp_val = Vec::with_capacity(fp_cap.min(2048));
+    for (i, &val) in ws.footpaths.iter().enumerate() {
+        if val > 1 {
+            if fp_idx.len() >= fp_cap {
+                break;
+            }
+            fp_idx.push(i as i32);
+            fp_val.push(val);
+        }
+    }
+    if !fp_idx.is_empty()
+        && (env.set_int_array_region(&out_fp_idx_arr, 0, &fp_idx).is_err()
+            || env.set_byte_array_region(&out_fp_val_arr, 0, &fp_val).is_err())
+    {
+        return 0;
+    }
+    1
 }

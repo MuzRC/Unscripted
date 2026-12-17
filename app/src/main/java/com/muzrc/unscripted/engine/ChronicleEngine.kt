@@ -126,6 +126,11 @@ data class OfflineSessionRecord(
             "$macroDaysExecuted macro days + $microTicksExecuted micro ticks",
             "$macroDaysExecuted hari makro + $microTicksExecuted tick mikro"
         )
+    } else if (microTicksExecuted > 0) {
+        trBg(
+            "$microTicksExecuted pure micro ticks (dt=${dtStepSec}s)",
+            "$microTicksExecuted tick mikro tulen (dt=${dtStepSec}s)"
+        )
     } else {
         trBg(
             "$ticksExecuted ticks (dt=${dtStepSec}s)",
@@ -370,10 +375,16 @@ class ChronicleEngine {
     /**
      * Terjemahkan barisan peristiwa bernombor daripada teras Rust (RustSimEvent) kepada catatan Tawarikh dwibahasa.
      */
-    fun recordRustEvent(ev: RustSimEvent, engine: WorldEngine) {
-        val actorName = engine.findSettlerById(ev.actorId)?.displayName
+    fun recordRustEvent(
+        ev: RustSimEvent,
+        engine: WorldEngine,
+        settlerLookup: ((Int) -> Settler?)? = null
+    ) {
+        val actorName = settlerLookup?.invoke(ev.actorId)?.displayName
+            ?: engine.findSettlerById(ev.actorId)?.displayName
             ?: trBg("A settler", "Seorang penduduk")
-        val targetName = engine.findSettlerById(ev.targetId)?.displayName
+        val targetName = settlerLookup?.invoke(ev.targetId)?.displayName
+            ?: engine.findSettlerById(ev.targetId)?.displayName
             ?: trBg("another settler", "penduduk lain")
         val text: String? = when (ev.code) {
             RustEventCode.WILDFIRE_STARTED -> trBg(
@@ -489,6 +500,63 @@ class ChronicleEngine {
                 "👑 A new ruling house ascended to establish Dynasty ${engine.toRoman(ev.extra1)}!",
                 "👑 Wangsa penguasa baharu menaiki takhta memulakan Dinasti ${engine.toRoman(ev.extra1)}!"
             )
+            RustEventCode.SEASON_DROUGHT_ENDED -> trBg(
+                "🌧️ The harsh Dry Season has ended — fresh rains return to the valley.",
+                "🌧️ Musim Kemarau panjang telah berakhir — hujan segar kembali membasahi lembah."
+            )
+            RustEventCode.SAPLING_MATURED -> trBg(
+                "🌳 A planted sapling matured into a full Timber Tree!",
+                "🌳 Anak pokok semaian membesar menjadi Pokok Balak matang!"
+            )
+            RustEventCode.STRUCT_COLLAPSED -> {
+                val st = StructureType.entries.getOrNull(ev.extra1)?.label ?: trBg("structure", "struktur")
+                trBg("🧱 A damaged $st collapsed.", "🧱 Sebuah $st yang uzur telah runtuh.")
+            }
+            RustEventCode.PREDATOR_REPELLED -> trBg(
+                "🛡️ $actorName drove off a prowling predator!",
+                "🛡️ $actorName menghalau pemangsa yang menghampiri penduduk!"
+            )
+            RustEventCode.PREY_HUNTED -> {
+                val kind = WildlifeKind.entries.getOrNull(ev.extra1)?.label ?: trBg("wild game", "haiwan buruan")
+                trBg("🏹 $actorName successfully hunted a $kind.", "🏹 $actorName berjaya memburu $kind.")
+            }
+            RustEventCode.SETTLER_HEALED -> {
+                val ail = AilmentType.entries.getOrNull(ev.extra1)?.label ?: trBg("illness", "penyakit")
+                if (ev.extra2 == 1) trBg("🩺 $actorName recovered from $ail at the Healer's Clinic.", "🩺 $actorName sembuh daripada $ail di Rumah Tabib.")
+                else trBg("🩺 $actorName treated $targetName with Forest Herbs.", "🩺 $actorName merawat $targetName dengan Herba Hutan.")
+            }
+            RustEventCode.SNAKE_BITE -> trBg(
+                "🐍 $actorName was bitten by a bush snake while foraging!",
+                "🐍 $actorName dipatuk ular semak ketika mencari buah!"
+            )
+            RustEventCode.CROP_HARVESTED -> trBg(
+                "🌱 $actorName harvested ${ev.extra1} crops from the garden.",
+                "🌱 $actorName menuai ${ev.extra1} hasil tanaman di kebun."
+            )
+            RustEventCode.CARAVAN_STARTED -> trBg(
+                "🎒 $actorName departed on a trade caravan toward ${engine.getVillageName(ev.targetId)}.",
+                "🎒 $actorName memulakan karavan dagang menuju ke ${engine.getVillageName(ev.targetId)}."
+            )
+            RustEventCode.INHERITANCE -> {
+                val itemLbl = ItemType.entries.getOrNull(ev.extra1)?.label ?: trBg("heirlooms", "peninggalan")
+                trBg("💡 $actorName inherited $itemLbl from the late $targetName.", "💡 $actorName mewarisi $itemLbl peninggalan arwah $targetName.")
+            }
+            RustEventCode.RAID_STOLEN -> trBg(
+                "⚔️ $actorName slipped away with ${ev.extra1} stolen rations from ${engine.getVillageName(ev.targetId)}.",
+                "⚔️ $actorName melarikan ${ev.extra1} bekalan dari ${engine.getVillageName(ev.targetId)}."
+            )
+            RustEventCode.KINGDOM_JOINED -> trBg(
+                "👑 ${engine.getVillageName(ev.actorId)} joined a friendly kingdom banner!",
+                "👑 ${engine.getVillageName(ev.actorId)} bersetuju menyertai panji kerajaan bersekutu!"
+            )
+            RustEventCode.CAPITAL_SHIFTED -> trBg(
+                "👑 ${engine.getVillageName(ev.targetId)} flourished into the realm's new Capital!",
+                "👑 ${engine.getVillageName(ev.targetId)} berkembang pesat lalu menjadi Ibu Kota baharu kerajaan!"
+            )
+            RustEventCode.FESTIVAL_STARTED -> {
+                val venue = if (ev.targetId != 0) trBg("Grand Hall", "Balai Persekutuan") else trBg("campfire", "unggun api")
+                trBg("🎉 ${engine.getVillageName(ev.actorId)} gathered at the $venue for a festival!", "🎉 Penduduk ${engine.getVillageName(ev.actorId)} berkumpul berpesta di $venue!")
+            }
             else -> null
         }
         if (text != null) {

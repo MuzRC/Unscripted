@@ -134,6 +134,51 @@ object RustEventCode {
     const val STAGE_COLLAPSED = 45
 }
 
+data class RustPullCounts(
+    val settlers: Int,
+    val resources: Int,
+    val structures: Int,
+    val wildlife: Int,
+    val villages: Int,
+    val wildfires: Int,
+    val sites: Int,
+    val dens: Int,
+    val kingdoms: Int,
+    val footpathNonZero: Int,
+    val bridgeIds: Int,
+    val relations: Int
+)
+
+data class RustWorldMeta(
+    val currentYear: Int,
+    val currentDay: Int,
+    val currentSeasonOrdinal: Int,
+    val currentWeatherOrdinal: Int,
+    val temperatureC: Int,
+    val civStageOrdinal: Int,
+    val dynastyNumber: Int,
+    val dynastyClanId: Int,
+    val dynastyStartYear: Int,
+    val eventCooldownDays: Int,
+    val nextEntityId: Int,
+    val totalBirths: Int,
+    val totalDeaths: Int,
+    val recentDeathsDecade: Int,
+    val firstCraftsMask: Int,
+    val firstStructsMask: Int,
+    val stageDeclineYears: Int,
+    val lastEvaluatedYear: Int,
+    val activeEventOrdinal: Int,
+    val queuedEventsCount: Int,
+    val headlessMode: Boolean,
+    val totalSimSeconds: Double,
+    val timeOfDay: Float,
+    val activeEventRemainingSec: Float,
+    val activeEventMaxDurationSec: Float,
+    val activeEventX: Float,
+    val activeEventY: Float
+)
+
 data class RustSocialStats(
     val livingPopulation: Int,
     val totalBirths: Int,
@@ -162,8 +207,8 @@ data class RustBrainStats(
  */
 object NativeSimBridge {
     private const val ITEM_COUNT = 29
-    private const val SETTLER_INT_STRIDE = 21
-    private const val SETTLER_FLOAT_STRIDE = 17
+    const val SETTLER_INT_STRIDE = 25
+    const val SETTLER_FLOAT_STRIDE = 19
     private const val EVENT_INT_STRIDE = 8
     private const val EVENT_FLOAT_STRIDE = 2
 
@@ -352,6 +397,75 @@ object NativeSimBridge {
     @JvmStatic
     external fun nativeGetSocialStats(outInts: IntArray): Boolean
 
+    // --- Fungsi JNI baharu (Fasa R5: Penyelarasan Penuh Dua Hala Rust <-> Kotlin) ---
+
+    @JvmStatic
+    external fun nativeSyncWorldMeta(metaInts: IntArray, metaFloats: FloatArray): Boolean
+
+    @JvmStatic
+    external fun nativeSetHeadlessMode(enabled: Boolean): Boolean
+
+    @JvmStatic
+    external fun nativeSyncRelations(
+        count: Int,
+        ownerIds: IntArray,
+        targetIds: IntArray,
+        values: FloatArray,
+        kinds: ByteArray
+    ): Boolean
+
+    @JvmStatic
+    external fun nativeGetPullCounts(outInts: IntArray): Boolean
+
+    @JvmStatic
+    external fun nativePullWorldMeta(
+        outInts: IntArray,
+        outDoubles: DoubleArray,
+        outFloats: FloatArray
+    ): Boolean
+
+    @JvmStatic
+    external fun nativePullSettlers(
+        outInts: IntArray,
+        outFloats: FloatArray,
+        outInv: IntArray
+    ): Int
+
+    @JvmStatic
+    external fun nativePullRelations(
+        outOwners: IntArray,
+        outTargets: IntArray,
+        outValues: FloatArray,
+        outKinds: ByteArray
+    ): Int
+
+    @JvmStatic
+    external fun nativePullWorldEntities(
+        resInts: IntArray,
+        resFloats: FloatArray,
+        stInts: IntArray,
+        stFloats: FloatArray,
+        wlInts: IntArray,
+        wlFloats: FloatArray,
+        vilInts: IntArray,
+        vilFloats: FloatArray,
+        fireInts: IntArray,
+        fireFloats: FloatArray,
+        siteInts: IntArray,
+        siteMasks: IntArray,
+        siteFloats: FloatArray,
+        denInts: IntArray,
+        denFloats: FloatArray,
+        kingInts: IntArray
+    ): Boolean
+
+    @JvmStatic
+    external fun nativePullBridgeAndFootpaths(
+        outBridgeIds: IntArray,
+        outFpIdx: IntArray,
+        outFpVal: ByteArray
+    ): Boolean
+
     // --- Pembungkus selamat sedia ada ---
 
     fun setTerrain(gridSize: Int, terrain: ByteArray) {
@@ -466,8 +580,8 @@ object NativeSimBridge {
                 engine.civStage.ordinal,
                 engine.dynastyNumber,
                 engine.dynastyStartYear,
-                5,
-                engine.allocateId()
+                engine.eventCooldownDaysPublic,
+                engine.peekNextEntityId()
             )
             val initOk = nativeInitWorldState(
                 headerInts = headerInts,
@@ -528,6 +642,10 @@ object NativeSimBridge {
                 sInts[io + 18] = s.targetSettlerId ?: -1
                 sInts[io + 19] = packedStats
                 sInts[io + 20] = s.clanName.hashCode().let { if (it == 0) s.id else it }
+                sInts[io + 21] = engine.causeCodeFromString(s.causeOfDeath)
+                sInts[io + 22] = s.caravanTargetVillageId ?: -1
+                sInts[io + 23] = s.expeditionSiteId ?: -1
+                sInts[io + 24] = s.targetDenId ?: -1
 
                 sFloats[fo] = s.ageYears
                 sFloats[fo + 1] = s.x
@@ -546,6 +664,8 @@ object NativeSimBridge {
                 sFloats[fo + 14] = s.pregnancyTimer
                 sFloats[fo + 15] = s.childhoodUpbringingScore
                 sFloats[fo + 16] = s.decisionCooldown
+                sFloats[fo + 17] = s.migrationTargetX
+                sFloats[fo + 18] = s.migrationTargetY
 
                 for ((item, qty) in s.inventory) {
                     val idx = item.ordinal
@@ -638,11 +758,14 @@ object NativeSimBridge {
                 fires.size, fInts, fFloats
             )
             if (!entOk) return false
-            if (rustEngineVersion >= 3) {
-                syncSitesAndKingdomsToRust(engine)
-            } else {
-                true
+            if (rustEngineVersion >= 3 && !syncSitesAndKingdomsToRust(engine)) {
+                return false
             }
+            if (rustEngineVersion >= 5) {
+                if (!syncWorldMetaToRust(engine)) return false
+                if (!syncRelationsToRust(engine)) return false
+            }
+            true
         } catch (_: Throwable) {
             false
         }
@@ -784,7 +907,7 @@ object NativeSimBridge {
                 siteInts[i * 4 + 1] = ms.type.ordinal
                 siteInts[i * 4 + 2] = if (ms.discovered) 1 else 0
                 siteInts[i * 4 + 3] = ms.discoveredYear
-                siteMasks[i] = if (ms.discovered) -1 else 0
+                siteMasks[i] = if (ms.discovered) -1 else ms.knownByVillagesMask
                 siteFloats[i * 2] = ms.x
                 siteFloats[i * 2 + 1] = ms.y
             }
@@ -795,7 +918,7 @@ object NativeSimBridge {
             for (i in dens.indices) {
                 val d = dens[i]
                 denInts[i * 2] = d.id
-                denInts[i * 2 + 1] = 0
+                denInts[i * 2 + 1] = d.discoveredMask
                 denFloats[i * 4] = d.x
                 denFloats[i * 4 + 1] = d.y
                 denFloats[i * 4 + 2] = d.hp
@@ -884,6 +1007,168 @@ object NativeSimBridge {
                 activeFestivals = out[7],
                 marriedCount = out[8],
                 pregnantCount = out[9]
+            )
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    // --- Pembungkus Fasa R5 (Penyelarasan Penuh Dua Hala Rust <-> Kotlin) ---
+
+    fun syncWorldMetaToRust(engine: WorldEngine): Boolean {
+        if (!isAvailable || rustEngineVersion < 5) return false
+        return try {
+            var craftsMask = 0
+            var structsMask = 0
+            for (key in engine.chronicle.firstDiscoveries) {
+                if (key.startsWith("CRAFT_")) {
+                    runCatching { ItemType.valueOf(key.removePrefix("CRAFT_")) }.getOrNull()?.let {
+                        if (it.ordinal < 32) craftsMask = craftsMask or (1 shl it.ordinal)
+                    }
+                } else if (key.startsWith("STRUCT_")) {
+                    runCatching { StructureType.valueOf(key.removePrefix("STRUCT_")) }.getOrNull()?.let {
+                        if (it.ordinal < 32) structsMask = structsMask or (1 shl it.ordinal)
+                    }
+                }
+            }
+            val ev = engine.activeEvent
+            val metaInts = intArrayOf(
+                engine.chronicle.totalBirths,
+                engine.chronicle.totalDeaths,
+                engine.recentDeathsDecadePublic,
+                craftsMask,
+                structsMask,
+                engine.dynastyClanIdPublic,
+                engine.stageDeclineYearsPublic,
+                engine.lastEvaluatedYearPublic,
+                ev?.type?.ordinal ?: -1,
+                if (engine.isHeadlessMode) 1 else 0
+            )
+            val metaFloats = floatArrayOf(
+                ev?.remainingSec ?: 0f,
+                ev?.maxDurationSec ?: 0f,
+                ev?.epicentreX ?: -1f,
+                ev?.epicentreY ?: -1f
+            )
+            nativeSyncWorldMeta(metaInts, metaFloats)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun setRustHeadlessMode(enabled: Boolean): Boolean {
+        if (!isAvailable || rustEngineVersion < 5) return false
+        return try {
+            nativeSetHeadlessMode(enabled)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun syncRelationsToRust(engine: WorldEngine): Boolean {
+        if (!isAvailable || rustEngineVersion < 5) return false
+        return try {
+            var total = 0
+            for (s in engine.settlers) {
+                if (!s.isAlive) continue
+                total += s.respectMap.size.coerceAtMost(96) + s.affinityMap.size.coerceAtMost(96)
+            }
+            if (total == 0) {
+                return nativeSyncRelations(0, IntArray(0), IntArray(0), FloatArray(0), ByteArray(0))
+            }
+            val owners = IntArray(total)
+            val targets = IntArray(total)
+            val values = FloatArray(total)
+            val kinds = ByteArray(total)
+            var ptr = 0
+            for (s in engine.settlers) {
+                if (!s.isAlive) continue
+                var rCnt = 0
+                for ((tid, v) in s.respectMap) {
+                    if (rCnt >= 96 || ptr >= total) break
+                    owners[ptr] = s.id
+                    targets[ptr] = tid
+                    values[ptr] = v
+                    kinds[ptr] = 0
+                    ptr++
+                    rCnt++
+                }
+                var aCnt = 0
+                for ((tid, v) in s.affinityMap) {
+                    if (aCnt >= 96 || ptr >= total) break
+                    owners[ptr] = s.id
+                    targets[ptr] = tid
+                    values[ptr] = v
+                    kinds[ptr] = 1
+                    ptr++
+                    aCnt++
+                }
+            }
+            nativeSyncRelations(ptr, owners, targets, values, kinds)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun getRustPullCounts(): RustPullCounts? {
+        if (!isAvailable || rustEngineVersion < 5) return null
+        return try {
+            val c = IntArray(12)
+            if (!nativeGetPullCounts(c)) return null
+            RustPullCounts(
+                settlers = c[0],
+                resources = c[1],
+                structures = c[2],
+                wildlife = c[3],
+                villages = c[4],
+                wildfires = c[5],
+                sites = c[6],
+                dens = c[7],
+                kingdoms = c[8],
+                footpathNonZero = c[9],
+                bridgeIds = c[10],
+                relations = c[11]
+            )
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun pullRustWorldMeta(): RustWorldMeta? {
+        if (!isAvailable || rustEngineVersion < 5) return null
+        return try {
+            val ints = IntArray(21)
+            val doubles = DoubleArray(1)
+            val floats = FloatArray(5)
+            if (!nativePullWorldMeta(ints, doubles, floats)) return null
+            RustWorldMeta(
+                currentYear = ints[0],
+                currentDay = ints[1],
+                currentSeasonOrdinal = ints[2],
+                currentWeatherOrdinal = ints[3],
+                temperatureC = ints[4],
+                civStageOrdinal = ints[5],
+                dynastyNumber = ints[6],
+                dynastyClanId = ints[7],
+                dynastyStartYear = ints[8],
+                eventCooldownDays = ints[9],
+                nextEntityId = ints[10],
+                totalBirths = ints[11],
+                totalDeaths = ints[12],
+                recentDeathsDecade = ints[13],
+                firstCraftsMask = ints[14],
+                firstStructsMask = ints[15],
+                stageDeclineYears = ints[16],
+                lastEvaluatedYear = ints[17],
+                activeEventOrdinal = ints[18],
+                queuedEventsCount = ints[19],
+                headlessMode = ints[20] != 0,
+                totalSimSeconds = doubles[0],
+                timeOfDay = floats[0],
+                activeEventRemainingSec = floats[1],
+                activeEventMaxDurationSec = floats[2],
+                activeEventX = floats[3],
+                activeEventY = floats[4]
             )
         } catch (_: Throwable) {
             null

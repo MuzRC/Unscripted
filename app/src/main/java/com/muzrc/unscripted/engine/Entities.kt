@@ -375,7 +375,8 @@ data class MysterySite(
     val y: Float,
     var discovered: Boolean = false,
     var discoveredBy: String = "",
-    var discoveredYear: Int = 0
+    var discoveredYear: Int = 0,
+    var knownByVillagesMask: Int = 0
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -385,18 +386,30 @@ data class MysterySite(
         put("discovered", discovered)
         put("discoveredBy", discoveredBy)
         put("discoveredYear", discoveredYear)
+        put("knownByVillagesMask", knownByVillagesMask)
     }
 
     companion object {
-        fun fromJson(obj: JSONObject): MysterySite = MysterySite(
-            id = obj.getInt("id"),
-            type = runCatching { MysterySiteType.valueOf(obj.getString("type")) }.getOrDefault(MysterySiteType.GUA_PURBA),
-            x = obj.getDouble("x").toFloat(),
-            y = obj.getDouble("y").toFloat(),
-            discovered = obj.optBoolean("discovered", false),
-            discoveredBy = obj.optString("discoveredBy", ""),
-            discoveredYear = obj.optInt("discoveredYear", 0)
-        )
+        fun fromJson(obj: JSONObject): MysterySite {
+            val isDisc = obj.optBoolean("discovered", false)
+            val mask = if (obj.has("knownByVillagesMask")) {
+                obj.optInt("knownByVillagesMask", 0)
+            } else if (isDisc) {
+                -1
+            } else {
+                0
+            }
+            return MysterySite(
+                id = obj.getInt("id"),
+                type = runCatching { MysterySiteType.valueOf(obj.getString("type")) }.getOrDefault(MysterySiteType.GUA_PURBA),
+                x = obj.getDouble("x").toFloat(),
+                y = obj.getDouble("y").toFloat(),
+                discovered = isDisc,
+                discoveredBy = obj.optString("discoveredBy", ""),
+                discoveredYear = obj.optInt("discoveredYear", 0),
+                knownByVillagesMask = mask
+            )
+        }
     }
 }
 
@@ -405,7 +418,8 @@ data class PredatorDen(
     val x: Float,
     val y: Float,
     var hp: Float = 100f,
-    var spawnCooldown: Float = 35f
+    var spawnCooldown: Float = 35f,
+    var discoveredMask: Int = 0
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -413,6 +427,7 @@ data class PredatorDen(
         put("y", y.toDouble())
         put("hp", hp.toDouble())
         put("spawnCooldown", spawnCooldown.toDouble())
+        put("discoveredMask", discoveredMask)
     }
 
     companion object {
@@ -421,7 +436,8 @@ data class PredatorDen(
             x = obj.getDouble("x").toFloat(),
             y = obj.getDouble("y").toFloat(),
             hp = obj.optDouble("hp", 100.0).toFloat(),
-            spawnCooldown = obj.optDouble("spawnCooldown", 35.0).toFloat()
+            spawnCooldown = obj.optDouble("spawnCooldown", 35.0).toFloat(),
+            discoveredMask = obj.optInt("discoveredMask", 0)
         )
     }
 }

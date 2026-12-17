@@ -61,6 +61,7 @@ pub struct WorldState {
     pub last_evaluated_year: i32,
     pub dynasty_clan_id: i32,
     pub stage_decline_years: i32,
+    pub headless_mode: bool,
 
     pub events: Vec<SimEventRecord>,
 }
@@ -135,6 +136,7 @@ impl WorldState {
             last_evaluated_year: current_year.max(1),
             dynasty_clan_id: 0,
             stage_decline_years: 0,
+            headless_mode: false,
             events: Vec::with_capacity(128),
         };
         ws.compute_river_bounds();
@@ -312,6 +314,9 @@ impl WorldState {
         x: f32,
         y: f32,
     ) {
+        if self.headless_mode && importance < 5 {
+            return;
+        }
         if self.events.len() >= MAX_EVENT_QUEUE {
             self.events.remove(0);
         }
