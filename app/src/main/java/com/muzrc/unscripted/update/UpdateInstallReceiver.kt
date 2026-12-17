@@ -35,7 +35,6 @@ class UpdateInstallReceiver : BroadcastReceiver() {
                             UpdateChecker.isScreenInteractive(context)
 
                     if (canLaunchNow) {
-                        UpdateDownloadStateHolder.pendingConfirmIntent = null
                         if (apkPath.isNotBlank() && versionName.isNotBlank()) {
                             UpdateDownloadStateHolder.setState(
                                 UpdateDownloadState.ReadyToInstall(
@@ -46,14 +45,23 @@ class UpdateInstallReceiver : BroadcastReceiver() {
                                 )
                             )
                         }
-                        try {
-                            context.startActivity(confirmIntent)
-                        } catch (_: Exception) {
-                            queueDeferredConfirm(context, confirmIntent, apkPath, versionName, versionCode)
-                        }
+                        // Serah kepada MainActivity (konteks Activity hadapan) supaya tidak disekat BAL Android 13-15
+                        UpdateDownloadStateHolder.notifyConfirmIntentReady(confirmIntent)
                     } else {
                         queueDeferredConfirm(context, confirmIntent, apkPath, versionName, versionCode)
                     }
+                } else {
+                    UpdateDownloadStateHolder.setState(
+                        UpdateDownloadState.Error(
+                            message = trBg(
+                                "System installer confirmation was empty. Tap below to try the alternative installer.",
+                                "Pengesahan pemasang sistem tidak diterima. Tekan di bawah untuk cuba pemasang alternatif."
+                            ),
+                            apkPath = apkPath.takeIf { it.isNotBlank() && File(it).exists() },
+                            versionName = versionName.takeIf { it.isNotBlank() },
+                            versionCode = versionCode
+                        )
+                    )
                 }
             }
 

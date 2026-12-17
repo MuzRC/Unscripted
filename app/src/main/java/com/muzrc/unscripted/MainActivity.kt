@@ -169,6 +169,7 @@ class MainActivity : ComponentActivity() {
         var updateStatusMessage by remember { mutableStateOf<String?>(null) }
         var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
         val downloadState by UpdateDownloadStateHolder.state.collectAsState()
+        val confirmIntentSignal by UpdateDownloadStateHolder.confirmIntentSignal.collectAsState()
         var hideDownloadModal by remember { mutableStateOf(false) }
         var pendingDownloadAfterNotifPerm by remember { mutableStateOf<UpdateInfo?>(null) }
         var hasRequestedNotifPerm by remember { mutableStateOf(false) }
@@ -221,6 +222,8 @@ class MainActivity : ComponentActivity() {
             forceLegacy: Boolean = false
         ) {
             scope.launch {
+                if (UpdateDownloadStateHolder.isActiveTransfer()) return@launch
+
                 if (!UpdateChecker.canRequestPackageInstalls(this@MainActivity)) {
                     UpdatePrefs.savePendingUpdate(
                         context = this@MainActivity,
@@ -330,6 +333,32 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // Lancar pengesahan PackageInstaller terus daripada konteks Activity hadapan (elak sekatan BAL Android 13-15)
+        LaunchedEffect(confirmIntentSignal, resumeUpdateTick.longValue) {
+            val deferredConfirm = UpdateDownloadStateHolder.pendingConfirmIntent ?: return@LaunchedEffect
+            if (!UpdateDownloadStateHolder.isAppInForeground || !UpdateChecker.isScreenInteractive(this@MainActivity)) {
+                return@LaunchedEffect
+            }
+            UpdateDownloadStateHolder.pendingConfirmIntent = null
+            UpdatePrefs.setAutoTriggerOnResume(this@MainActivity, false)
+            if (inSimulation) {
+                withContext(Dispatchers.IO) { saveManager.autoSave(worldEngine) }
+                skipNextPauseAutoSave = true
+            }
+            val launched = runCatching { startActivity(deferredConfirm) }.isSuccess
+            if (!launched) {
+                val pending = UpdatePrefs.loadPendingUpdate(this@MainActivity)
+                if (pending != null && File(pending.apkPath).exists()) {
+                    launchVerifiedInstallSafe(
+                        apkPath = pending.apkPath,
+                        versionName = pending.versionName,
+                        versionCode = pending.versionCode,
+                        forceLegacy = true
+                    )
+                }
+            }
+        }
+
         // Auto-sambung muat turun atau auto-pasang bila pengguna balik dari skrin off / tetapan izin
         LaunchedEffect(resumeUpdateTick.longValue) {
             if (resumeUpdateTick.longValue == 0L) return@LaunchedEffect
@@ -348,15 +377,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val deferredConfirm = UpdateDownloadStateHolder.pendingConfirmIntent
-            if (deferredConfirm != null && UpdateChecker.isScreenInteractive(this@MainActivity)) {
-                UpdateDownloadStateHolder.pendingConfirmIntent = null
-                UpdatePrefs.setAutoTriggerOnResume(this@MainActivity, false)
-                if (inSimulation) {
-                    withContext(Dispatchers.IO) { saveManager.autoSave(worldEngine) }
-                    skipNextPauseAutoSave = true
-                }
-                runCatching { startActivity(deferredConfirm) }
+            if (UpdateDownloadStateHolder.pendingConfirmIntent != null) {
                 return@LaunchedEffect
             }
 
@@ -382,7 +403,8 @@ class MainActivity : ComponentActivity() {
             if (st is UpdateDownloadState.ReadyToInstall &&
                 st.autoLaunchRequested &&
                 UpdateDownloadStateHolder.isAppInForeground &&
-                UpdateChecker.isScreenInteractive(this@MainActivity)
+                UpdateChecker.isScreenInteractive(this@MainActivity) &&
+                !UpdateDownloadStateHolder.isActiveTransfer()
             ) {
                 UpdateDownloadStateHolder.setState(st.copy(autoLaunchRequested = false))
                 launchVerifiedInstallSafe(
@@ -390,6 +412,9 @@ class MainActivity : ComponentActivity() {
                     versionName = st.versionName,
                     versionCode = st.versionCode
                 )
+            } else if (st is UpdateDownloadState.Error) {
+                updateStatusMessage = st.message
+                Toast.makeText(this@MainActivity, st.message, Toast.LENGTH_LONG).show()
             }
         }
 

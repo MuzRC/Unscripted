@@ -1,5 +1,6 @@
 package com.muzrc.unscripted.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -23,11 +24,13 @@ import com.muzrc.unscripted.BuildConfig
 import com.muzrc.unscripted.data.UserSettings
 import com.muzrc.unscripted.i18n.AppLanguage
 import com.muzrc.unscripted.i18n.tr
+import com.muzrc.unscripted.i18n.trBg
 import com.muzrc.unscripted.update.UpdateChecker
 import com.muzrc.unscripted.update.UpdateDownloadService
 import com.muzrc.unscripted.update.UpdateDownloadState
 import com.muzrc.unscripted.update.UpdateDownloadStateHolder
 import com.muzrc.unscripted.update.UpdateInfo
+import com.muzrc.unscripted.update.UpdatePrefs
 import kotlinx.coroutines.launch
 
 @Composable
@@ -50,6 +53,49 @@ fun SettingsTabContent(
     val isTransferBusy = dlState is UpdateDownloadState.Downloading ||
         dlState is UpdateDownloadState.Verifying ||
         dlState is UpdateDownloadState.Staging
+
+    fun triggerSafeApkInstall(
+        apkPath: String,
+        versionName: String,
+        versionCode: Int,
+        forceLegacy: Boolean = false
+    ) {
+        if (!UpdateChecker.canRequestPackageInstalls(context)) {
+            UpdatePrefs.savePendingUpdate(
+                context = context,
+                apkPath = apkPath,
+                versionCode = versionCode,
+                versionName = versionName,
+                autoTriggerOnResume = true
+            )
+            UpdateDownloadStateHolder.setState(
+                UpdateDownloadState.NeedsInstallPermission(
+                    versionName = versionName,
+                    versionCode = versionCode,
+                    apkPath = apkPath
+                )
+            )
+            Toast.makeText(
+                context,
+                trBg(
+                    "Allow 'Install unknown apps' so updates can install automatically.",
+                    "Benarkan 'Pasang apl tidak diketahui' supaya kemas kini boleh dipasang automatik."
+                ),
+                Toast.LENGTH_LONG
+            ).show()
+            context.startActivity(UpdateChecker.buildInstallPermissionIntent(context))
+            return
+        }
+        uiScope.launch {
+            UpdateChecker.installVerifiedApk(
+                context = context,
+                apkPath = apkPath,
+                versionName = versionName,
+                versionCode = versionCode,
+                forceLegacyFileProvider = forceLegacy
+            )
+        }
+    }
 
     Column(
         modifier = modifier
@@ -374,14 +420,11 @@ fun SettingsTabContent(
                         )
                         Button(
                             onClick = {
-                                uiScope.launch {
-                                    UpdateChecker.installVerifiedApk(
-                                        context = context,
-                                        apkPath = st.apkPath,
-                                        versionName = st.versionName,
-                                        versionCode = st.versionCode
-                                    )
-                                }
+                                triggerSafeApkInstall(
+                                    apkPath = st.apkPath,
+                                    versionName = st.versionName,
+                                    versionCode = st.versionCode
+                                )
                             },
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32), contentColor = Color.White)
@@ -416,6 +459,13 @@ fun SettingsTabContent(
                         )
                         Button(
                             onClick = {
+                                UpdatePrefs.savePendingUpdate(
+                                    context = context,
+                                    apkPath = st.apkPath,
+                                    versionCode = st.versionCode,
+                                    versionName = st.versionName,
+                                    autoTriggerOnResume = true
+                                )
                                 context.startActivity(UpdateChecker.buildInstallPermissionIntent(context))
                             },
                             modifier = Modifier.fillMaxWidth(),
@@ -445,15 +495,12 @@ fun SettingsTabContent(
                         if (st.apkPath != null && st.versionName != null) {
                             OutlinedButton(
                                 onClick = {
-                                    uiScope.launch {
-                                        UpdateChecker.installVerifiedApk(
-                                            context = context,
-                                            apkPath = st.apkPath,
-                                            versionName = st.versionName,
-                                            versionCode = st.versionCode,
-                                            forceLegacyFileProvider = true
-                                        )
-                                    }
+                                    triggerSafeApkInstall(
+                                        apkPath = st.apkPath,
+                                        versionName = st.versionName,
+                                        versionCode = st.versionCode,
+                                        forceLegacy = true
+                                    )
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {

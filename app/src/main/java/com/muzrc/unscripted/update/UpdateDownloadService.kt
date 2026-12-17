@@ -151,10 +151,12 @@ class UpdateDownloadService : Service() {
         val updatesDir = UpdateChecker.updatesDirectory(applicationContext)
         val safeName = versionName.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val partFile = File(updatesDir, "Unscripted-v$safeName.apk.part")
+        val verifyFile = File(updatesDir, "Unscripted-v$safeName.verify.apk")
         val finalFile = File(updatesDir, "Unscripted-v$safeName.apk")
 
         try {
             if (partFile.exists()) partFile.delete()
+            if (verifyFile.exists()) verifyFile.delete()
 
             val conn = openRedirectSafeConnection(apkUrl)
             activeConn = conn
@@ -249,7 +251,13 @@ class UpdateDownloadService : Service() {
                 indeterminate = true
             )
 
-            if (!UpdateChecker.verifyApkFile(applicationContext, partFile)) {
+            // Android 11+ PackageManager.getPackageArchiveInfo memerlukan akhiran .apk (bukan .part)
+            if (!partFile.renameTo(verifyFile)) {
+                partFile.copyTo(verifyFile, overwrite = true)
+                partFile.delete()
+            }
+
+            if (!UpdateChecker.verifyApkFile(applicationContext, verifyFile)) {
                 throw IllegalStateException(
                     trBg(
                         "APK file is corrupted or not a valid Unscripted package.",
@@ -259,9 +267,9 @@ class UpdateDownloadService : Service() {
             }
 
             if (finalFile.exists()) finalFile.delete()
-            if (!partFile.renameTo(finalFile)) {
-                partFile.copyTo(finalFile, overwrite = true)
-                partFile.delete()
+            if (!verifyFile.renameTo(finalFile)) {
+                verifyFile.copyTo(finalFile, overwrite = true)
+                verifyFile.delete()
             }
 
             updatesDir.listFiles()?.forEach { f ->
@@ -299,11 +307,13 @@ class UpdateDownloadService : Service() {
             }
         } catch (_: CancellationException) {
             runCatching { partFile.delete() }
+            runCatching { verifyFile.delete() }
             if (isCancelledByUser) {
                 UpdateDownloadStateHolder.setState(UpdateDownloadState.Idle)
             }
         } catch (e: Exception) {
             runCatching { partFile.delete() }
+            runCatching { verifyFile.delete() }
             val msg = e.localizedMessage?.takeIf { it.isNotBlank() }
                 ?: trBg(
                     "Download interrupted or failed to connect.",
@@ -379,10 +389,12 @@ class UpdateDownloadService : Service() {
 
     private fun acquireWakeLock() {
         releaseWakeLock()
-        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Unscripted:UpdateDownloadLock").apply {
-            setReferenceCounted(false)
-            acquire(20 * 60 * 1000L)
+        runCatching {
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Unscripted:UpdateDownloadLock").apply {
+                setReferenceCounted(false)
+                acquire(20 * 60 * 1000L)
+            }
         }
     }
 
@@ -489,6 +501,7 @@ class UpdateDownloadService : Service() {
         private const val REQ_READY_INSTALL = 4412
 
         fun startDownload(context: Context, info: UpdateInfo) {
+            ensureNotificationChannels(context)
             val intent = Intent(context, UpdateDownloadService::class.java).apply {
                 action = ACTION_START_DOWNLOAD
                 putExtra(EXTRA_APK_URL, info.apkUrl)
@@ -496,14 +509,26 @@ class UpdateDownloadService : Service() {
                 putExtra(EXTRA_VERSION_CODE, info.versionCode)
                 putExtra(EXTRA_SIZE_BYTES, info.sizeBytes)
             }
-            ContextCompat.startForegroundService(context, intent)
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (e: Exception) {
+                val detail = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                UpdateDownloadStateHolder.setState(
+                    UpdateDownloadState.Error(
+                        trBg(
+                            "Could not start download service ($detail).",
+                            "Tidak dapat memulakan servis muat turun ($detail)."
+                        )
+                    )
+                )
+            }
         }
 
         fun cancelDownload(context: Context) {
             val intent = Intent(context, UpdateDownloadService::class.java).apply {
                 action = ACTION_CANCEL_DOWNLOAD
             }
-            context.startService(intent)
+            runCatching { context.startService(intent) }
         }
 
         fun clearReadyNotification(context: Context) {

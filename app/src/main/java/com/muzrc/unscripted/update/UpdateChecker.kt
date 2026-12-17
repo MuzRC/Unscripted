@@ -17,6 +17,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -94,6 +96,9 @@ object UpdateDownloadStateHolder {
     private val _state = MutableStateFlow<UpdateDownloadState>(UpdateDownloadState.Idle)
     val state: StateFlow<UpdateDownloadState> = _state.asStateFlow()
 
+    private val _confirmIntentSignal = MutableStateFlow(0L)
+    val confirmIntentSignal: StateFlow<Long> = _confirmIntentSignal.asStateFlow()
+
     @Volatile
     var isAppInForeground: Boolean = false
 
@@ -102,6 +107,11 @@ object UpdateDownloadStateHolder {
 
     fun setState(next: UpdateDownloadState) {
         _state.value = next
+    }
+
+    fun notifyConfirmIntentReady(intent: Intent) {
+        pendingConfirmIntent = intent
+        _confirmIntentSignal.value = System.nanoTime()
     }
 
     fun isActiveTransfer(): Boolean {
@@ -179,6 +189,8 @@ object UpdateChecker {
     private const val VERSION_JSON_URL =
         "https://raw.githubusercontent.com/MuzRC/Unscripted/main/version.json"
 
+    private val installMutex = Mutex()
+
     fun updatesDirectory(context: Context): File {
         return File(context.filesDir, "updates").apply { mkdirs() }
     }
@@ -207,24 +219,26 @@ object UpdateChecker {
     }
 
     suspend fun checkForUpdateDetailed(): UpdateCheckResult = withContext(Dispatchers.IO) {
+        var conn: HttpURLConnection? = null
         try {
             val urlWithNoCache = "$VERSION_JSON_URL?t=${System.currentTimeMillis()}"
-            val conn = (URL(urlWithNoCache).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 8000
-                readTimeout = 8000
+            conn = (URL(urlWithNoCache).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 10_000
+                readTimeout = 10_000
+                instanceFollowRedirects = true
                 useCaches = false
                 requestMethod = "GET"
                 setRequestProperty("Cache-Control", "no-cache")
+                setRequestProperty("User-Agent", "Unscripted-Updater/${BuildConfig.VERSION_NAME}")
+                setRequestProperty("Accept", "application/json, text/plain, */*")
             }
             val code = conn.responseCode
             if (code != HttpURLConnection.HTTP_OK) {
-                conn.disconnect()
                 return@withContext UpdateCheckResult.Error(
                     trBg("GitHub server returned code $code.", "Pelayan GitHub memulangkan kod $code.")
                 )
             }
             val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            conn.disconnect()
 
             val obj = JSONObject(body)
             val remoteCode = obj.optInt("versionCode", 0)
@@ -248,13 +262,16 @@ object UpdateChecker {
             } else {
                 UpdateCheckResult.UpToDate(BuildConfig.VERSION_NAME)
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            val detail = e.localizedMessage?.take(80)?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
             UpdateCheckResult.Error(
                 trBg(
-                    "No internet connection or GitHub is unreachable.",
-                    "Tiada sambungan internet atau GitHub tidak dapat dicapai."
+                    "No internet connection or GitHub is unreachable ($detail).",
+                    "Tiada sambungan internet atau GitHub tidak dapat dicapai ($detail)."
                 )
             )
+        } finally {
+            runCatching { conn?.disconnect() }
         }
     }
 
@@ -308,7 +325,7 @@ object UpdateChecker {
         if (!UpdateDownloadStateHolder.isActiveTransfer()) {
             val dir = updatesDirectory(context)
             dir.listFiles()?.forEach { file ->
-                if (file.name.endsWith(".part")) {
+                if (file.name.endsWith(".part") || file.name.endsWith(".verify.apk")) {
                     runCatching { file.delete() }
                 }
             }
@@ -326,60 +343,62 @@ object UpdateChecker {
         versionCode: Int,
         forceLegacyFileProvider: Boolean = false
     ): Boolean = withContext(Dispatchers.IO) {
-        val appContext = context.applicationContext
-        val apkFile = File(apkPath)
+        installMutex.withLock {
+            val appContext = context.applicationContext
+            val apkFile = File(apkPath)
 
-        if (!verifyApkFile(appContext, apkFile)) {
-            UpdatePrefs.clearPendingUpdate(appContext)
-            UpdateDownloadStateHolder.setState(
-                UpdateDownloadState.Error(
-                    trBg(
-                        "Invalid or corrupted APK file. Please download again.",
-                        "Fail APK tidak sah atau rosak. Sila muat turun semula."
+            if (!verifyApkFile(appContext, apkFile)) {
+                UpdatePrefs.clearPendingUpdate(appContext)
+                UpdateDownloadStateHolder.setState(
+                    UpdateDownloadState.Error(
+                        trBg(
+                            "Invalid or corrupted APK file. Please download again.",
+                            "Fail APK tidak sah atau rosak. Sila muat turun semula."
+                        )
                     )
                 )
-            )
-            return@withContext false
-        }
+                return@withLock false
+            }
 
-        if (!canRequestPackageInstalls(appContext)) {
-            UpdatePrefs.savePendingUpdate(
-                context = appContext,
-                apkPath = apkPath,
-                versionCode = versionCode,
-                versionName = versionName,
-                autoTriggerOnResume = true
-            )
+            if (!canRequestPackageInstalls(appContext)) {
+                UpdatePrefs.savePendingUpdate(
+                    context = appContext,
+                    apkPath = apkPath,
+                    versionCode = versionCode,
+                    versionName = versionName,
+                    autoTriggerOnResume = true
+                )
+                UpdateDownloadStateHolder.setState(
+                    UpdateDownloadState.NeedsInstallPermission(
+                        versionName = versionName,
+                        versionCode = versionCode,
+                        apkPath = apkPath
+                    )
+                )
+                return@withLock false
+            }
+
+            UpdatePrefs.setAutoTriggerOnResume(appContext, false)
+
+            if (forceLegacyFileProvider) {
+                return@withLock launchFileProviderInstall(appContext, apkFile, versionName, versionCode)
+            }
+
             UpdateDownloadStateHolder.setState(
-                UpdateDownloadState.NeedsInstallPermission(
+                UpdateDownloadState.Staging(
                     versionName = versionName,
                     versionCode = versionCode,
                     apkPath = apkPath
                 )
             )
-            return@withContext false
+
+            val stagedOk = stageWithPackageInstaller(appContext, apkFile, versionName, versionCode)
+            if (stagedOk) {
+                return@withLock true
+            }
+
+            launchFileProviderInstall(appContext, apkFile, versionName, versionCode)
         }
-
-        UpdatePrefs.setAutoTriggerOnResume(appContext, false)
-
-        if (forceLegacyFileProvider) {
-            return@withContext launchFileProviderInstall(appContext, apkFile, versionName, versionCode)
-        }
-
-        UpdateDownloadStateHolder.setState(
-            UpdateDownloadState.Staging(
-                versionName = versionName,
-                versionCode = versionCode,
-                apkPath = apkPath
-            )
-        )
-
-        val stagedOk = stageWithPackageInstaller(appContext, apkFile, versionName, versionCode)
-        if (stagedOk) {
-            return@withContext true
-        }
-
-        launchFileProviderInstall(appContext, apkFile, versionName, versionCode)
     }
 
     private fun stageWithPackageInstaller(
@@ -424,6 +443,7 @@ object UpdateChecker {
 
             val callbackIntent = Intent(context, UpdateInstallReceiver::class.java).apply {
                 action = UpdateInstallReceiver.ACTION_INSTALL_RESULT
+                setPackage(context.packageName)
                 putExtra(UpdateInstallReceiver.EXTRA_APK_PATH, apkFile.absolutePath)
                 putExtra(UpdateInstallReceiver.EXTRA_VERSION_NAME, versionName)
                 putExtra(UpdateInstallReceiver.EXTRA_VERSION_CODE, versionCode)

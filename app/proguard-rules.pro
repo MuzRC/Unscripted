@@ -11,6 +11,11 @@
 -keep class androidx.core.content.FileProvider { *; }
 -keep class com.muzrc.unscripted.BuildConfig { *; }
 
+# Kekalkan komponen sistem kemas kini (Service & BroadcastReceiver dalam Manifest)
+-keep class com.muzrc.unscripted.update.UpdateDownloadService { *; }
+-keep class com.muzrc.unscripted.update.UpdateInstallReceiver { *; }
+-keep class com.muzrc.unscripted.update.** { *; }
+
 # Elak amaran tidak perlu
 -dontwarn kotlin.**
 -dontwarn kotlinx.**
