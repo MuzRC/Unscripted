@@ -217,7 +217,7 @@ class WorldEngine(
     internal val lastEvaluatedYearPublic: Int get() = rustLastEvaluatedYear
     internal fun peekNextEntityId(): Int = nextEntityId
     private val useRustPureMicro: Boolean
-        get() = NativeSimBridge.isAvailable && NativeSimBridge.rustEngineVersion >= 5
+        get() = NativeSimBridge.isAvailable && NativeSimBridge.rustEngineVersion >= 6
 
     // Name banks
     private val borneoMale = listOf("Awang", "Lajim", "Kinsung", "Matusin", "Anding", "Bansuang", "Majimbun", "Tinus", "Gundohing", "Jaimon", "Raimin", "Saiman", "Daud", "Haris", "Rizal", "Jali", "Salim", "Bakar", "Yusof", "Latif", "Nordin", "Kadir", "Hamid", "Sabri", "Azlan", "Fauzi", "Razak", "Hassan")
@@ -1393,6 +1393,7 @@ class WorldEngine(
                 val carVid = setInts[io + 22]
                 val expSid = setInts[io + 23]
                 val denId = setInts[io + 24]
+                val flaskW = setInts[io + 25].coerceIn(0, Settler.MAX_FLASK_WATER)
                 val tgtNode = setInts[io + 15]
                 val tgtStruct = setInts[io + 16]
                 val tgtWl = setInts[io + 17]
@@ -1443,6 +1444,7 @@ class WorldEngine(
                     existing.huntsCompleted = packedStats and 0x3FF
                     existing.craftsCreated = (packedStats ushr 10) and 0x3FF
                     existing.healsGiven = (packedStats ushr 20) and 0x3FF
+                    existing.flaskWater = flaskW
                     existing
                 } else {
                     val mother = if (p0 > 0) oldMap[p0] else null
@@ -1500,7 +1502,8 @@ class WorldEngine(
                         equippedTool = if (equippedOrd in ItemType.entries.indices) ItemType.entries[equippedOrd] else null,
                         huntsCompleted = packedStats and 0x3FF,
                         craftsCreated = (packedStats ushr 10) and 0x3FF,
-                        healsGiven = (packedStats ushr 20) and 0x3FF
+                        healsGiven = (packedStats ushr 20) and 0x3FF,
+                        flaskWater = flaskW
                     )
                     baby.displayName = formatEvolvedName(baby, civStage)
                     baby.addDiary(trBg("Y$currentYear: Born in ${getVillageName(baby.villageId)}.", "T$currentYear: Lahir di ${getVillageName(baby.villageId)}."))
@@ -1923,12 +1926,6 @@ class WorldEngine(
         }
         pool.add(WorldEventType.HUJAN_METEOR to 18)
 
-        val maxPopCap = maxSettlerCap
-        if (villages.isNotEmpty() && settlers.size < maxPopCap - 2) {
-            val wanderWeight = if (settlers.size < 16) 24 else 14
-            pool.add(WorldEventType.PENGEMBARA_BIJAK to wanderWeight)
-        }
-
         val sickCount = settlers.count { it.isAlive && (it.ailment != AilmentType.NONE || it.health < 70f) }
         val healWeight = if (sickCount >= 2 || currentSeason == Season.KEMARAU) 26 else 12
         pool.add(WorldEventType.HUJAN_PENAWAR to healWeight)
@@ -2091,54 +2088,6 @@ class WorldEngine(
                 playDiscoverySound()
                 spawnFloatingIcon("🌠", ex, ey)
             }
-            WorldEventType.PENGEMBARA_BIJAK -> {
-                val targetV = anchorVillage
-                val vid = targetV?.id ?: 1
-                val vName = targetV?.name ?: trBg("Riverbank", "Tebing Sungai")
-                val gender = if (cryptoRng.nextBoolean()) Gender.LELAKI else Gender.PEREMPUAN
-                val name = generateNextPersonName(gender)
-                val sx = (ex + (cryptoRng.nextFloat() - 0.5f) * 8f).coerceIn(5f, gridSize - 6f)
-                val sy = (ey + (cryptoRng.nextFloat() - 0.5f) * 8f).coerceIn(5f, gridSize - 6f)
-                val iq = 74 + cryptoRng.nextInt(18)
-                val clothesPalette = listOf(0xFF3E6B5C, 0xFF7B5EA7, 0xFF2F6F8F, 0xFFB07D42)
-                val skinPalette = listOf(0xFFD9A679, 0xFFC68E62, 0xFFE3B78F, 0xFFB57C52)
-                val traveler = Settler(
-                    id = allocateId(),
-                    baseName = name,
-                    displayName = name,
-                    clanName = name,
-                    gender = gender,
-                    generation = (settlers.maxOfOrNull { it.generation } ?: 1),
-                    ageYears = (22 + cryptoRng.nextInt(14)).toFloat(),
-                    iq = iq,
-                    traits = mutableSetOf(Trait.INGIN_TAHU, Trait.PEMURAH),
-                    skinColorHex = skinPalette[cryptoRng.nextInt(skinPalette.size)],
-                    clothesColorHex = clothesPalette[cryptoRng.nextInt(clothesPalette.size)],
-                    x = sx,
-                    y = sy,
-                    villageId = vid,
-                    title = trBg("Wise Wanderer", "Pengembara Bijak"),
-                    curiosity = 88f
-                )
-                traveler.displayName = formatEvolvedName(traveler, civStage)
-                traveler.addItem(ItemType.HERBA, 2)
-                traveler.addItem(ItemType.DAGING_SALAI, 2)
-                val craftPool = listOf(ItemType.KAPAK_BATU, ItemType.LEMBING, ItemType.CANGKUL, ItemType.PERIUK_TANAH, ItemType.KENDI_AIR)
-                craftPool.shuffled().take(2).forEach {
-                    traveler.knownCrafts.add(it)
-                    if (traveler.equippedTool == null) traveler.addItem(it, 1)
-                }
-                traveler.addDiary(trBg("Y$currentYear: Arrived as a wise wanderer in $vName.", "T$currentYear: Tiba sebagai pengembara bijaksana di $vName."))
-                settlers.add(traveler)
-                headline = trBg("A Wise Wanderer named ${traveler.displayName} (IQ $iq) arrived in $vName bearing new crafting knowledge!", "Pengembara Bijaksana bernama ${traveler.displayName} (IQ $iq) tiba di $vName membawa ilmu pertukangan baharu!")
-                playDiscoverySound()
-                spawnFloatingIcon("🧭", sx, sy)
-                spawnFloatingIcon("💡", sx, sy - 0.5f)
-                activeEvent = ActiveWorldEvent(type, durationSec, durationSec, sx, sy, headline)
-                eventCooldownDays = 10 + cryptoRng.nextInt(8)
-                chronicle.recordHistoric(currentYear, currentDay, headline, sx, sy, 8)
-                return
-            }
             WorldEventType.HUJAN_PENAWAR -> {
                 headline = trBg("Healing Dew blanketed the valley! Wounds closed, fevers broke, and settler spirits revived.", "Rahmat Embun Penawar turun menyelimuti lembah! Luka sembuh, demam surut dan semangat penduduk pulih.")
                 for (s in settlers) {
@@ -2154,42 +2103,9 @@ class WorldEngine(
                 playDiscoverySound()
                 spawnFloatingIcon("🌈", ex, ey)
             }
-            WorldEventType.NOMAD_ASING -> {
-                val targetV = anchorVillage
-                val vName = targetV?.name ?: trBg("Riverbank", "Tebing Sungai")
-                val isFriendly = cryptoRng.nextInt(100) < 68
-                if (isFriendly) {
-                    headline = trBg("Foreign Nomads stopped to trade in $vName, gifting rare metal ore & forest herbs!", "Kumpulan Nomad Asing singgah berdagang di $vName! Mereka menghadiahkan bijih logam & herba langka.")
-                    val recipient = settlers.firstOrNull { it.isAlive && it.villageId == (targetV?.id ?: 1) }
-                    recipient?.addItem(ItemType.BIJIH_LOGAM, 2)
-                    recipient?.addItem(ItemType.HERBA, 2)
-                    recipient?.addItem(ItemType.DAGING_SALAI, 2)
-                    for (s in settlers) {
-                        if (s.isAlive && s.villageId == (targetV?.id ?: 1)) {
-                            s.morale = (s.morale + 10f).coerceAtMost(100f)
-                        }
-                    }
-                    playDiscoverySound()
-                    spawnFloatingIcon("🐪", ex, ey)
-                } else {
-                    val hasDefense = structures.any {
-                        (it.type == StructureType.KOTA_KUBU || it.type == StructureType.MENARA_KAWAL || it.type == StructureType.PAGAR_KAYU) &&
-                            hypot(it.x - ex, it.y - ey) <= 22f
-                    }
-                    if (hasDefense) {
-                        headline = trBg("Raiding nomads approached $vName, but retreated upon seeing its palisades & watchtowers!", "Kumpulan Nomad penceroboh cuba menghampiri $vName, namun berundur melihat kawalan pagar & menara!")
-                    } else {
-                        val store = structures.firstOrNull {
-                            (it.type == StructureType.JELAPANG || it.type == StructureType.RAK_SALAI) &&
-                                it.villageId == (targetV?.id ?: 1) && it.storedFood > 0
-                        }
-                        if (store != null) {
-                            store.storedFood = (store.storedFood - 4).coerceAtLeast(0)
-                        }
-                        headline = trBg("Foreign Nomads raided the outskirts of $vName and made off with some stored food!", "Kumpulan Nomad Asing menceroboh pinggir $vName dan melarikan sedikit bekalan stor!")
-                    }
-                    spawnFloatingIcon("⚔️", ex, ey)
-                }
+            WorldEventType.PENGEMBARA_BIJAK, WorldEventType.NOMAD_ASING -> {
+                // Fasa R7: Tidak dicetuskan secara rawak (hanya kuasa langit pemain SERU_PENGEMBARA untuk Pengembara Bijak)
+                return
             }
         }
 
@@ -2925,19 +2841,16 @@ class WorldEngine(
                         }
                     }
                 }
-                if (s.thirst >= 70f && s.countItem(ItemType.KENDI_AIR) > 0) {
+                if (s.thirst >= 70f && s.drinkFromFlask()) {
                     s.thirst = (s.thirst - 45f).coerceAtLeast(10f)
                 }
             }
 
-            // Halakan laluan melalui Jambatan Kayu bersambung penuh jika sasaran di seberang sungai
-            // Singgah pantas di Pondok Singgah semasa perantauan jauh untuk pulihkan tenaga
-            if ((s.currentAction == ActionType.EKSPEDISI || s.currentAction == ActionType.KARAVAN || s.currentAction == ActionType.HIJRAH) && (s.energy < 70f || s.hunger > 55f)) {
+            // Singgah pantas di Pondok Singgah semasa perantauan jauh untuk pulihkan tenaga sahaja (selaras Rust, tiada makanan/air percuma)
+            if ((s.currentAction == ActionType.EKSPEDISI || s.currentAction == ActionType.KARAVAN || s.currentAction == ActionType.HIJRAH) && s.energy < 70f) {
                 val nearWaystation = structures.any { it.type == StructureType.PONDOK_SINGGAH && abs(it.x - s.x) < 4.5f && abs(it.y - s.y) < 4.5f }
                 if (nearWaystation) {
                     s.energy = (s.energy + 12f * dt).coerceAtMost(100f)
-                    s.hunger = (s.hunger - 8f * dt).coerceAtLeast(15f)
-                    s.thirst = (s.thirst - 10f * dt).coerceAtLeast(10f)
                 }
             }
 
@@ -3196,9 +3109,11 @@ class WorldEngine(
                             s.health = 100f
                             s.ailment = AilmentType.NONE
                             s.ailmentSeverity = 0f
-                            s.addItem(ItemType.HERBA, 3)
+                            s.refillFlask()
+                            val (hx, hy) = findNearestDryBuildSpot(site.x + 1.8f, site.y + 1.2f, maxRadius = 8)
+                            resources.add(ResourceNode(nextEntityId++, ResourceType.HERBA, hx, hy, 5, 5))
                             if (s.title.isBlank()) s.title = trBg("Remedy Seeker", "Pencari Penawar")
-                            trBg("full health restored & brought home 3 rare Herbs", "kesihatan pulih penuh & membawa pulang 3 Herba langka")
+                            trBg("full health restored & uncovered wild Herbs beside the spring", "kesihatan pulih penuh & menemui rimbunan Herba di tepi kolam")
                         }
                         MysterySiteType.BATU_MONOLIT -> {
                             s.iq = (s.iq + 12).coerceAtMost(99)
@@ -3207,10 +3122,10 @@ class WorldEngine(
                             trBg("IQ +12 & celestial wisdom inspired", "IQ +12 & inspirasi ilmu bintang")
                         }
                         MysterySiteType.LOMBONG_LAMA -> {
-                            s.addItem(ItemType.BIJIH_LOGAM, 4)
-                            resources.add(ResourceNode(nextEntityId++, ResourceType.BIJIH_LOGAM, (site.x + 2f).coerceIn(4f, gridSize - 5f), (site.y + 1.5f).coerceIn(4f, gridSize - 5f), 8, 8))
+                            val (ox, oy) = findNearestDryBuildSpot(site.x + 2f, site.y + 1.5f, maxRadius = 8)
+                            resources.add(ResourceNode(nextEntityId++, ResourceType.BIJIH_LOGAM, ox, oy, 10, 10))
                             if (s.title.isBlank()) s.title = trBg("Mine Pioneer", "Peneroka Lombong")
-                            trBg("brought home 4 Metal Ore & uncovered an ore vein", "membawa pulang 4 Bijih Logam & membuka urat lombong")
+                            trBg("uncovered a rich Metal Ore vein ready to be mined", "membuka urat Bijih Logam untuk dilombong")
                         }
                     }
                     s.morale = 100f
@@ -3511,6 +3426,7 @@ class WorldEngine(
             }
             ActionType.CARI_AIR -> {
                 s.thirst = (s.thirst - 35f * dt).coerceAtLeast(0f)
+                s.refillFlask()
                 if (s.childrenIds.isNotEmpty()) {
                     for (kid in settlers) {
                         if (kid.isAlive && kid.id in s.childrenIds && kid.ageYears < 8f && hypot(kid.x - s.x, kid.y - s.y) <= 8.5f) {
@@ -4533,32 +4449,42 @@ class WorldEngine(
     }
 
     private fun updateCivilizationStageAndNames() {
-        val pop = settlers.size
-        val hasPermanentHut = structures.any { it.type == StructureType.PONDOK_KEKAL }
-        val maxGen = settlers.maxOfOrNull { it.generation } ?: 1
+        // Fasa R7: Selaras 100% dengan social.rs — evolusi dua hala (boleh naik & runtuh ke Zaman Gelap),
+        // tanpa kunci tahun tetap dan tanpa paksa tukar dinasti berkala.
+        val pop = settlers.count { it.isAlive }
+        val activeStructs = structures.count { it.type != StructureType.BATU_NISAN }
+        val hasPermanentHut = structures.any {
+            it.type == StructureType.PONDOK_KEKAL ||
+                it.type == StructureType.RUMAH_BATU ||
+                it.type == StructureType.RUMAH_AGAM
+        }
+        val maxGen = settlers.filter { it.isAlive }.maxOfOrNull { it.generation } ?: 1
         val discoveredSites = mysterySites.count { it.discovered }
         val hasBronze = "CRAFT_ALAT_GANGSA" in chronicle.firstDiscoveries ||
-            settlers.any { it.countItem(ItemType.ALAT_GANGSA) > 0 || it.countItem(ItemType.BIJIH_LOGAM) > 0 }
+            settlers.any { it.isAlive && (it.countItem(ItemType.ALAT_GANGSA) > 0 || it.countItem(ItemType.BIJIH_LOGAM) > 0) }
+        val activeVillages = villages.count { v -> settlers.any { it.isAlive && it.villageId == v.id } }
+        val activeKingdoms = kingdoms.count { k -> settlers.any { it.isAlive && it.villageId == k.capitalVillageId } }
 
         val popScale = (maxSettlerCap / 480f).coerceIn(0.4f, 1.3f)
         fun reqPop(base: Int, floor: Int = 8): Int = max(floor, (base * popScale).toInt())
 
         val candidateStage = when {
-            (pop >= reqPop(460) && maxGen >= 10) || (currentYear >= 80 && pop >= reqPop(340) && civStage.stageNumber >= CivStage.EMPAYAR_NUSANTARA.stageNumber) -> CivStage.ERA_DINASTI
-            (pop >= reqPop(320) && villages.size >= 5 && maxGen >= 7) || (kingdoms.size >= 2 && pop >= reqPop(260)) -> CivStage.EMPAYAR_NUSANTARA
-            (pop >= reqPop(210) && villages.size >= 4) || (maxGen >= 5 && discoveredSites >= 2 && pop >= reqPop(140)) -> CivStage.ZAMAN_BESI
-            (kingdoms.isNotEmpty() && pop >= reqPop(130)) || (villages.size >= 3 && maxGen >= 4 && pop >= reqPop(110)) -> CivStage.KERAJAAN_BERDAULAT
-            pop >= reqPop(85, 32) || (hasBronze && villages.size >= 2 && maxGen >= 3) -> CivStage.ZAMAN_GANGSA
-            villages.size >= 2 || pop >= reqPop(70, 26) -> CivStage.PERSEKUTUAN
-            (pop >= reqPop(28, 14) && maxGen >= 2) || (pop >= reqPop(22, 12) && structures.size >= 10) -> CivStage.PEKAN
+            (pop >= reqPop(460) && maxGen >= 10) ||
+                (civStage.stageNumber >= CivStage.EMPAYAR_NUSANTARA.stageNumber && pop >= reqPop(340) && activeStructs >= 40) -> CivStage.ERA_DINASTI
+            (pop >= reqPop(320) && activeVillages >= 5 && maxGen >= 7) || (activeKingdoms >= 2 && pop >= reqPop(260)) -> CivStage.EMPAYAR_NUSANTARA
+            (pop >= reqPop(210) && activeVillages >= 4) || (maxGen >= 5 && discoveredSites >= 2 && pop >= reqPop(140)) -> CivStage.ZAMAN_BESI
+            (activeKingdoms >= 1 && pop >= reqPop(130)) || (activeVillages >= 3 && maxGen >= 4 && pop >= reqPop(110)) -> CivStage.KERAJAAN_BERDAULAT
+            pop >= reqPop(85, 32) || (hasBronze && activeVillages >= 2 && maxGen >= 3) -> CivStage.ZAMAN_GANGSA
+            activeVillages >= 2 || pop >= reqPop(70, 26) -> CivStage.PERSEKUTUAN
+            (pop >= reqPop(28, 14) && maxGen >= 2) || (pop >= reqPop(22, 12) && activeStructs >= 10) -> CivStage.PEKAN
             pop >= reqPop(16, 10) && chronicle.firstDiscoveries.size >= 4 -> CivStage.TUKANG
-            pop >= reqPop(11, 8) || hasPermanentHut -> CivStage.KAMPUNG
+            pop >= reqPop(11, 8) || (hasPermanentHut && pop >= 5) -> CivStage.KAMPUNG
             else -> CivStage.NOMAD
         }
 
-        // Tahap tamadun hanya melangkah maju (tidak mengundur bila populasi turun sementara)
         if (candidateStage.stageNumber > civStage.stageNumber) {
             civStage = candidateStage
+            rustStageDeclineYears = 0
             if (civStage == CivStage.ERA_DINASTI && dynastyNumber <= 0) {
                 dynastyNumber = 1
                 dynastyName = pickDynastyName()
@@ -4576,24 +4502,48 @@ class WorldEngine(
             for (s in settlers) {
                 s.displayName = formatEvolvedName(s, civStage)
             }
-        } else if (civStage == CivStage.ERA_DINASTI) {
-            // Sistem Era Dinasti Terbuka Tanpa Had (Dinasti I -> II -> III -> ... ∞)
-            if (dynastyNumber <= 0) {
-                dynastyNumber = 1
-                dynastyName = pickDynastyName()
-                dynastyStartYear = currentYear
-            } else {
-                val yearsInDynasty = currentYear - dynastyStartYear
+        } else if (candidateStage.stageNumber < civStage.stageNumber) {
+            // Tamadun boleh merosot / runtuh ke Zaman Gelap secara organik jika populasi & struktur merosot
+            val dropGap = civStage.ordinal - candidateStage.ordinal
+            rustStageDeclineYears += 1
+            if (dropGap >= 2 || rustStageDeclineYears >= 2 || pop <= 4) {
+                val nextOrdinal = if (dropGap >= 2) {
+                    max(candidateStage.ordinal, civStage.ordinal - 1)
+                } else {
+                    candidateStage.ordinal
+                }
+                civStage = CivStage.entries[nextOrdinal]
+                rustStageDeclineYears = 0
+                chronicle.recordHistoric(
+                    currentYear, currentDay,
+                    trBg("🌑 Decline! Civilization fell back into ${currentStageLabel()}.", "🌑 Kemerosotan! Tamadun merosot kembali ke ${currentStageLabel()}."),
+                    gridSize / 2f, gridSize / 2f, 10
+                )
+                for (s in settlers) {
+                    s.displayName = formatEvolvedName(s, civStage)
+                }
+            }
+        } else {
+            rustStageDeclineYears = 0
+            // Era Dinasti Organik: bertukar HANYA apabila wangsa penguasa sebenar bertukar (tiada paksa 25 tahun!)
+            if (civStage == CivStage.ERA_DINASTI) {
                 val currentLeaderWangsa = pickDynastyName()
-                val clanChanged = yearsInDynasty >= 15 && currentLeaderWangsa != dynastyName
-                if (yearsInDynasty >= 25 || clanChanged) {
+                if (dynastyNumber <= 0) {
+                    dynastyNumber = 1
+                    dynastyName = currentLeaderWangsa
+                    dynastyStartYear = currentYear
+                } else if (currentLeaderWangsa.isNotBlank() &&
+                    dynastyName.isNotBlank() &&
+                    currentLeaderWangsa != dynastyName &&
+                    (currentYear - dynastyStartYear) >= 3
+                ) {
                     dynastyNumber += 1
                     dynastyName = currentLeaderWangsa
                     dynastyStartYear = currentYear
                     playDiscoverySound()
                     chronicle.recordHistoric(
                         currentYear, currentDay,
-                        trBg("👑 A new era dawns! ${currentStageLabel()} ascends the throne of civilization!", "👑 Zaman baharu bermula! ${currentStageLabel()} menaiki takhta tamadun!"),
+                        trBg("👑 A new ruling house ascended to establish ${currentStageLabel()}!", "👑 Wangsa penguasa baharu menaiki takhta memulakan ${currentStageLabel()}!"),
                         gridSize / 2f, gridSize / 2f, 10
                     )
                     villages.firstOrNull()?.let { v ->
@@ -5518,6 +5468,7 @@ class WorldEngine(
             var bestSite: MysterySite? = null
             var bestSiteD2 = Float.MAX_VALUE
             for (ms in mysterySites) {
+                if (!ms.discovered) continue
                 val dx = ms.x - v.centerX
                 val dy = ms.y - v.centerY
                 val d2 = dx * dx + dy * dy

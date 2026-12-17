@@ -956,11 +956,6 @@ pub fn try_craft_item(
         return false;
     }
 
-    // Bonus bengkel: peluang kecil hasilkan 1 lebihan daripada sisa bahan sebenar
-    if near_workshop && ws.rng.next_i32(100) < 35 {
-        ws.settlers[settler_idx].add_item(law.output, 1);
-    }
-
     let s_id = ws.settlers[settler_idx].id;
     let sx = ws.settlers[settler_idx].x;
     let sy = ws.settlers[settler_idx].y;

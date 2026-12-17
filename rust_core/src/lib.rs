@@ -19,7 +19,7 @@ use crate::world::WorldState;
 
 pub static WORLD_STATE: Mutex<Option<WorldState>> = Mutex::new(None);
 
-const SETTLER_INT_STRIDE: usize = 25;
+const SETTLER_INT_STRIDE: usize = 26;
 const SETTLER_FLOAT_STRIDE: usize = 19;
 const EVENT_INT_STRIDE: usize = 8;
 const EVENT_FLOAT_STRIDE: usize = 2;
@@ -29,7 +29,7 @@ pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeEn
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jint {
-    5
+    6
 }
 
 /// Inisialisasi penuh WorldState (Fasa R1) daripada konfigurasi, jam dunia, terrain, bioma & denai.
@@ -238,6 +238,11 @@ pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeSy
             hunts_completed: (packed_stats & 0x3FF) as u16,
             crafts_created: ((packed_stats >> 10) & 0x3FF) as u16,
             heals_given: ((packed_stats >> 20) & 0x3FF) as u16,
+            flask_water: if inventory[ITEM_KENDI_AIR] > 0 {
+                ints[io + 25].clamp(0, FLASK_MAX_WATER as i32) as u8
+            } else {
+                0
+            },
         });
     }
 
@@ -1302,6 +1307,7 @@ pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativePu
         ints[io + 22] = s.caravan_target_village_id;
         ints[io + 23] = s.expedition_site_id;
         ints[io + 24] = s.target_den_id;
+        ints[io + 25] = s.flask_water as i32;
 
         floats[fo] = s.age_years;
         floats[fo + 1] = s.x;

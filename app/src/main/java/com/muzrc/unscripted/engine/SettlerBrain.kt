@@ -337,9 +337,12 @@ class SettlerBrain(private val rng: FastRng) {
 
         // 3. Dahaga kritikal (> 60%)
         if (settler.thirst >= 60f) {
-            if (settler.countItem(ItemType.KENDI_AIR) > 0) {
+            if (settler.drinkFromFlask()) {
                 settler.thirst = (settler.thirst - 45f).coerceAtLeast(0f)
-                settler.thoughtText = trBg("Drinking water from a Water Flask.", "Minum air bekalan dari Kendi Air.")
+                settler.thoughtText = trBg(
+                    "Drinking water from a Water Flask (${settler.flaskWater}/${Settler.MAX_FLASK_WATER} left).",
+                    "Minum air bekalan dari Kendi Air (baki ${settler.flaskWater}/${Settler.MAX_FLASK_WATER})."
+                )
                 settler.decisionCooldown = 2.0f
                 return
             }
@@ -624,9 +627,6 @@ class SettlerBrain(private val rng: FastRng) {
             candidates.add(weight to {
                 val chosen = craftable[rng.nextInt(craftable.size)]
                 CraftRules.consumeForCraft(settler, chosen)
-                if (nearWorkshop && rng.nextInt(100) < 35) {
-                    settler.addItem(chosen.output, 1) // Lebihan untuk barter di bengkel
-                }
                 settler.currentAction = ActionType.CIPTA_ALAT
                 settler.thoughtText = if (nearWorkshop) trBg("Rapidly crafting ${chosen.output.label} at the Workshop!", "Menempa ${chosen.output.label} dengan pantas di Bengkel Tukang!") else trBg("Successfully crafted ${chosen.output.label}!", "Berjaya mencipta ${chosen.output.label}!")
                 settler.morale = (settler.morale + 10f).coerceAtMost(100f)

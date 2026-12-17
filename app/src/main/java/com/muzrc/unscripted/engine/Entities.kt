@@ -734,6 +734,7 @@ data class Settler(
     var huntsCompleted: Int = 0,
     var craftsCreated: Int = 0,
     var healsGiven: Int = 0,
+    var flaskWater: Int = 0,
     val personalDiary: MutableList<String> = mutableListOf()
 ) {
     fun addItem(item: ItemType, qty: Int = 1) {
@@ -757,10 +758,25 @@ data class Settler(
         if (left <= 0) {
             inventory.remove(item)
             if (equippedTool == item) equippedTool = null
+            if (item == ItemType.KENDI_AIR) flaskWater = 0
         } else {
             inventory[item] = left
         }
         return true
+    }
+
+    fun drinkFromFlask(): Boolean {
+        if (countItem(ItemType.KENDI_AIR) > 0 && flaskWater > 0) {
+            flaskWater--
+            return true
+        }
+        return false
+    }
+
+    fun refillFlask() {
+        if (countItem(ItemType.KENDI_AIR) > 0) {
+            flaskWater = MAX_FLASK_WATER
+        }
     }
 
     fun countItem(item: ItemType): Int = inventory[item] ?: 0
@@ -841,10 +857,13 @@ data class Settler(
         put("huntsCompleted", huntsCompleted)
         put("craftsCreated", craftsCreated)
         put("healsGiven", healsGiven)
+        put("flaskWater", flaskWater.coerceIn(0, MAX_FLASK_WATER))
         put("personalDiary", JSONArray(personalDiary))
     }
 
     companion object {
+        const val MAX_FLASK_WATER = 3
+
         fun fromJson(obj: JSONObject): Settler {
             val traitsSet = mutableSetOf<Trait>()
             obj.optJSONArray("traits")?.let { arr ->
@@ -938,6 +957,11 @@ data class Settler(
                 huntsCompleted = obj.optInt("huntsCompleted", 0),
                 craftsCreated = obj.optInt("craftsCreated", 0),
                 healsGiven = obj.optInt("healsGiven", 0),
+                flaskWater = if ((invMap[ItemType.KENDI_AIR] ?: 0) > 0) {
+                    obj.optInt("flaskWater", 0).coerceIn(0, MAX_FLASK_WATER)
+                } else {
+                    0
+                },
                 personalDiary = diary
             )
         }

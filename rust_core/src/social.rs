@@ -516,6 +516,7 @@ fn update_pregnancies_and_births(ws: &mut WorldState, dt: f32) {
                         hunts_completed: 0,
                         crafts_created: 0,
                         heals_given: 0,
+                        flask_water: 0,
                     };
 
                     newborns.push(baby);

@@ -936,7 +936,7 @@ pub fn think_settler(ws: &mut WorldState, s_idx: usize) {
 
     // ==================== 3. DAHAGA KRITIKAL (>= 60) ====================
     if ws.settlers[s_idx].thirst >= 60.0 {
-        if ws.settlers[s_idx].count_item(ITEM_KENDI_AIR) > 0 {
+        if ws.settlers[s_idx].drink_from_flask() {
             let s = &mut ws.settlers[s_idx];
             s.thirst = (s.thirst - 45.0).max(0.0);
             s.decision_cooldown = 2.0;
@@ -1913,7 +1913,7 @@ fn step_settlers(ws: &mut WorldState, dt: f32) {
             if ws.settlers[i].hunger >= 68.0 {
                 eat_from_bag(ws, i, false);
             }
-            if ws.settlers[i].thirst >= 70.0 && ws.settlers[i].count_item(ITEM_KENDI_AIR) > 0 {
+            if ws.settlers[i].thirst >= 70.0 && ws.settlers[i].drink_from_flask() {
                 ws.settlers[i].thirst = (ws.settlers[i].thirst - 45.0).max(10.0);
             }
             // Singgah Pondok Singgah yang betul-betul wujud
@@ -2124,12 +2124,26 @@ fn execute_arrival_action(ws: &mut WorldState, s_idx: usize, dt: f32) {
                         s.learn_craft(ITEM_PERAHU_KAYU);
                     }
                     1 => {
-                        // MATA_AIR_PANAS
-                        let s = &mut ws.settlers[s_idx];
-                        s.health = 100.0;
-                        s.ailment = AILMENT_NONE;
-                        s.ailment_severity = 0.0;
-                        s.add_item(ITEM_HERBA, 3);
+                        // MATA_AIR_PANAS (Fasa R7: pulih fizikal di kolam & dedahkan nod herba liar di tepi mata air tanpa hadiah beg ghaib)
+                        {
+                            let s = &mut ws.settlers[s_idx];
+                            s.health = 100.0;
+                            s.ailment = AILMENT_NONE;
+                            s.ailment_severity = 0.0;
+                            s.refill_flask();
+                        }
+                        let (hx, hy) = economy::find_nearest_dry_spot(ws, mx + 1.8, my + 1.2, 8);
+                        let rid = ws.allocate_id();
+                        ws.resources.push(ResourceState {
+                            id: rid,
+                            res_type: RES_HERBA,
+                            x: hx,
+                            y: hy,
+                            amount: 5,
+                            max_amount: 5,
+                            regrow_timer: 0.0,
+                        });
+                        ws.rebuild_resource_grid();
                     }
                     2 => {
                         // BATU_MONOLIT
@@ -2138,17 +2152,16 @@ fn execute_arrival_action(ws: &mut WorldState, s_idx: usize, dt: f32) {
                         s.curiosity = 100.0;
                     }
                     _ => {
-                        // LOMBONG_LAMA
-                        ws.settlers[s_idx].add_item(ITEM_BIJIH_LOGAM, 4);
-                        let max_c = (ws.config.grid_size as f32 - 5.0).max(5.0);
+                        // LOMBONG_LAMA (Fasa R7: bongkar urat bijih fizikal untuk dilombong tanpa hadiah bijih terus ke beg)
+                        let (ox, oy) = economy::find_nearest_dry_spot(ws, mx + 2.0, my + 1.5, 8);
                         let rid = ws.allocate_id();
                         ws.resources.push(ResourceState {
                             id: rid,
                             res_type: RES_BIJIH_LOGAM,
-                            x: (mx + 2.0).clamp(4.0, max_c),
-                            y: (my + 1.5).clamp(4.0, max_c),
-                            amount: 8,
-                            max_amount: 8,
+                            x: ox,
+                            y: oy,
+                            amount: 10,
+                            max_amount: 10,
                             regrow_timer: 0.0,
                         });
                         ws.rebuild_resource_grid();
@@ -2539,6 +2552,7 @@ fn execute_arrival_action(ws: &mut WorldState, s_idx: usize, dt: f32) {
 
         ACT_CARI_AIR => {
             ws.settlers[s_idx].thirst = (ws.settlers[s_idx].thirst - 35.0 * dt).max(0.0);
+            ws.settlers[s_idx].refill_flask();
             if !ws.settlers[s_idx].children_ids.is_empty() {
                 let c_len = ws.settlers[s_idx].children_ids.len();
                 for ci in 0..c_len {

@@ -564,21 +564,14 @@ impl WorldState {
 
         let mut pool: [(u8, i32); EVENT_COUNT] = [(0, 0); EVENT_COUNT];
         let mut p_len = 0usize;
-        let pop = self.living_population();
 
-        // Calon rahmat organik
+        // Calon rahmat organik (Fasa R7: peristiwa hantu pengembara dibuang daripada cabutan rawak)
         if self.current_season == SEASON_SUBUR || self.current_season == SEASON_MONSUN {
             pool[p_len] = (EVENT_MUSIM_BUAH, 24);
             p_len += 1;
         }
         pool[p_len] = (EVENT_HUJAN_METEOR, 18);
         p_len += 1;
-
-        if !self.villages.is_empty() && pop + 2 < self.config.max_settlers {
-            let w = if pop < 16 { 24 } else { 14 };
-            pool[p_len] = (EVENT_PENGEMBARA_BIJAK, w);
-            p_len += 1;
-        }
 
         let sick_count = self
             .settlers
@@ -644,7 +637,6 @@ impl WorldState {
 
         let duration = match ev_type {
             EVENT_GEMPA_BUMI => 18.0,
-            EVENT_PENGEMBARA_BIJAK => 20.0,
             EVENT_HUJAN_PENAWAR => 30.0,
             EVENT_HUJAN_METEOR => 42.0,
             EVENT_BANJIR_KILAT => 48.0,

@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 pub const ITEM_COUNT: usize = 29;
+pub const FLASK_MAX_WATER: u8 = 3;
 pub const RESOURCE_COUNT: usize = 10;
 pub const STRUCT_COUNT: usize = 25;
 pub const ACTION_COUNT: usize = 26;
@@ -423,6 +424,7 @@ pub struct SettlerState {
     pub hunts_completed: u16,
     pub crafts_created: u16,
     pub heals_given: u16,
+    pub flask_water: u8,
 }
 
 impl SettlerState {
@@ -466,10 +468,32 @@ impl SettlerState {
             return false;
         }
         self.inventory[item_idx] -= qty;
-        if self.inventory[item_idx] == 0 && self.equipped_tool == item_idx as i8 {
-            self.equipped_tool = -1;
+        if self.inventory[item_idx] == 0 {
+            if self.equipped_tool == item_idx as i8 {
+                self.equipped_tool = -1;
+            }
+            if item_idx == ITEM_KENDI_AIR {
+                self.flask_water = 0;
+            }
         }
         true
+    }
+
+    #[inline]
+    pub fn drink_from_flask(&mut self) -> bool {
+        if self.inventory[ITEM_KENDI_AIR] > 0 && self.flask_water > 0 {
+            self.flask_water -= 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    #[inline]
+    pub fn refill_flask(&mut self) {
+        if self.inventory[ITEM_KENDI_AIR] > 0 {
+            self.flask_water = FLASK_MAX_WATER;
+        }
     }
 
     #[inline]

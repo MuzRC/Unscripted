@@ -207,7 +207,7 @@ data class RustBrainStats(
  */
 object NativeSimBridge {
     private const val ITEM_COUNT = 29
-    const val SETTLER_INT_STRIDE = 25
+    const val SETTLER_INT_STRIDE = 26
     const val SETTLER_FLOAT_STRIDE = 19
     private const val EVENT_INT_STRIDE = 8
     private const val EVENT_FLOAT_STRIDE = 2
@@ -562,7 +562,7 @@ object NativeSimBridge {
     // --- Pembungkus Fasa R1 (Segerak Penuh Dunia -> Memori Padat Rust) ---
 
     fun syncFullWorldToRust(engine: WorldEngine): Boolean {
-        if (!isAvailable || rustEngineVersion < 1) return false
+        if (!isAvailable || rustEngineVersion < 6) return false
         return try {
             val headerInts = intArrayOf(
                 engine.gridSize,
@@ -646,6 +646,11 @@ object NativeSimBridge {
                 sInts[io + 22] = s.caravanTargetVillageId ?: -1
                 sInts[io + 23] = s.expeditionSiteId ?: -1
                 sInts[io + 24] = s.targetDenId ?: -1
+                sInts[io + 25] = if (s.countItem(ItemType.KENDI_AIR) > 0) {
+                    s.flaskWater.coerceIn(0, Settler.MAX_FLASK_WATER)
+                } else {
+                    0
+                }
 
                 sFloats[fo] = s.ageYears
                 sFloats[fo + 1] = s.x
