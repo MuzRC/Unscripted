@@ -1,6 +1,8 @@
 package com.muzrc.unscripted.engine
 
 import com.muzrc.unscripted.audio.SoundEngine
+import com.muzrc.unscripted.i18n.formatWorldYearLoc
+import com.muzrc.unscripted.i18n.trBg
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.PI
@@ -324,7 +326,7 @@ class WorldEngine(
     fun generateNextPersonName(gender: Gender): String = pickName(gender, nextEntityId)
 
     fun getVillageName(villageId: Int): String =
-        villages.firstOrNull { it.id == villageId }?.name ?: "Tebing Sungai"
+        villages.firstOrNull { it.id == villageId }?.name ?: trBg("Riverbank", "Tebing Sungai")
 
     fun broadcastRespect(targetSettlerId: Int, villageId: Int, delta: Float) {
         val total = settlers.size
@@ -464,10 +466,10 @@ class WorldEngine(
         villages.add(
             VillageInfo(
                 id = 1,
-                name = "Tebing Sungai",
+                name = trBg("Riverbank", "Tebing Sungai"),
                 centerX = centerX,
                 centerY = spawnY,
-                founderName = "Kumpulan Perintis",
+                founderName = trBg("Pioneer Band", "Kumpulan Perintis"),
                 foundedYear = 1
             )
         )
@@ -522,7 +524,7 @@ class WorldEngine(
                     }
                 }
             }
-            s.addDiary("Tahun 1: Tiba di tanah baharu bersama kumpulan perintis.")
+            s.addDiary(trBg("Year 0000: Arrived in a new land with the pioneer band.", "Tahun 0000: Tiba di tanah baharu bersama kumpulan perintis."))
             settlers.add(s)
         }
 
@@ -545,10 +547,10 @@ class WorldEngine(
             spawnWildlife(WildlifeKind.PEMANGSA_MALAM, mapRng, centerX, spawnY)
         }
 
-        val toolDesc = if (config.startingTools.isEmpty()) "tanpa sebarang alatan" else "dengan ${config.startingTools.size} jenis bekalan awal"
+        val toolDesc = if (config.startingTools.isEmpty()) trBg("with bare hands", "tanpa sebarang alatan") else trBg("with ${config.startingTools.size} starting supply types", "dengan ${config.startingTools.size} jenis bekalan awal")
         chronicle.recordHistoric(
             1, 1,
-            "${config.pioneerCount} perintis melangkah ke ${config.terrainPreset.label} $toolDesc. Kisah tamadun bermula.",
+            trBg("${config.pioneerCount} pioneers stepped onto ${config.terrainPreset.label} $toolDesc. A civilization begins.", "${config.pioneerCount} perintis melangkah ke ${config.terrainPreset.label} $toolDesc. Kisah tamadun bermula."),
             centerX, spawnY, 9
         )
         spawnMysterySites(mapRng, centerX, spawnY)
@@ -884,7 +886,7 @@ class WorldEngine(
                 newBuildingsCount = buildingsTotalCount,
                 newBuildingsSummary = buildingsSummary,
                 newDiscoveriesCount = newDiscCount,
-                highlightTexts = highlights.take(5).map { "${formatWorldYear(it.year)} H${it.day}: ${it.narrative}" },
+                highlightTexts = highlights.take(5).map { "${formatWorldYearLoc(it.year, useComposeState = false)} ${trBg("D", "H")}${it.day}: ${it.narrative}" },
                 macroDaysExecuted = macroDaysDone,
                 microTicksExecuted = microTicksDone
             )
@@ -1239,7 +1241,7 @@ class WorldEngine(
                     s.morale = (s.morale - 6f).coerceAtLeast(10f)
                     if (s.hunger >= 95f) {
                         s.health = (s.health - 22f).coerceAtLeast(0f)
-                        s.causeOfDeath = "kebuluran"
+                        s.causeOfDeath = trBg("starvation", "kebuluran")
                     }
                 }
 
@@ -1275,7 +1277,7 @@ class WorldEngine(
                     val dailyDeathProb = 1f - exp((-ratePerSec * oldAgePaceScale * dayDt).toDouble()).toFloat()
                     if (cryptoRng.nextFloat() < dailyDeathProb) {
                         s.health = 0f
-                        s.causeOfDeath = "uzur usia tua"
+                        s.causeOfDeath = trBg("old age", "uzur usia tua")
                     }
                 }
 
@@ -1516,7 +1518,7 @@ class WorldEngine(
             if (prevSeason == Season.KEMARAU && currentSeason != Season.KEMARAU) {
                 for (v in villages) {
                     if (settlers.count { it.isAlive && it.villageId == v.id } >= 5) {
-                        socialGenetics.startVillageFestival(v, "tamatnya Musim Kemarau", 38f, this)
+                        socialGenetics.startVillageFestival(v, trBg("the end of the Dry Season", "tamatnya Musim Kemarau"), 38f, this)
                     }
                 }
             }
@@ -1537,7 +1539,7 @@ class WorldEngine(
         if (currentYear % 10 == 0) {
             chronicle.recordHistoric(
                 currentYear, 1,
-                "Ringkasan Dekad (${formatWorldYear(currentYear)}): Tamadun berada di tahap ${currentStageLabel()} dengan ${settlers.size} jiwa merentas ${villages.size} penempatan.",
+                trBg("Decade Summary (${formatWorldYearLoc(currentYear, useComposeState = false)}): Civilization stands at ${currentStageLabel()} with ${settlers.size} souls across ${villages.size} settlements.", "Ringkasan Dekad (${formatWorldYearLoc(currentYear, useComposeState = false)}): Tamadun berada di tahap ${currentStageLabel()} dengan ${settlers.size} jiwa merentas ${villages.size} penempatan."),
                 gridSize / 2f, gridSize / 2f, 7
             )
             recentDeathsThisDecade = 0
@@ -1642,13 +1644,13 @@ class WorldEngine(
                 wildfires.add(FireSpot(nextEntityId++, drySpot.x, drySpot.y, 100f, 34f))
                 chronicle.recordHistoric(
                     currentYear, currentDay,
-                    "Bahang kemarau menyalakan kebakaran padang! Api mula marak di kawasan kering.",
+                    trBg("Scorching drought sparked a wildfire! Flames are spreading across dry terrain.", "Bahang kemarau menyalakan kebakaran padang! Api mula marak di kawasan kering."),
                     drySpot.x, drySpot.y, 7
                 )
             }
         } else if (currentWeather == WeatherType.HUJAN && wildfires.isNotEmpty()) {
             wildfires.clear()
-            logLive(currentYear, currentDay, "Hujan lebat memadamkan kebakaran padang.", gridSize / 2f, gridSize / 2f, 5)
+            logLive(currentYear, currentDay, trBg("Heavy rain extinguished the wildfires.", "Hujan lebat memadamkan kebakaran padang."), gridSize / 2f, gridSize / 2f, 5)
         }
 
         // Semakan organik harian untuk Bencana atau Rahmat rawak tanpa skrip
@@ -1744,7 +1746,7 @@ class WorldEngine(
             WorldEventType.BANJIR_KILAT -> {
                 currentWeather = WeatherType.HUJAN
                 wildfires.clear()
-                headline = "Banjir Kilat melanda tebing sungai! Pondok daun dan petak tanaman rendah terancam, manakala binaan batu kekal utuh."
+                headline = trBg("A Flash Flood swept the riverbanks! Leaf huts and lowland crops were threatened while stone structures held firm.", "Banjir Kilat melanda tebing sungai! Pondok daun dan petak tanaman rendah terancam, manakala binaan batu kekal utuh.")
                 for (st in structures) {
                     if (st.type == StructureType.PETAK_TANAMAN) {
                         st.cropProgress = (st.cropProgress * 0.72f).coerceAtLeast(0f)
@@ -1760,7 +1762,7 @@ class WorldEngine(
             }
             WorldEventType.RIBUT_TAUFAN -> {
                 currentWeather = WeatherType.BERANGIN
-                headline = "Ribut Taufan kencang membadai kawasan! Unggun api cepat malap dan pagar serta pondok daun diuji angin kencang."
+                headline = trBg("A fierce Cyclone Storm battered the region! Campfires dimmed rapidly as palisades and leaf huts strained against the gale.", "Ribut Taufan kencang membadai kawasan! Unggun api cepat malap dan pagar serta pondok daun diuji angin kencang.")
                 for (st in structures) {
                     when (st.type) {
                         StructureType.UNGGUN_API -> st.fuel = (st.fuel - 35f).coerceAtLeast(5f)
@@ -1774,7 +1776,7 @@ class WorldEngine(
             WorldEventType.GEMPA_BUMI -> {
                 val qx = (ex + (cryptoRng.nextFloat() - 0.5f) * 24f).coerceIn(8f, gridSize - 9f)
                 val qy = (ey + (cryptoRng.nextFloat() - 0.5f) * 24f).coerceIn(8f, gridSize - 9f)
-                headline = "Gempa Bumi menggegar bumi! Beberapa struktur bergegar kuat, namun rekahan tanah mendedahkan longgokan batu baharu."
+                headline = trBg("An Earthquake shook the land! Several structures trembled, while fissures exposed fresh stone deposits.", "Gempa Bumi menggegar bumi! Beberapa struktur bergegar kuat, namun rekahan tanah mendedahkan longgokan batu baharu.")
                 for (st in structures) {
                     if (hypot(st.x - qx, st.y - qy) <= 28f) {
                         when (st.type) {
@@ -1800,7 +1802,7 @@ class WorldEngine(
                 return
             }
             WorldEventType.SERANGAN_BELALANG -> {
-                headline = "Kawanan Belalang menyerang padang dan kebun! Hasil tanaman dan buah liar susut mendadak."
+                headline = trBg("A Locust Swarm descended on fields and gardens! Crops and wild berries dropped sharply.", "Kawanan Belalang menyerang padang dan kebun! Hasil tanaman dan buah liar susut mendadak.")
                 for (st in structures) {
                     if (st.type == StructureType.PETAK_TANAMAN) {
                         st.cropProgress = (st.cropProgress * 0.55f).coerceAtLeast(0f)
@@ -1814,7 +1816,7 @@ class WorldEngine(
                 spawnFloatingIcon("🦗", ex, ey)
             }
             WorldEventType.MUSIM_BUAH -> {
-                headline = "Rahmat Musim Buah Melimpah! Semak liar bertunas baharu, herba subur dan pertumbuhan kebun serta anak pokok berganda."
+                headline = trBg("Blessing of a Bountiful Harvest! Wild berry bushes sprouted anew, herbs flourished, and crop growth surged.", "Rahmat Musim Buah Melimpah! Semak liar bertunas baharu, herba subur dan pertumbuhan kebun serta anak pokok berganda.")
                 for (node in resources) {
                     if (node.type == ResourceType.SEMAK_BUAH || node.type == ResourceType.HERBA) {
                         node.amount = node.maxAmount
@@ -1836,7 +1838,7 @@ class WorldEngine(
                 spawnFloatingIcon("🌸", ex, ey)
             }
             WorldEventType.HUJAN_METEOR -> {
-                headline = "Hujan Meteor Bertuah menerangi langit! Semangat penduduk melonjak dan batu bintang ditemui di pinggir padang."
+                headline = trBg("A Lucky Meteor Shower lit the sky! Settler morale soared and star-stones were found at the edge of the plains.", "Hujan Meteor Bertuah menerangi langit! Semangat penduduk melonjak dan batu bintang ditemui di pinggir padang.")
                 for (s in settlers) {
                     if (s.isAlive) {
                         s.morale = (s.morale + 18f).coerceAtMost(100f)
@@ -1857,7 +1859,7 @@ class WorldEngine(
             WorldEventType.PENGEMBARA_BIJAK -> {
                 val targetV = anchorVillage
                 val vid = targetV?.id ?: 1
-                val vName = targetV?.name ?: "Tebing Sungai"
+                val vName = targetV?.name ?: trBg("Riverbank", "Tebing Sungai")
                 val gender = if (cryptoRng.nextBoolean()) Gender.LELAKI else Gender.PEREMPUAN
                 val name = generateNextPersonName(gender)
                 val sx = (ex + (cryptoRng.nextFloat() - 0.5f) * 8f).coerceIn(5f, gridSize - 6f)
@@ -1880,7 +1882,7 @@ class WorldEngine(
                     x = sx,
                     y = sy,
                     villageId = vid,
-                    title = "Pengembara Bijak",
+                    title = trBg("Wise Wanderer", "Pengembara Bijak"),
                     curiosity = 88f
                 )
                 traveler.displayName = formatEvolvedName(traveler, civStage)
@@ -1891,9 +1893,9 @@ class WorldEngine(
                     traveler.knownCrafts.add(it)
                     if (traveler.equippedTool == null) traveler.addItem(it, 1)
                 }
-                traveler.addDiary("T$currentYear: Tiba sebagai pengembara bijaksana di $vName.")
+                traveler.addDiary(trBg("Y$currentYear: Arrived as a wise wanderer in $vName.", "T$currentYear: Tiba sebagai pengembara bijaksana di $vName."))
                 settlers.add(traveler)
-                headline = "Pengembara Bijaksana bernama ${traveler.displayName} (IQ $iq) tiba di $vName membawa ilmu pertukangan baharu!"
+                headline = trBg("A Wise Wanderer named ${traveler.displayName} (IQ $iq) arrived in $vName bearing new crafting knowledge!", "Pengembara Bijaksana bernama ${traveler.displayName} (IQ $iq) tiba di $vName membawa ilmu pertukangan baharu!")
                 playDiscoverySound()
                 spawnFloatingIcon("🧭", sx, sy)
                 spawnFloatingIcon("💡", sx, sy - 0.5f)
@@ -1903,7 +1905,7 @@ class WorldEngine(
                 return
             }
             WorldEventType.HUJAN_PENAWAR -> {
-                headline = "Rahmat Embun Penawar turun menyelimuti lembah! Luka sembuh, demam surut dan semangat penduduk pulih."
+                headline = trBg("Healing Dew blanketed the valley! Wounds closed, fevers broke, and settler spirits revived.", "Rahmat Embun Penawar turun menyelimuti lembah! Luka sembuh, demam surut dan semangat penduduk pulih.")
                 for (s in settlers) {
                     if (!s.isAlive) continue
                     s.health = (s.health + 28f).coerceAtMost(100f)
@@ -1919,10 +1921,10 @@ class WorldEngine(
             }
             WorldEventType.NOMAD_ASING -> {
                 val targetV = anchorVillage
-                val vName = targetV?.name ?: "Tebing Sungai"
+                val vName = targetV?.name ?: trBg("Riverbank", "Tebing Sungai")
                 val isFriendly = cryptoRng.nextInt(100) < 68
                 if (isFriendly) {
-                    headline = "Kumpulan Nomad Asing singgah berdagang di $vName! Mereka menghadiahkan bijih logam & herba langka."
+                    headline = trBg("Foreign Nomads stopped to trade in $vName, gifting rare metal ore & forest herbs!", "Kumpulan Nomad Asing singgah berdagang di $vName! Mereka menghadiahkan bijih logam & herba langka.")
                     val recipient = settlers.firstOrNull { it.isAlive && it.villageId == (targetV?.id ?: 1) }
                     recipient?.addItem(ItemType.BIJIH_LOGAM, 2)
                     recipient?.addItem(ItemType.HERBA, 2)
@@ -1940,7 +1942,7 @@ class WorldEngine(
                             hypot(it.x - ex, it.y - ey) <= 22f
                     }
                     if (hasDefense) {
-                        headline = "Kumpulan Nomad penceroboh cuba menghampiri $vName, namun berundur melihat kawalan pagar & menara!"
+                        headline = trBg("Raiding nomads approached $vName, but retreated upon seeing its palisades & watchtowers!", "Kumpulan Nomad penceroboh cuba menghampiri $vName, namun berundur melihat kawalan pagar & menara!")
                     } else {
                         val store = structures.firstOrNull {
                             (it.type == StructureType.JELAPANG || it.type == StructureType.RAK_SALAI) &&
@@ -1949,7 +1951,7 @@ class WorldEngine(
                         if (store != null) {
                             store.storedFood = (store.storedFood - 4).coerceAtLeast(0)
                         }
-                        headline = "Kumpulan Nomad Asing menceroboh pinggir $vName dan melarikan sedikit bekalan stor!"
+                        headline = trBg("Foreign Nomads raided the outskirts of $vName and made off with some stored food!", "Kumpulan Nomad Asing menceroboh pinggir $vName dan melarikan sedikit bekalan stor!")
                     }
                     spawnFloatingIcon("⚔️", ex, ey)
                 }
@@ -1972,7 +1974,7 @@ class WorldEngine(
         playDiscoverySound()
 
         val nearVillage = villages.minByOrNull { hypot(it.centerX - x, it.centerY - y) }
-        val areaName = nearVillage?.name ?: "Lembah"
+        val areaName = nearVillage?.name ?: trBg("the Valley", "Lembah")
 
         when (power) {
             DivinePower.MUSIM_BUAH -> {
@@ -1999,7 +2001,7 @@ class WorldEngine(
                         s.morale = (s.morale + 16f).coerceAtMost(100f)
                     }
                 }
-                val msg = "🌸 Kuasa Rahmat: Musim Buah Melimpah turun di sekitar $areaName! Semak buah & herba tumbuh subur."
+                val msg = trBg("🌸 Blessing Power: Bountiful Harvest graced $areaName! Berry bushes & herbs flourished.", "🌸 Kuasa Rahmat: Musim Buah Melimpah turun di sekitar $areaName! Semak buah & herba tumbuh subur.")
                 activeEvent = ActiveWorldEvent(WorldEventType.MUSIM_BUAH, 45f, 45f, x, y, msg)
                 chronicle.recordHistoric(currentYear, currentDay, msg, x, y, 8)
             }
@@ -2022,8 +2024,8 @@ class WorldEngine(
                         s.health = (s.health + 18f).coerceAtMost(100f)
                     }
                 }
-                val extra = if (cured > 0) " ($cured pesakit sembuh serta-merta)" else ""
-                val msg = "🌈 Kuasa Rahmat: Embun Penawar turun di $areaName$extra, menyegarkan tubuh & jiwa penduduk."
+                val extra = if (cured > 0) trBg(" ($cured sick healed instantly)", " ($cured pesakit sembuh serta-merta)") else ""
+                val msg = trBg("🌈 Blessing Power: Healing Dew fell over $areaName$extra, revitalizing every settler.", "🌈 Kuasa Rahmat: Embun Penawar turun di $areaName$extra, menyegarkan tubuh & jiwa penduduk.")
                 activeEvent = ActiveWorldEvent(WorldEventType.HUJAN_PENAWAR, 30f, 30f, x, y, msg)
                 chronicle.recordHistoric(currentYear, currentDay, msg, x, y, 8)
             }
@@ -2044,7 +2046,7 @@ class WorldEngine(
                         s.iq = (s.iq + 2).coerceAtMost(99)
                     }
                 }
-                val msg = "🌠 Kuasa Rahmat: Hujan Meteor Bertuah gugur di $areaName! Bijih logam & batu bintang ditemui, ilham penduduk melonjak."
+                val msg = trBg("🌠 Blessing Power: Lucky Meteor Shower fell near $areaName! Metal ore & flint appeared as inspiration soared.", "🌠 Kuasa Rahmat: Hujan Meteor Bertuah gugur di $areaName! Bijih logam & batu bintang ditemui, ilham penduduk melonjak.")
                 activeEvent = ActiveWorldEvent(WorldEventType.HUJAN_METEOR, 35f, 35f, x, y, msg)
                 chronicle.recordHistoric(currentYear, currentDay, msg, x, y, 8)
             }
@@ -2067,14 +2069,14 @@ class WorldEngine(
                         st.cropProgress = (st.cropProgress + 60f).coerceAtMost(100f)
                     }
                 }
-                val msg = "🌳 Kuasa Rahmat: Tunas Subur menghidupkan $grown pokok & semak baharu serta menyuburkan tanaman di $areaName."
+                val msg = trBg("🌳 Blessing Power: Lush Sprouts grew $grown new trees & berry bushes while fertilizing crops in $areaName.", "🌳 Kuasa Rahmat: Tunas Subur menghidupkan $grown pokok & semak baharu serta menyuburkan tanaman di $areaName.")
                 chronicle.recordHistoric(currentYear, currentDay, msg, x, y, 7)
             }
 
             DivinePower.PESTA_KAMPUNG -> {
                 if (nearVillage != null) {
                     nearVillage.festivalTimer = 55f
-                    nearVillage.festivalReason = "Rahmat Langit"
+                    nearVillage.festivalReason = trBg("Heavenly Blessing", "Rahmat Langit")
                     spawnFloatingIcon("🎉", nearVillage.centerX, nearVillage.centerY)
                 }
                 for (s in settlers) {
@@ -2083,7 +2085,7 @@ class WorldEngine(
                         s.energy = (s.energy + 30f).coerceAtMost(100f)
                     }
                 }
-                val msg = "🎉 Kuasa Rahmat: Pesta Agung bergema di $areaName! Semangat & kemesraan warga melonjak penuh."
+                val msg = trBg("🎉 Blessing Power: A Grand Festival echoed through $areaName! Settler morale and bonds surged.", "🎉 Kuasa Rahmat: Pesta Agung bergema di $areaName! Semangat & kemesraan warga melonjak penuh.")
                 chronicle.recordHistoric(currentYear, currentDay, msg, nearVillage?.centerX ?: x, nearVillage?.centerY ?: y, 8)
             }
 
@@ -2112,7 +2114,7 @@ class WorldEngine(
                         x = sx,
                         y = sy,
                         villageId = vid,
-                        title = "Pengembara Bijak",
+                        title = trBg("Wise Wanderer", "Pengembara Bijak"),
                         curiosity = 92f
                     )
                     traveler.displayName = formatEvolvedName(traveler, civStage)
@@ -2127,14 +2129,14 @@ class WorldEngine(
                         traveler.knownCrafts.add(it)
                         if (traveler.equippedTool == null) traveler.addItem(it, 1)
                     }
-                    traveler.addDiary("${formatWorldYear(currentYear)}: Tiba di $areaName membawa ilmu baharu.")
+                    traveler.addDiary(trBg("${formatWorldYearLoc(currentYear, useComposeState = false)}: Arrived in $areaName bearing new knowledge.", "${formatWorldYearLoc(currentYear, useComposeState = false)}: Tiba di $areaName membawa ilmu baharu."))
                     settlers.add(traveler)
                     spawnFloatingIcon("💡", sx, sy - 0.5f)
-                    val msg = "🧭 Kuasa Rahmat: Pengembara Bijak ${traveler.displayName} (IQ $iq) muncul di $areaName membawa ilmu kraf!"
+                    val msg = trBg("🧭 Blessing Power: Wise Wanderer ${traveler.displayName} (IQ $iq) appeared in $areaName bearing crafting secrets!", "🧭 Kuasa Rahmat: Pengembara Bijak ${traveler.displayName} (IQ $iq) muncul di $areaName membawa ilmu kraf!")
                     activeEvent = ActiveWorldEvent(WorldEventType.PENGEMBARA_BIJAK, 22f, 22f, sx, sy, msg)
                     chronicle.recordHistoric(currentYear, currentDay, msg, sx, sy, 8)
                 } else {
-                    val msg = "🧭 Populasi sudah mencapai had maksimum ($popCap jiwa) — Pengembara Bijak tidak dapat masuk."
+                    val msg = trBg("🧭 Population has reached the cap ($popCap souls) — Wise Wanderer could not enter.", "🧭 Populasi sudah mencapai had maksimum ($popCap jiwa) — Pengembara Bijak tidak dapat masuk.")
                     logLive(currentYear, currentDay, msg, sx, sy, 5)
                 }
             }
@@ -2150,7 +2152,7 @@ class WorldEngine(
                         st.durability -= 28f
                     }
                 }
-                val msg = "🌊 Sumpahan Langit: Banjir Kilat melanda sekitar $areaName! Kebun & pondok daun diuji arus deras."
+                val msg = trBg("🌊 Curse Power: Flash Flood struck around $areaName! Crops & leaf huts faced surging waters.", "🌊 Sumpahan Langit: Banjir Kilat melanda sekitar $areaName! Kebun & pondok daun diuji arus deras.")
                 activeEvent = ActiveWorldEvent(WorldEventType.BANJIR_KILAT, 42f, 42f, x, y, msg)
                 chronicle.recordHistoric(currentYear, currentDay, msg, x, y, 8)
             }
@@ -2167,7 +2169,7 @@ class WorldEngine(
                         else -> {}
                     }
                 }
-                val msg = "🌪️ Sumpahan Langit: Ribut Taufan mengganas di $areaName! Unggun api malap & binaan ringan digoncang."
+                val msg = trBg("🌪️ Curse Power: Cyclone Storm raged across $areaName! Campfires dimmed and light huts shook.", "🌪️ Sumpahan Langit: Ribut Taufan mengganas di $areaName! Unggun api malap & binaan ringan digoncang.")
                 activeEvent = ActiveWorldEvent(WorldEventType.RIBUT_TAUFAN, 40f, 40f, x, y, msg)
                 chronicle.recordHistoric(currentYear, currentDay, msg, x, y, 8)
             }
@@ -2192,7 +2194,7 @@ class WorldEngine(
                         resources.add(ResourceNode(nextEntityId++, rType, rx, ry, 5, 5))
                     }
                 }
-                val msg = "🌋 Sumpahan Langit: Gempa Bumi menggegar tepat di $areaName! Binaan lemah retak & batu baharu terdedah."
+                val msg = trBg("🌋 Curse Power: Earthquake shook $areaName! Fragile structures cracked and fresh stone surfaced.", "🌋 Sumpahan Langit: Gempa Bumi menggegar tepat di $areaName! Binaan lemah retak & batu baharu terdedah.")
                 activeEvent = ActiveWorldEvent(WorldEventType.GEMPA_BUMI, 20f, 20f, x, y, msg)
                 chronicle.recordHistoric(currentYear, currentDay, msg, x, y, 8)
             }
@@ -2208,7 +2210,7 @@ class WorldEngine(
                         node.amount = (node.amount - 3).coerceAtLeast(1)
                     }
                 }
-                val msg = "🦗 Sumpahan Langit: Kawanan Belalang menyerbu $areaName, meratah kebun & buah liar!"
+                val msg = trBg("🦗 Curse Power: Locust Swarm descended on $areaName, devouring crops & wild berries!", "🦗 Sumpahan Langit: Kawanan Belalang menyerbu $areaName, meratah kebun & buah liar!")
                 activeEvent = ActiveWorldEvent(WorldEventType.SERANGAN_BELALANG, 40f, 40f, x, y, msg)
                 chronicle.recordHistoric(currentYear, currentDay, msg, x, y, 8)
             }
@@ -2225,9 +2227,9 @@ class WorldEngine(
                     }
                 }
                 val msg = if (lit > 0) {
-                    "🔥 Sumpahan Langit: Api Langit menyambar kawasan $areaName dan menyalakan kebakaran padang!"
+                    trBg("🔥 Curse Power: Sky Fire struck $areaName and ignited wildfires!", "🔥 Sumpahan Langit: Api Langit menyambar kawasan $areaName dan menyalakan kebakaran padang!")
                 } else {
-                    "🔥 Api Langit jatuh ke dalam sungai dan padam serta-merta."
+                    trBg("🔥 Sky Fire splashed into the river and fizzled out instantly.", "🔥 Api Langit jatuh ke dalam sungai dan padam serta-merta.")
                 }
                 chronicle.recordHistoric(currentYear, currentDay, msg, x, y, 8)
             }
@@ -2240,13 +2242,13 @@ class WorldEngine(
                 for (t in targets) {
                     t.ailment = AilmentType.JANGKITAN
                     t.ailmentSeverity = 58f
-                    t.thoughtText = "Badan panas menggigil akibat wabak misteri!"
+                    t.thoughtText = trBg("Burning with chills from a mysterious fever!", "Badan panas menggigil akibat wabak misteri!")
                     spawnFloatingIcon("🤒", t.x, t.y)
                 }
                 val msg = if (targets.isNotEmpty()) {
-                    "☠️ Sumpahan Langit: Wabak Demam melanda $areaName (${targets.size} penduduk terjangkit)!"
+                    trBg("☠️ Curse Power: Fever Plague struck $areaName (${targets.size} settlers infected)!", "☠️ Sumpahan Langit: Wabak Demam melanda $areaName (${targets.size} penduduk terjangkit)!")
                 } else {
-                    "☠️ Kabus Wabak turun di kawasan sunyi tanpa mangsa."
+                    trBg("☠️ Plague mist settled over empty land with no victims.", "☠️ Kabus Wabak turun di kawasan sunyi tanpa mangsa.")
                 }
                 chronicle.recordHistoric(currentYear, currentDay, msg, x, y, 8)
             }
@@ -2293,7 +2295,7 @@ class WorldEngine(
         if (ev.remainingSec <= 0f) {
             logLive(
                 currentYear, currentDay,
-                "${ev.type.icon} ${ev.type.label} telah berakhir.",
+                trBg("${ev.type.icon} ${ev.type.label} has ended.", "${ev.type.icon} ${ev.type.label} telah berakhir."),
                 ev.epicentreX, ev.epicentreY, 4
             )
             activeEvent = null
@@ -2331,7 +2333,7 @@ class WorldEngine(
             for (s in settlers) {
                 if (s.isAlive && hypot(s.x - fire.x, s.y - fire.y) < 2.2f) {
                     s.health = (s.health - 10f * dt).coerceAtLeast(0f)
-                    s.causeOfDeath = "kebakaran padang"
+                    s.causeOfDeath = trBg("wildfire", "kebakaran padang")
                 }
             }
         }
@@ -2394,7 +2396,7 @@ class WorldEngine(
         for ((tx, ty) in maturedTrees) {
             resources.add(ResourceNode(nextEntityId++, ResourceType.POKOK_BALAK, tx, ty, 5, 5))
             spawnFloatingIcon("🌳", tx, ty)
-            logLive(currentYear, currentDay, "🌳 Anak pokok semaian telah membesar menjadi Pokok Balak matang!", tx, ty, 4)
+            logLive(currentYear, currentDay, trBg("🌳 A planted sapling has matured into a full Timber Tree!", "🌳 Anak pokok semaian telah membesar menjadi Pokok Balak matang!"), tx, ty, 4)
         }
         if (structureRemoved) {
             markStructuresDirty(fenceAffected = fenceRemoved)
@@ -2596,7 +2598,7 @@ class WorldEngine(
                         s.ailment = AilmentType.NONE
                         s.ailmentSeverity = 0f
                         spawnFloatingIcon("🩺", s.x, s.y)
-                        logLive(currentYear, currentDay, "${s.displayName} sembuh daripada $curedLabel di Rumah Tabib.", s.x, s.y, 4)
+                        logLive(currentYear, currentDay, trBg("${s.displayName} recovered from $curedLabel at the Healer's Clinic.", "${s.displayName} sembuh daripada $curedLabel di Rumah Tabib."), s.x, s.y, 4)
                     }
                 }
             }
@@ -2626,13 +2628,13 @@ class WorldEngine(
                 }
             }
 
-            if (s.thirst >= 98f) { healthDrain += 2.6f; s.causeOfDeath = "dahaga melampau" }
-            if (s.hunger >= 98f) { healthDrain += 1.8f; s.causeOfDeath = "kebuluran" }
-            if (s.bodyTemp < 16f) { healthDrain += 1.4f; s.causeOfDeath = "hipotermia sejuk" }
+            if (s.thirst >= 98f) { healthDrain += 2.6f; s.causeOfDeath = trBg("severe dehydration", "dahaga melampau") }
+            if (s.hunger >= 98f) { healthDrain += 1.8f; s.causeOfDeath = trBg("starvation", "kebuluran") }
+            if (s.bodyTemp < 16f) { healthDrain += 1.4f; s.causeOfDeath = trBg("hypothermia", "hipotermia sejuk") }
             val oldAgePaceScale = (12f / config.daysPerYear.coerceAtLeast(1)).coerceIn(1f, 2f)
             if (s.ageYears > 68f && cryptoRng.nextFloat() < 0.0005f * oldAgePaceScale * dt) {
                 healthDrain += 100f
-                s.causeOfDeath = "uzur usia tua"
+                s.causeOfDeath = trBg("old age", "uzur usia tua")
             }
 
             if (healthDrain > 0f) {
@@ -2793,14 +2795,14 @@ class WorldEngine(
                         s.targetX = s.x
                         s.targetY = s.y
                         s.currentAction = ActionType.IDLE
-                        s.thoughtText = "Sungai menghalang laluan! Perlukan Jambatan Kayu bersambung penuh."
+                        s.thoughtText = trBg("River blocks the way! Need a completed Wooden Bridge.", "Sungai menghalang laluan! Perlukan Jambatan Kayu bersambung penuh.")
                         s.decisionCooldown = 0.6f
                     }
                     3 -> {
                         s.targetX = s.x
                         s.targetY = s.y
                         s.currentAction = ActionType.IDLE
-                        s.thoughtText = "Tersekat di tebing sungai — perlukan Jambatan Kayu bersambung penuh."
+                        s.thoughtText = trBg("Blocked at the riverbank — need a completed Wooden Bridge.", "Tersekat di tebing sungai — perlukan Jambatan Kayu bersambung penuh.")
                         s.decisionCooldown = 0.6f
                     }
                 }
@@ -2848,7 +2850,7 @@ class WorldEngine(
                 s.targetX = s.x
                 s.targetY = s.y
                 s.currentAction = ActionType.IDLE
-                s.thoughtText = "Sungai menghalang laluan! Perlukan Jambatan Kayu bersambung penuh."
+                s.thoughtText = trBg("River blocks the way! Need a completed Wooden Bridge.", "Sungai menghalang laluan! Perlukan Jambatan Kayu bersambung penuh.")
                 s.decisionCooldown = 0.6f
                 continue
             }
@@ -2913,7 +2915,7 @@ class WorldEngine(
                         s.targetX = s.x
                         s.targetY = s.y
                         s.currentAction = ActionType.IDLE
-                        s.thoughtText = "Tersekat di tebing sungai — perlukan Jambatan Kayu bersambung penuh."
+                        s.thoughtText = trBg("Blocked at the riverbank — need a completed Wooden Bridge.", "Tersekat di tebing sungai — perlukan Jambatan Kayu bersambung penuh.")
                         s.decisionCooldown = 0.6f
                     }
                 }
@@ -2942,41 +2944,41 @@ class WorldEngine(
                             s.iq = (s.iq + 10).coerceAtMost(99)
                             s.knownCrafts.add(ItemType.ALAT_GANGSA)
                             s.knownCrafts.add(ItemType.PERAHU_KAYU)
-                            if (s.title.isBlank()) s.title = "Peneroka Purba"
-                            "IQ +10 & membuka rahsia Perahu Kayu serta Alat Gangsa"
+                            if (s.title.isBlank()) s.title = trBg("Ancient Explorer", "Peneroka Purba")
+                            trBg("IQ +10 & unlocked secrets of Wooden Boats and Bronze Tools", "IQ +10 & membuka rahsia Perahu Kayu serta Alat Gangsa")
                         }
                         MysterySiteType.MATA_AIR_PANAS -> {
                             s.health = 100f
                             s.ailment = AilmentType.NONE
                             s.ailmentSeverity = 0f
                             s.addItem(ItemType.HERBA, 3)
-                            if (s.title.isBlank()) s.title = "Pencari Penawar"
-                            "kesihatan pulih penuh & membawa pulang 3 Herba langka"
+                            if (s.title.isBlank()) s.title = trBg("Remedy Seeker", "Pencari Penawar")
+                            trBg("full health restored & brought home 3 rare Herbs", "kesihatan pulih penuh & membawa pulang 3 Herba langka")
                         }
                         MysterySiteType.BATU_MONOLIT -> {
                             s.iq = (s.iq + 12).coerceAtMost(99)
                             s.curiosity = 100f
-                            if (s.title.isBlank()) s.title = "Ahli Bintang"
-                            "IQ +12 & inspirasi ilmu bintang"
+                            if (s.title.isBlank()) s.title = trBg("Stargazer", "Ahli Bintang")
+                            trBg("IQ +12 & celestial wisdom inspired", "IQ +12 & inspirasi ilmu bintang")
                         }
                         MysterySiteType.LOMBONG_LAMA -> {
                             s.addItem(ItemType.BIJIH_LOGAM, 4)
                             resources.add(ResourceNode(nextEntityId++, ResourceType.BIJIH_LOGAM, (site.x + 2f).coerceIn(4f, gridSize - 5f), (site.y + 1.5f).coerceIn(4f, gridSize - 5f), 8, 8))
-                            if (s.title.isBlank()) s.title = "Peneroka Lombong"
-                            "membawa pulang 4 Bijih Logam & membuka urat lombong"
+                            if (s.title.isBlank()) s.title = trBg("Mine Pioneer", "Peneroka Lombong")
+                            trBg("brought home 4 Metal Ore & uncovered an ore vein", "membawa pulang 4 Bijih Logam & membuka urat lombong")
                         }
                     }
                     s.morale = 100f
                     broadcastRespect(s.id, s.villageId, 16f)
                     playDiscoverySound()
                     spawnFloatingIcon(site.type.icon, site.x, site.y)
-                    s.addDiary("T$currentYear: Menemui ${site.type.label} ($rewardText).")
+                    s.addDiary(trBg("Y$currentYear: Discovered ${site.type.label} ($rewardText).", "T$currentYear: Menemui ${site.type.label} ($rewardText)."))
                     chronicle.recordHistoric(
                         currentYear, currentDay,
-                        "${site.type.icon} Penemuan Agung! ${s.displayName} ${site.type.loreNote} ($rewardText)!",
+                        trBg("${site.type.icon} Great Discovery! ${s.displayName} ${site.type.loreNote} ($rewardText)!", "${site.type.icon} Penemuan Agung! ${s.displayName} ${site.type.loreNote} ($rewardText)!"),
                         site.x, site.y, 9
                     )
-                    s.thoughtText = "Berjaya menemui ${site.type.label}! Pulang membawa berita agung!"
+                    s.thoughtText = trBg("Discovered ${site.type.label}! Returning home with great news!", "Berjaya menemui ${site.type.label}! Pulang membawa berita agung!")
                 }
                 s.expeditionSiteId = null
                 val homeV = villages.firstOrNull { it.id == s.villageId }
@@ -3006,11 +3008,11 @@ class WorldEngine(
                         s.addItem(ItemType.KULIT, 2)
                         s.huntsCompleted++
                         broadcastRespect(s.id, s.villageId, 14f)
-                        if (s.title.isBlank()) s.title = "Pemusnah Sarang"
-                        s.addDiary("T$currentYear: Memusnahkan Sarang Pemangsa di hutan liar.")
+                        if (s.title.isBlank()) s.title = trBg("Den Slayer", "Pemusnah Sarang")
+                        s.addDiary(trBg("Y$currentYear: Destroyed a Predator Den in the wild forest.", "T$currentYear: Memusnahkan Sarang Pemangsa di hutan liar."))
                         chronicle.recordHistoric(
                             currentYear, currentDay,
-                            "🔥 ${s.displayName} berjaya memusnahkan Sarang Pemangsa di hutan liar demi keselamatan kampung!",
+                            trBg("🔥 ${s.displayName} destroyed a Predator Den in the wild forest to protect the settlement!", "🔥 ${s.displayName} berjaya memusnahkan Sarang Pemangsa di hutan liar demi keselamatan kampung!"),
                             den.x, den.y, 8
                         )
                         playDiscoverySound()
@@ -3037,7 +3039,7 @@ class WorldEngine(
                     spawnStructure(StructureType.PONDOK_DAUN, hx, hy, s)
                 }
                 s.morale = (s.morale + 15f).coerceAtMost(100f)
-                s.thoughtText = "Tiba di ${getVillageName(s.villageId)}! Menyalakan unggun penempatan baharu."
+                s.thoughtText = trBg("Arrived at ${getVillageName(s.villageId)}! Lighting the new settlement hearth.", "Tiba di ${getVillageName(s.villageId)}! Menyalakan unggun penempatan baharu.")
                 s.currentAction = ActionType.IDLE
                 s.decisionCooldown = 0f
             }
@@ -3061,7 +3063,7 @@ class WorldEngine(
                 spawnFloatingIcon("🕯️", s.x, s.y)
                 val grave = s.targetStructureId?.let { id -> structures.firstOrNull { it.id == id } }
                 if (grave != null && grave.inscription.isNotBlank()) {
-                    s.addDiary("T$currentYear: Menziarahi pusara ${grave.inscription}.")
+                    s.addDiary(trBg("Y$currentYear: Visited the grave of ${grave.inscription}.", "T$currentYear: Menziarahi pusara ${grave.inscription}."))
                 }
                 s.currentAction = ActionType.IDLE
                 s.decisionCooldown = 2.0f
@@ -3125,8 +3127,8 @@ class WorldEngine(
                     if (cared) {
                         child.morale = (child.morale + 10f).coerceAtMost(100f)
                         child.adjustAffinity(s.id, 8f)
-                        child.thoughtText = "Dijaga & diberi makan minum oleh ${s.displayName}."
-                        s.thoughtText = "Selesai menjaga & menyuap anak (${child.baseName})."
+                        child.thoughtText = trBg("Cared for & fed by ${s.displayName}.", "Dijaga & diberi makan minum oleh ${s.displayName}.")
+                        s.thoughtText = trBg("Finished caring for & feeding child (${child.baseName}).", "Selesai menjaga & menyuap anak (${child.baseName}).")
                     }
                     s.currentAction = ActionType.IDLE
                     s.decisionCooldown = 1.2f
@@ -3178,11 +3180,11 @@ class WorldEngine(
                             s.addItem(ItemType.KULIT, 2)
                             s.huntsCompleted++
                             broadcastRespect(s.id, s.villageId, 12f)
-                            if (s.title.isBlank()) s.title = "Pelindung Kampung"
-                            s.addDiary("T$currentYear: Menumpaskan ${pred.kind.label} demi melindungi keluarga & kampung.")
+                            if (s.title.isBlank()) s.title = trBg("Village Protector", "Pelindung Kampung")
+                            s.addDiary(trBg("Y$currentYear: Slayed a ${pred.kind.label} to defend family & village.", "T$currentYear: Menumpaskan ${pred.kind.label} demi melindungi keluarga & kampung."))
                             chronicle.recordHistoric(
                                 currentYear, currentDay,
-                                "Keberanian! ${s.displayName} menumpaskan ${pred.kind.label} yang mengancam penduduk!",
+                                trBg("Bravery! ${s.displayName} slayed a ${pred.kind.label} threatening the villagers!", "Keberanian! ${s.displayName} menumpaskan ${pred.kind.label} yang mengancam penduduk!"),
                                 s.x, s.y, 7
                             )
                             playDiscoverySound()
@@ -3190,7 +3192,7 @@ class WorldEngine(
                             broadcastRespect(s.id, s.villageId, 5f)
                             logLive(
                                 currentYear, currentDay,
-                                "${s.displayName} menghalau ${pred.kind.label} daripada menghampiri penduduk!",
+                                trBg("${s.displayName} drove away a ${pred.kind.label} from approaching settlers!", "${s.displayName} menghalau ${pred.kind.label} daripada menghampiri penduduk!"),
                                 s.x, s.y, 6
                             )
                         }
@@ -3221,7 +3223,7 @@ class WorldEngine(
                         s.healsGiven++
                         spawnFloatingIcon("🩺", patient.x, patient.y)
                         broadcastRespect(s.id, s.villageId, 4f)
-                        logLive(currentYear, currentDay, "${s.displayName} merawat ${patient.displayName} dengan Herba Hutan.", s.x, s.y, 5)
+                        logLive(currentYear, currentDay, trBg("${s.displayName} treated ${patient.displayName} with Forest Herbs.", "${s.displayName} merawat ${patient.displayName} dengan Herba Hutan."), s.x, s.y, 5)
                     }
                     s.currentAction = ActionType.IDLE
                     s.decisionCooldown = 0f
@@ -3243,7 +3245,7 @@ class WorldEngine(
                         s.addItem(ItemType.BENIH, 1)
                         broadcastRespect(s.id, s.villageId, 3f)
                         playGatherSound()
-                        logLive(currentYear, currentDay, "${s.displayName} menuai $yieldQty hasil tanaman di kebun.", farm.x, farm.y, 4)
+                        logLive(currentYear, currentDay, trBg("${s.displayName} harvested $yieldQty crops from the garden.", "${s.displayName} menuai $yieldQty hasil tanaman di kebun."), farm.x, farm.y, 4)
                     } else {
                         farm.cropProgress = (farm.cropProgress + 18f).coerceAtMost(100f)
                     }
@@ -3293,7 +3295,7 @@ class WorldEngine(
                     if (s.ailment == AilmentType.NONE && cryptoRng.nextInt(1000) < 4) {
                         s.ailment = AilmentType.BISA_ULAR
                         s.ailmentSeverity = 60f
-                        logLive(currentYear, currentDay, "${s.displayName} dipatuk ular semak ketika mencari buah!", s.x, s.y, 6)
+                        logLive(currentYear, currentDay, trBg("${s.displayName} was bitten by a bush snake while foraging!", "${s.displayName} dipatuk ular semak ketika mencari buah!"), s.x, s.y, 6)
                     }
                     s.decisionCooldown = 0f
                     s.currentAction = ActionType.IDLE
@@ -3305,7 +3307,7 @@ class WorldEngine(
                 val targetStruct = s.targetStructureId?.let { id -> structures.firstOrNull { it.id == id } }
                 if (s.currentAction == ActionType.RAWAT_DIRI && targetStruct != null && targetStruct.type == StructureType.RUMAH_UBAT) {
                     if (s.ailment == AilmentType.NONE && s.health >= 90f) {
-                        s.thoughtText = "Badan kembali segar selepas dirawat di Rumah Tabib."
+                        s.thoughtText = trBg("Feeling refreshed after treatment at the Healer's Clinic.", "Badan kembali segar selepas dirawat di Rumah Tabib.")
                         s.decisionCooldown = 0f
                         s.currentAction = ActionType.IDLE
                     }
@@ -3348,7 +3350,7 @@ class WorldEngine(
                         s.failCounter = 0
                     } else {
                         s.failCounter++
-                        s.thoughtText = "Susah tebang pokok guna tangan kosong, perlukan batu tajam..."
+                        s.thoughtText = trBg("Hard to chop trees bare-handed, need a sharp stone...", "Susah tebang pokok guna tangan kosong, perlukan batu tajam...")
                         if (s.failCounter >= 5) {
                             s.failCounter = 0
                             s.decisionCooldown = 0f
@@ -3376,9 +3378,9 @@ class WorldEngine(
                             s.huntsCompleted++
                             broadcastRespect(s.id, s.villageId, 5f)
                             if (s.huntsCompleted == 10 && s.title.isBlank()) {
-                                s.title = "Pemburu Ulung"
+                                s.title = trBg("Master Hunter", "Pemburu Ulung")
                             }
-                            logLive(currentYear, currentDay, "${s.displayName} berjaya memburu ${prey.kind.label}.", s.x, s.y, 5)
+                            logLive(currentYear, currentDay, trBg("${s.displayName} successfully hunted a ${prey.kind.label}.", "${s.displayName} berjaya memburu ${prey.kind.label}."), s.x, s.y, 5)
                             playDiscoverySound()
                         } else {
                             s.health = (s.health - 10f).coerceAtLeast(5f)
@@ -3386,7 +3388,7 @@ class WorldEngine(
                                 s.ailment = AilmentType.LUKA_BERDARAH
                                 s.ailmentSeverity = 50f
                             }
-                            s.thoughtText = "Buruan melawan & terlepas!"
+                            s.thoughtText = trBg("The prey fought back & escaped!", "Buruan melawan & terlepas!")
                         }
                         s.decisionCooldown = 0f
                         s.currentAction = ActionType.IDLE
@@ -3403,7 +3405,7 @@ class WorldEngine(
                 val fire = s.targetStructureId?.let { id -> structures.firstOrNull { it.id == id } }
                 if (fire != null && fire.type == StructureType.UNGGUN_API && fire.fuel < 60f && s.removeItem(ItemType.RANTING, 1)) {
                     fire.fuel = (fire.fuel + 45f).coerceAtMost(100f)
-                    s.thoughtText = "Menambah ranting kayu ke dalam unggun api."
+                    s.thoughtText = trBg("Adding dry twigs to feed the campfire.", "Menambah ranting kayu ke dalam unggun api.")
                 }
                 for (other in settlers) {
                     if (other.id != s.id && hypot(other.x - s.x, other.y - s.y) < 5.5f) {
@@ -3416,7 +3418,7 @@ class WorldEngine(
                             if (learned != null) {
                                 s.knownCrafts.add(learned)
                                 s.adjustRespect(other.id, 6f)
-                                s.addDiary("T$currentYear: Belajar cara buat ${learned.label} daripada ${other.displayName}.")
+                                s.addDiary(trBg("Y$currentYear: Learned how to craft ${learned.label} from ${other.displayName}.", "T$currentYear: Belajar cara buat ${learned.label} daripada ${other.displayName}."))
                             }
                         }
                         // 3. Simpan lebihan daging/buah ke Jelapang Besar atau Rak Salai
@@ -3624,7 +3626,7 @@ class WorldEngine(
                         victim.ailment = AilmentType.LUKA_BERDARAH
                         victim.ailmentSeverity = 65f
                     }
-                    victim.causeOfDeath = "serangan ${w.kind.label}"
+                    victim.causeOfDeath = trBg("${w.kind.label} attack", "serangan ${w.kind.label}")
                     for (ally in settlers) {
                         if (ally.isAlive && ally.id != victim.id && ally.ageYears >= config.adultAge &&
                             (victim.id in ally.childrenIds || ally.villageId == victim.villageId)
@@ -3671,20 +3673,20 @@ class WorldEngine(
         if (chronicle.firstDiscoveries.add(key)) {
             if (settler.title.isBlank()) {
                 settler.title = when (law.output) {
-                    ItemType.KAPAK_BATU -> "Pengukir Batu Pertama"
-                    ItemType.PERIUK_TANAH -> "Bapa Pertukangan"
-                    ItemType.CANGKUL -> "Perintis Tani"
-                    ItemType.SENJATA_BESI -> "Panglima Besi"
-                    ItemType.ALAT_GANGSA -> "Tuan Pandai Gangsa"
-                    ItemType.PERAHU_KAYU -> "Nakhoda Pertama"
-                    else -> "Perintis Cipta"
+                    ItemType.KAPAK_BATU -> trBg("First Stone Carver", "Pengukir Batu Pertama")
+                    ItemType.PERIUK_TANAH -> trBg("Master Potter", "Bapa Pertukangan")
+                    ItemType.CANGKUL -> trBg("Farming Pioneer", "Perintis Tani")
+                    ItemType.SENJATA_BESI -> trBg("Iron Commander", "Panglima Besi")
+                    ItemType.ALAT_GANGSA -> trBg("Master Bronzesmith", "Tuan Pandai Gangsa")
+                    ItemType.PERAHU_KAYU -> trBg("First Navigator", "Nakhoda Pertama")
+                    else -> trBg("First Inventor", "Perintis Cipta")
                 }
             }
-            val msg = "Penemuan Bersejarah! ${settler.displayName} ${law.discoveryNote}."
-            settler.addDiary("T$currentYear: Mencipta ${law.output.label} pertama.")
+            val msg = trBg("Historic Discovery! ${settler.displayName} ${law.discoveryNote}.", "Penemuan Bersejarah! ${settler.displayName} ${law.discoveryNote}.")
+            settler.addDiary(trBg("Y$currentYear: Crafted the first ${law.output.label}.", "T$currentYear: Mencipta ${law.output.label} pertama."))
             chronicle.recordHistoric(currentYear, currentDay, msg, settler.x, settler.y, 8)
         } else {
-            logLive(currentYear, currentDay, "${settler.displayName} menghasilkan ${law.output.label}.", settler.x, settler.y, 4)
+            logLive(currentYear, currentDay, trBg("${settler.displayName} crafted ${law.output.label}.", "${settler.displayName} menghasilkan ${law.output.label}."), settler.x, settler.y, 4)
         }
     }
 
@@ -3695,7 +3697,7 @@ class WorldEngine(
             findNearestDryBuildSpot(x, y)
         }
         val prevCompleteBridges = if (type == StructureType.JAMBATAN_KAYU) completedBridgeCrossings.size else 0
-        val stNote = if (type == StructureType.MONUMEN_DINASTI) "Dinasti ${toRoman(max(1, dynastyNumber))} • ${dynastyName.ifBlank { builder.clanName }} (${formatWorldYear(currentYear)})" else ""
+        val stNote = if (type == StructureType.MONUMEN_DINASTI) trBg("Dynasty ${toRoman(max(1, dynastyNumber))} • ${dynastyName.ifBlank { builder.clanName }} (${formatWorldYearLoc(currentYear, useComposeState = false)})", "Dinasti ${toRoman(max(1, dynastyNumber))} • ${dynastyName.ifBlank { builder.clanName }} (${formatWorldYearLoc(currentYear, useComposeState = false)})") else ""
         structures.add(Structure(nextEntityId++, type, placeX, placeY, ownerId = builder.id, villageId = builder.villageId, inscription = stNote, clanName = builder.clanName))
         markStructuresDirty(fenceAffected = (type == StructureType.PAGAR_KAYU))
         if (type == StructureType.JAMBATAN_KAYU) {
@@ -3720,42 +3722,42 @@ class WorldEngine(
         if (chronicle.firstDiscoveries.add(key)) {
             if (builder.title.isBlank()) {
                 builder.title = when (type) {
-                    StructureType.UNGGUN_API -> "Si Pemula Api"
-                    StructureType.SEMAIAN_POKOK -> "Penjaga Hutan"
-                    StructureType.JAMBATAN_KAYU -> "Pembina Jambatan"
-                    StructureType.RUMAH_BATU -> "Tukang Batu Ulung"
-                    StructureType.RUMAH_AGAM -> "Arkitek Bangsawan"
-                    StructureType.RUMAH_UBAT -> "Tabib Agung"
-                    StructureType.PASAR_BARTER -> "Saudagar Perintis"
-                    StructureType.MENARA_KAWAL -> "Benteng Sempadan"
-                    StructureType.BALAI_AGUNG -> "Arkitek Persekutuan"
-                    StructureType.JETI_KAYU -> "Pembina Pelabuhan"
-                    StructureType.PONDOK_SINGGAH -> "Penjaga Laluan"
-                    StructureType.RELAU_GANGSA -> "Tuan Pandai Gangsa"
-                    StructureType.ISTANA_DIRAJA -> "Pembesar Diraja"
-                    StructureType.KOTA_KUBU -> "Panglima Kubu"
-                    StructureType.MENARA_ILMU -> "Mahaguru Empayar"
-                    StructureType.MONUMEN_DINASTI -> "Pengukir Dinasti"
+                    StructureType.UNGGUN_API -> trBg("Fire Bringer", "Si Pemula Api")
+                    StructureType.SEMAIAN_POKOK -> trBg("Forest Keeper", "Penjaga Hutan")
+                    StructureType.JAMBATAN_KAYU -> trBg("Bridge Builder", "Pembina Jambatan")
+                    StructureType.RUMAH_BATU -> trBg("Master Mason", "Tukang Batu Ulung")
+                    StructureType.RUMAH_AGAM -> trBg("Noble Architect", "Arkitek Bangsawan")
+                    StructureType.RUMAH_UBAT -> trBg("Grand Healer", "Tabib Agung")
+                    StructureType.PASAR_BARTER -> trBg("Pioneer Merchant", "Saudagar Perintis")
+                    StructureType.MENARA_KAWAL -> trBg("Border Warden", "Benteng Sempadan")
+                    StructureType.BALAI_AGUNG -> trBg("Grand Architect", "Arkitek Persekutuan")
+                    StructureType.JETI_KAYU -> trBg("Harbor Builder", "Pembina Pelabuhan")
+                    StructureType.PONDOK_SINGGAH -> trBg("Trail Keeper", "Penjaga Laluan")
+                    StructureType.RELAU_GANGSA -> trBg("Master Smelter", "Tuan Pandai Gangsa")
+                    StructureType.ISTANA_DIRAJA -> trBg("Royal Steward", "Pembesar Diraja")
+                    StructureType.KOTA_KUBU -> trBg("Fortress Warden", "Panglima Kubu")
+                    StructureType.MENARA_ILMU -> trBg("Grand Scholar", "Mahaguru Empayar")
+                    StructureType.MONUMEN_DINASTI -> trBg("Dynasty Sculptor", "Pengukir Dinasti")
                     else -> ""
                 }
             }
             val law = CraftRules.structureLaws.firstOrNull { it.output == type }
-            val desc = law?.discoveryNote ?: "membina ${type.label}"
-            builder.addDiary("T$currentYear: Membina ${type.label} pertama.")
+            val desc = law?.discoveryNote ?: trBg("built ${type.label}", "membina ${type.label}")
+            builder.addDiary(trBg("Y$currentYear: Built the first ${type.label}.", "T$currentYear: Membina ${type.label} pertama."))
             chronicle.recordHistoric(currentYear, currentDay, "${builder.displayName} $desc!", placeX, placeY, 9)
         } else if (type == StructureType.JAMBATAN_KAYU && completedBridgeCrossings.size > prevCompleteBridges) {
-            if (builder.title.isBlank()) builder.title = "Pembina Jambatan"
+            if (builder.title.isBlank()) builder.title = trBg("Bridge Builder", "Pembina Jambatan")
             broadcastRespect(builder.id, builder.villageId, 10f)
-            builder.addDiary("T$currentYear: Menyambungkan Jambatan Kayu sepenuhnya merentas sungai!")
+            builder.addDiary(trBg("Y$currentYear: Connected a full Wooden Bridge across the river!", "T$currentYear: Menyambungkan Jambatan Kayu sepenuhnya merentas sungai!"))
             chronicle.recordHistoric(
                 currentYear, currentDay,
-                "🌉 Jambatan Kayu merentas sungai kini bersambung penuh hasil usaha ${builder.displayName}! Penduduk dapat menyeberang ke tebing seberang.",
+                trBg("🌉 A Wooden Bridge now spans the river thanks to ${builder.displayName}! Settlers can cross to the opposite bank.", "🌉 Jambatan Kayu merentas sungai kini bersambung penuh hasil usaha ${builder.displayName}! Penduduk dapat menyeberang ke tebing seberang."),
                 placeX, placeY, 9
             )
         } else if (type == StructureType.SEMAIAN_POKOK) {
-            logLive(currentYear, currentDay, "🌱 ${builder.displayName} menanam anak pokok balak baharu.", placeX, placeY, 4)
+            logLive(currentYear, currentDay, trBg("🌱 ${builder.displayName} planted a new timber sapling.", "🌱 ${builder.displayName} menanam anak pokok balak baharu."), placeX, placeY, 4)
         } else {
-            logLive(currentYear, currentDay, "${builder.displayName} menyiapkan ${type.label}.", placeX, placeY, 5)
+            logLive(currentYear, currentDay, trBg("${builder.displayName} completed ${type.label}.", "${builder.displayName} menyiapkan ${type.label}."), placeX, placeY, 5)
         }
     }
 
@@ -3782,19 +3784,19 @@ class WorldEngine(
         if (chronicle.firstDiscoveries.add(key)) {
             if (builder.title.isBlank()) {
                 builder.title = when (newType) {
-                    StructureType.RUMAH_AGAM -> "Arkitek Bangsawan"
-                    StructureType.RUMAH_BATU -> "Tukang Batu Ulung"
-                    else -> "Tukang Bina"
+                    StructureType.RUMAH_AGAM -> trBg("Noble Architect", "Arkitek Bangsawan")
+                    StructureType.RUMAH_BATU -> trBg("Master Mason", "Tukang Batu Ulung")
+                    else -> trBg("Master Builder", "Tukang Bina")
                 }
             }
             val law = CraftRules.structureLaws.firstOrNull { it.output == newType }
-            val desc = law?.discoveryNote ?: "menaik taraf $oldLabel menjadi ${newType.label}"
-            builder.addDiary("T$currentYear: Menaik taraf $oldLabel menjadi ${newType.label} pertama.")
+            val desc = law?.discoveryNote ?: trBg("upgraded $oldLabel into ${newType.label}", "menaik taraf $oldLabel menjadi ${newType.label}")
+            builder.addDiary(trBg("Y$currentYear: Upgraded $oldLabel into the first ${newType.label}.", "T$currentYear: Menaik taraf $oldLabel menjadi ${newType.label} pertama."))
             chronicle.recordHistoric(currentYear, currentDay, "$emoji ${builder.displayName} $desc!", target.x, target.y, 9)
         } else {
             logLive(
                 currentYear, currentDay,
-                "$emoji ${builder.displayName} menaik taraf $oldLabel menjadi ${newType.label}.",
+                trBg("$emoji ${builder.displayName} upgraded $oldLabel into ${newType.label}.", "$emoji ${builder.displayName} menaik taraf $oldLabel menjadi ${newType.label}."),
                 target.x, target.y, if (newType == StructureType.RUMAH_AGAM) 7 else 5
             )
         }
@@ -4260,7 +4262,7 @@ class WorldEngine(
     fun currentStageLabel(): String =
         if (civStage == CivStage.ERA_DINASTI && dynastyNumber > 0) {
             val dSuffix = if (dynastyName.isNotBlank()) " ($dynastyName)" else ""
-            "Era Dinasti ${toRoman(dynastyNumber)}$dSuffix"
+            trBg("Dynasty Era ${toRoman(dynastyNumber)}$dSuffix", "Era Dinasti ${toRoman(dynastyNumber)}$dSuffix")
         } else {
             civStage.label
         }
@@ -4269,9 +4271,9 @@ class WorldEngine(
         val capVillageId = kingdoms.firstOrNull()?.capitalVillageId ?: villages.firstOrNull()?.id ?: 1
         val capChief = settlers.firstOrNull { it.isAlive && it.isChief && it.villageId == capVillageId }
             ?: settlers.firstOrNull { it.isAlive && it.isChief }
-        if (capChief != null) return "Wangsa ${capChief.clanName}"
+        if (capChief != null) return trBg("House ${capChief.clanName}", "Wangsa ${capChief.clanName}")
         val dominantClan = settlers.filter { it.isAlive }.groupingBy { it.clanName }.eachCount().maxByOrNull { it.value }?.key
-        return if (!dominantClan.isNullOrBlank()) "Wangsa $dominantClan" else "Wangsa Nusantara"
+        return if (!dominantClan.isNullOrBlank()) trBg("House $dominantClan", "Wangsa $dominantClan") else trBg("House Nusantara", "Wangsa Nusantara")
     }
 
     private fun updateCivilizationStageAndNames() {
@@ -4309,11 +4311,11 @@ class WorldEngine(
             playDiscoverySound()
             chronicle.recordHistoric(
                 currentYear, currentDay,
-                "🏛️ Tamadun melangkah ke zaman baharu: ${currentStageLabel()}!",
+                trBg("🏛️ Civilization advanced into a new era: ${currentStageLabel()}!", "🏛️ Tamadun melangkah ke zaman baharu: ${currentStageLabel()}!"),
                 gridSize / 2f, gridSize / 2f, 10
             )
             villages.firstOrNull()?.let { v ->
-                socialGenetics.startVillageFestival(v, "Kebangkitan ${currentStageLabel()}", 48f, this)
+                socialGenetics.startVillageFestival(v, trBg("Rise of ${currentStageLabel()}", "Kebangkitan ${currentStageLabel()}"), 48f, this)
             }
             for (s in settlers) {
                 s.displayName = formatEvolvedName(s, civStage)
@@ -4335,11 +4337,11 @@ class WorldEngine(
                     playDiscoverySound()
                     chronicle.recordHistoric(
                         currentYear, currentDay,
-                        "👑 Zaman baharu bermula! ${currentStageLabel()} menaiki takhta tamadun!",
+                        trBg("👑 A new era dawns! ${currentStageLabel()} ascends the throne of civilization!", "👑 Zaman baharu bermula! ${currentStageLabel()} menaiki takhta tamadun!"),
                         gridSize / 2f, gridSize / 2f, 10
                     )
                     villages.firstOrNull()?.let { v ->
-                        socialGenetics.startVillageFestival(v, "Pertabalan ${currentStageLabel()}", 50f, this)
+                        socialGenetics.startVillageFestival(v, trBg("Coronation of ${currentStageLabel()}", "Pertabalan ${currentStageLabel()}"), 50f, this)
                     }
                     for (s in settlers) {
                         s.displayName = formatEvolvedName(s, civStage)
@@ -4353,20 +4355,20 @@ class WorldEngine(
         CivStage.NOMAD -> s.baseName
         CivStage.KAMPUNG -> {
             if (s.fatherName != null) {
-                val link = if (s.gender == Gender.LELAKI) "bin" else "binti"
+                val link = if (s.gender == Gender.LELAKI) trBg("son of", "bin") else trBg("daughter of", "binti")
                 "${s.baseName} $link ${s.fatherName}"
             } else s.baseName
         }
-        CivStage.TUKANG, CivStage.PEKAN -> "${s.baseName} (Klan ${s.clanName})"
-        CivStage.PERSEKUTUAN, CivStage.ZAMAN_GANGSA -> "${s.baseName} dari ${getVillageName(s.villageId)}"
+        CivStage.TUKANG, CivStage.PEKAN -> trBg("${s.baseName} (Clan ${s.clanName})", "${s.baseName} (Klan ${s.clanName})")
+        CivStage.PERSEKUTUAN, CivStage.ZAMAN_GANGSA -> trBg("${s.baseName} from ${getVillageName(s.villageId)}", "${s.baseName} dari ${getVillageName(s.villageId)}")
         CivStage.KERAJAAN_BERDAULAT, CivStage.ZAMAN_BESI -> {
             val v = villages.firstOrNull { it.id == s.villageId }
             val k = v?.kingdomId?.let { kid -> kingdoms.firstOrNull { it.id == kid } }
             val realm = k?.name ?: getVillageName(s.villageId)
             "${s.baseName} ($realm)"
         }
-        CivStage.EMPAYAR_NUSANTARA -> "${s.baseName} • Wangsa ${s.clanName}"
-        CivStage.ERA_DINASTI -> "${s.baseName} • Dinasti ${toRoman(max(1, dynastyNumber))}"
+        CivStage.EMPAYAR_NUSANTARA -> trBg("${s.baseName} • House ${s.clanName}", "${s.baseName} • Wangsa ${s.clanName}")
+        CivStage.ERA_DINASTI -> trBg("${s.baseName} • Dynasty ${toRoman(max(1, dynastyNumber))}", "${s.baseName} • Dinasti ${toRoman(max(1, dynastyNumber))}")
     }
 
     fun computeVillageRelation(v1Id: Int, v2Id: Int): Float =

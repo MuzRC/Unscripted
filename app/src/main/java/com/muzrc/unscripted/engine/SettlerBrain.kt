@@ -1,5 +1,6 @@
 package com.muzrc.unscripted.engine
 
+import com.muzrc.unscripted.i18n.trBg
 import kotlin.math.hypot
 import kotlin.math.max
 
@@ -97,7 +98,7 @@ class SettlerBrain(private val rng: FastRng) {
                 settler.currentAction = ActionType.LARI
                 settler.targetX = (settler.x + (dx / d) * 13f).coerceIn(3f, world.gridSize - 4f)
                 settler.targetY = (settler.y + (dy / d) * 13f).coerceIn(3f, world.gridSize - 4f)
-                settler.thoughtText = "Api marak! Lari ke tempat selamat!"
+                settler.thoughtText = trBg("Wildfire raging! Running to safety!", "Api marak! Lari ke tempat selamat!")
                 settler.decisionCooldown = 1.8f
                 return
             }
@@ -117,7 +118,7 @@ class SettlerBrain(private val rng: FastRng) {
                     settler.targetX = (settler.x + (dx / d) * 15f).coerceIn(3f, world.gridSize - 4f)
                     settler.targetY = (settler.y + (dy / d) * 15f).coerceIn(3f, world.gridSize - 4f)
                 }
-                settler.thoughtText = "Takut! Ada ${childPredator.kind.label}, lari cari perlindungan!"
+                settler.thoughtText = trBg("Scared! A ${childPredator.kind.label} is nearby, running for cover!", "Takut! Ada ${childPredator.kind.label}, lari cari perlindungan!")
                 settler.decisionCooldown = 1.6f
                 return
             }
@@ -128,7 +129,7 @@ class SettlerBrain(private val rng: FastRng) {
                     settler.currentAction = ActionType.BERSOSIAL
                     settler.targetX = primaryParent.x
                     settler.targetY = primaryParent.y
-                    settler.thoughtText = "Haus, merapat ke ${primaryParent.displayName}."
+                    settler.thoughtText = trBg("Thirsty, staying close to ${primaryParent.displayName}.", "Haus, merapat ke ${primaryParent.displayName}.")
                     settler.decisionCooldown = 1.8f
                     return
                 }
@@ -138,7 +139,7 @@ class SettlerBrain(private val rng: FastRng) {
                     settler.targetStructureId = well.id
                     settler.targetX = well.x
                     settler.targetY = well.y
-                    settler.thoughtText = "Haus (${settler.thirst.toInt()}%), pergi minum di perigi."
+                    settler.thoughtText = trBg("Thirsty (${settler.thirst.toInt()}%), drinking from the well.", "Haus (${settler.thirst.toInt()}%), pergi minum di perigi.")
                     settler.decisionCooldown = 2.0f
                     return
                 }
@@ -146,7 +147,7 @@ class SettlerBrain(private val rng: FastRng) {
                 settler.currentAction = ActionType.CARI_AIR
                 settler.targetX = waterPt.first
                 settler.targetY = waterPt.second
-                settler.thoughtText = "Haus (${settler.thirst.toInt()}%), minum air di tebing sungai."
+                settler.thoughtText = trBg("Thirsty (${settler.thirst.toInt()}%), drinking at the riverbank.", "Haus (${settler.thirst.toInt()}%), minum air di tebing sungai.")
                 settler.decisionCooldown = 2.0f
                 return
             }
@@ -160,7 +161,7 @@ class SettlerBrain(private val rng: FastRng) {
                     settler.targetStructureId = warmSpot.id
                     settler.targetX = warmSpot.x + (rng.nextFloat() - 0.5f) * 1.8f
                     settler.targetY = warmSpot.y + (rng.nextFloat() - 0.5f) * 1.8f
-                    settler.thoughtText = "Sejuk, menghangatkan badan di ${warmSpot.type.label}."
+                    settler.thoughtText = trBg("Cold, warming up at the ${warmSpot.type.label}.", "Sejuk, menghangatkan badan di ${warmSpot.type.label}.")
                     settler.decisionCooldown = 2.2f
                     return
                 }
@@ -174,7 +175,7 @@ class SettlerBrain(private val rng: FastRng) {
                     settler.targetStructureId = clinic.id
                     settler.targetX = clinic.x
                     settler.targetY = clinic.y
-                    settler.thoughtText = "Sakit, mendapatkan rawatan di Rumah Tabib."
+                    settler.thoughtText = trBg("Unwell, seeking treatment at the Healer's Clinic.", "Sakit, mendapatkan rawatan di Rumah Tabib.")
                     settler.decisionCooldown = 2.5f
                     return
                 }
@@ -182,7 +183,7 @@ class SettlerBrain(private val rng: FastRng) {
                     settler.currentAction = ActionType.BERSOSIAL
                     settler.targetX = primaryParent.x
                     settler.targetY = primaryParent.y
-                    settler.thoughtText = "Kurang sihat, merapat minta dijaga ${primaryParent.displayName}."
+                    settler.thoughtText = trBg("Feeling unwell, seeking care from ${primaryParent.displayName}.", "Kurang sihat, merapat minta dijaga ${primaryParent.displayName}.")
                     settler.decisionCooldown = 2.0f
                     return
                 }
@@ -200,7 +201,7 @@ class SettlerBrain(private val rng: FastRng) {
                     settler.targetStructureId = rack.id
                     settler.targetX = rack.x
                     settler.targetY = rack.y
-                    settler.thoughtText = "Lapar, mengambil makanan di ${rack.type.label}."
+                    settler.thoughtText = trBg("Hungry, getting food from the ${rack.type.label}.", "Lapar, mengambil makanan di ${rack.type.label}.")
                     settler.decisionCooldown = 2.2f
                     return
                 }
@@ -209,7 +210,7 @@ class SettlerBrain(private val rng: FastRng) {
                     settler.currentAction = ActionType.BERSOSIAL
                     settler.targetX = foodParent.x
                     settler.targetY = foodParent.y
-                    settler.thoughtText = "Lapar, mendekati ${foodParent.displayName} minta makan."
+                    settler.thoughtText = trBg("Hungry, asking ${foodParent.displayName} for food.", "Lapar, mendekati ${foodParent.displayName} minta makan.")
                     settler.decisionCooldown = 2.0f
                     return
                 }
@@ -219,7 +220,7 @@ class SettlerBrain(private val rng: FastRng) {
                     settler.targetNodeId = berry.id
                     settler.targetX = berry.x
                     settler.targetY = berry.y
-                    settler.thoughtText = "Lapar, memetik buah liar berhampiran kem."
+                    settler.thoughtText = trBg("Hungry, picking wild berries near camp.", "Lapar, memetik buah liar berhampiran kem.")
                     settler.decisionCooldown = 2.2f
                     return
                 }
@@ -231,7 +232,7 @@ class SettlerBrain(private val rng: FastRng) {
                 settler.currentAction = ActionType.TIDUR
                 settler.targetX = ((restSpot?.x ?: anchorX) + (rng.nextFloat() - 0.5f) * 2.2f).coerceIn(3f, world.gridSize - 4f)
                 settler.targetY = ((restSpot?.y ?: anchorY) + (rng.nextFloat() - 0.5f) * 2.2f).coerceIn(3f, world.gridSize - 4f)
-                settler.thoughtText = if (shelter != null) "Tidur nyenyak di dalam ${shelter.type.label}." else "Tidur selamat di sisi keluarga."
+                settler.thoughtText = if (shelter != null) trBg("Sleeping soundly inside ${shelter.type.label}.", "Tidur nyenyak di dalam ${shelter.type.label}.") else trBg("Sleeping safely beside family.", "Tidur selamat di sisi keluarga.")
                 settler.decisionCooldown = 2.8f
                 return
             }
@@ -239,7 +240,7 @@ class SettlerBrain(private val rng: FastRng) {
             settler.currentAction = ActionType.BERSOSIAL
             settler.targetX = (anchorX + (rng.nextFloat() - 0.5f) * 3.2f).coerceIn(3f, world.gridSize - 4f)
             settler.targetY = (anchorY + (rng.nextFloat() - 0.5f) * 3.2f).coerceIn(3f, world.gridSize - 4f)
-            settler.thoughtText = if (primaryParent != null) "Bermain & belajar dekat ${primaryParent.displayName}." else "Duduk selamat di kawasan kem."
+            settler.thoughtText = if (primaryParent != null) trBg("Playing & learning near ${primaryParent.displayName}.", "Bermain & belajar dekat ${primaryParent.displayName}.") else trBg("Staying safe around camp.", "Duduk selamat di kawasan kem.")
             settler.decisionCooldown = 2.8f
             return
         }
@@ -253,7 +254,7 @@ class SettlerBrain(private val rng: FastRng) {
             settler.currentAction = ActionType.LARI
             settler.targetX = (settler.x + (dx / d) * 12f).coerceIn(3f, world.gridSize - 4f)
             settler.targetY = (settler.y + (dy / d) * 12f).coerceIn(3f, world.gridSize - 4f)
-            settler.thoughtText = "Api kebakaran padang! Menjauhkan diri segera!"
+            settler.thoughtText = trBg("Wildfire nearby! Getting away immediately!", "Api kebakaran padang! Menjauhkan diri segera!")
             settler.decisionCooldown = 2.0f
             return
         }
@@ -296,9 +297,9 @@ class SettlerBrain(private val rng: FastRng) {
                 settler.targetX = nearPredator.x
                 settler.targetY = nearPredator.y
                 settler.thoughtText = if (predatorNearKid != null) {
-                    "Melindungi anak! Menghalau ${nearPredator.kind.label}!"
+                    trBg("Protecting child! Driving away ${nearPredator.kind.label}!", "Melindungi anak! Menghalau ${nearPredator.kind.label}!")
                 } else {
-                    "Menghalau ${nearPredator.kind.label} demi keselamatan kampung!"
+                    trBg("Driving off ${nearPredator.kind.label} to keep the village safe!", "Menghalau ${nearPredator.kind.label} demi keselamatan kampung!")
                 }
                 settler.decisionCooldown = 1.5f
                 return
@@ -310,7 +311,7 @@ class SettlerBrain(private val rng: FastRng) {
             settler.currentAction = ActionType.LARI
             settler.targetX = (settler.x + (dx / dist) * 14f).coerceIn(3f, world.gridSize - 4f)
             settler.targetY = (settler.y + (dy / dist) * 14f).coerceIn(3f, world.gridSize - 4f)
-            settler.thoughtText = "Bahaya! Ada ${nearPredator.kind.label} menghampiri!"
+            settler.thoughtText = trBg("Danger! A ${nearPredator.kind.label} is approaching!", "Bahaya! Ada ${nearPredator.kind.label} menghampiri!")
             settler.decisionCooldown = 1.8f
             return
         }
@@ -324,11 +325,11 @@ class SettlerBrain(private val rng: FastRng) {
             if (restSpot != null) {
                 settler.targetX = restSpot.x + (rng.nextFloat() - 0.5f) * 2.2f
                 settler.targetY = restSpot.y + (rng.nextFloat() - 0.5f) * 2.2f
-                settler.thoughtText = if (shelter != null) "Masuk berteduh & tidur dalam ${shelter.type.label}." else "Tidur dekat unggun api."
+                settler.thoughtText = if (shelter != null) trBg("Sheltering & sleeping inside ${shelter.type.label}.", "Masuk berteduh & tidur dalam ${shelter.type.label}.") else trBg("Sleeping beside the campfire.", "Tidur dekat unggun api.")
             } else {
                 settler.targetX = settler.x
                 settler.targetY = settler.y
-                settler.thoughtText = "Terlalu letih, tidur di atas padang."
+                settler.thoughtText = trBg("Too exhausted, sleeping on the open ground.", "Terlalu letih, tidur di atas padang.")
             }
             settler.decisionCooldown = 3.0f
             return
@@ -338,7 +339,7 @@ class SettlerBrain(private val rng: FastRng) {
         if (settler.thirst >= 60f) {
             if (settler.countItem(ItemType.KENDI_AIR) > 0) {
                 settler.thirst = (settler.thirst - 45f).coerceAtLeast(0f)
-                settler.thoughtText = "Minum air bekalan dari Kendi Air."
+                settler.thoughtText = trBg("Drinking water from a Water Flask.", "Minum air bekalan dari Kendi Air.")
                 settler.decisionCooldown = 2.0f
                 return
             }
@@ -348,7 +349,7 @@ class SettlerBrain(private val rng: FastRng) {
                 settler.targetX = well.x
                 settler.targetY = well.y
                 settler.targetStructureId = well.id
-                settler.thoughtText = "Dahaga (${settler.thirst.toInt()}%), pergi minum di perigi."
+                settler.thoughtText = trBg("Thirsty (${settler.thirst.toInt()}%), heading to the well to drink.", "Dahaga (${settler.thirst.toInt()}%), pergi minum di perigi.")
                 settler.decisionCooldown = 2.5f
                 return
             }
@@ -356,7 +357,7 @@ class SettlerBrain(private val rng: FastRng) {
             settler.currentAction = ActionType.CARI_AIR
             settler.targetX = waterPt.first
             settler.targetY = waterPt.second
-            settler.thoughtText = "Dahaga (${settler.thirst.toInt()}%), berjalan ke tebing sungai."
+            settler.thoughtText = trBg("Thirsty (${settler.thirst.toInt()}%), walking to the riverbank.", "Dahaga (${settler.thirst.toInt()}%), berjalan ke tebing sungai.")
             settler.decisionCooldown = 2.5f
             return
         }
@@ -369,7 +370,7 @@ class SettlerBrain(private val rng: FastRng) {
                 settler.targetX = fire.x + (rng.nextFloat() - 0.5f) * 2.5f
                 settler.targetY = fire.y + (rng.nextFloat() - 0.5f) * 2.5f
                 settler.targetStructureId = fire.id
-                settler.thoughtText = "Badan menggigil, mendekati unggun api."
+                settler.thoughtText = trBg("Shivering from cold, moving toward the campfire.", "Badan menggigil, mendekati unggun api.")
                 settler.decisionCooldown = 2.5f
                 return
             }
@@ -380,7 +381,7 @@ class SettlerBrain(private val rng: FastRng) {
                 settler.targetY = settler.y
                 CraftRules.consumeForStructure(settler, fireLaw)
                 world.spawnStructure(StructureType.UNGGUN_API, settler.x, settler.y, settler)
-                settler.thoughtText = "Sejuk! Menyalakan unggun api dengan batu & ranting."
+                settler.thoughtText = trBg("Freezing! Starting a campfire with flint & twigs.", "Sejuk! Menyalakan unggun api dengan batu & ranting.")
                 settler.decisionCooldown = 3.0f
                 return
             }
@@ -394,7 +395,7 @@ class SettlerBrain(private val rng: FastRng) {
                 val cured = settler.ailment
                 settler.ailment = AilmentType.NONE
                 settler.ailmentSeverity = 0f
-                settler.thoughtText = if (cured != AilmentType.NONE) "Merawat ${cured.label} dengan Herba Hutan." else "Menggunakan Herba Hutan untuk pulihkan tenaga."
+                settler.thoughtText = if (cured != AilmentType.NONE) trBg("Treating ${cured.label} with Forest Herbs.", "Merawat ${cured.label} dengan Herba Hutan.") else trBg("Using Forest Herbs to recover strength.", "Menggunakan Herba Hutan untuk pulihkan tenaga.")
                 settler.decisionCooldown = 2.5f
                 return
             }
@@ -404,7 +405,7 @@ class SettlerBrain(private val rng: FastRng) {
                 settler.targetStructureId = clinic.id
                 settler.targetX = clinic.x + (rng.nextFloat() - 0.5f) * 1.6f
                 settler.targetY = clinic.y + (rng.nextFloat() - 0.5f) * 1.6f
-                settler.thoughtText = "Mendapatkan rawatan herba di Rumah Tabib."
+                settler.thoughtText = trBg("Receiving herbal treatment at the Healer's Clinic.", "Mendapatkan rawatan herba di Rumah Tabib.")
                 settler.decisionCooldown = 2.8f
                 return
             }
@@ -414,7 +415,7 @@ class SettlerBrain(private val rng: FastRng) {
                 settler.targetNodeId = herbNode.id
                 settler.targetX = herbNode.x
                 settler.targetY = herbNode.y
-                settler.thoughtText = "Perlu Herba Hutan untuk merawat ${if (settler.ailment != AilmentType.NONE) settler.ailment.label else "badan"}."
+                settler.thoughtText = trBg("Need Forest Herbs to treat ${if (settler.ailment != AilmentType.NONE) settler.ailment.label else "myself"}.", "Perlu Herba Hutan untuk merawat ${if (settler.ailment != AilmentType.NONE) settler.ailment.label else "badan"}.")
                 settler.decisionCooldown = 2.5f
                 return
             }
@@ -453,7 +454,7 @@ class SettlerBrain(private val rng: FastRng) {
                         settler.targetSettlerId = needyChild.id
                         settler.targetX = needyChild.x
                         settler.targetY = needyChild.y
-                        settler.thoughtText = "Segera merawat anak (${needyChild.baseName}) dengan Herba Hutan!"
+                        settler.thoughtText = trBg("Rushing to treat child (${needyChild.baseName}) with Forest Herbs!", "Segera merawat anak (${needyChild.baseName}) dengan Herba Hutan!")
                         settler.decisionCooldown = 2.0f
                         return
                     }
@@ -463,7 +464,7 @@ class SettlerBrain(private val rng: FastRng) {
                         settler.targetNodeId = herbNode.id
                         settler.targetX = herbNode.x
                         settler.targetY = herbNode.y
-                        settler.thoughtText = "Mencari Herba Hutan untuk merawat anak (${needyChild.baseName})!"
+                        settler.thoughtText = trBg("Searching for Forest Herbs to heal child (${needyChild.baseName})!", "Mencari Herba Hutan untuk merawat anak (${needyChild.baseName})!")
                         settler.decisionCooldown = 2.2f
                         return
                     }
@@ -480,9 +481,9 @@ class SettlerBrain(private val rng: FastRng) {
                         settler.targetX = needyChild.x
                         settler.targetY = needyChild.y
                         settler.thoughtText = when {
-                            childThirsty -> "Memberi air minuman kepada anak (${needyChild.baseName})."
-                            childHungry -> "Menyuap makanan kepada anak (${needyChild.baseName})."
-                            else -> "Memeluk & menghangatkan anak (${needyChild.baseName})."
+                            childThirsty -> trBg("Giving water to child (${needyChild.baseName}).", "Memberi air minuman kepada anak (${needyChild.baseName}).")
+                            childHungry -> trBg("Feeding child (${needyChild.baseName}).", "Menyuap makanan kepada anak (${needyChild.baseName}).")
+                            else -> trBg("Holding & warming child (${needyChild.baseName}).", "Memeluk & menghangatkan anak (${needyChild.baseName}).")
                         }
                         settler.decisionCooldown = 2.0f
                         return
@@ -494,7 +495,7 @@ class SettlerBrain(private val rng: FastRng) {
                             settler.targetStructureId = rack.id
                             settler.targetX = rack.x
                             settler.targetY = rack.y
-                            settler.thoughtText = "Mengambil bekalan di ${rack.type.label} untuk anak (${needyChild.baseName})."
+                            settler.thoughtText = trBg("Fetching food from ${rack.type.label} for child (${needyChild.baseName}).", "Mengambil bekalan di ${rack.type.label} untuk anak (${needyChild.baseName}).")
                             settler.decisionCooldown = 2.0f
                             return
                         }
@@ -504,7 +505,7 @@ class SettlerBrain(private val rng: FastRng) {
                             settler.targetNodeId = berry.id
                             settler.targetX = berry.x
                             settler.targetY = berry.y
-                            settler.thoughtText = "Memetik buah segar untuk anak (${needyChild.baseName})."
+                            settler.thoughtText = trBg("Picking fresh berries for child (${needyChild.baseName}).", "Memetik buah segar untuk anak (${needyChild.baseName}).")
                             settler.decisionCooldown = 2.0f
                             return
                         }
@@ -536,7 +537,7 @@ class SettlerBrain(private val rng: FastRng) {
                 settler.targetSettlerId = patient.id
                 settler.targetX = patient.x
                 settler.targetY = patient.y
-                settler.thoughtText = "Membawa Herba Hutan untuk merawat ${patient.displayName}!"
+                settler.thoughtText = trBg("Bringing Forest Herbs to treat ${patient.displayName}!", "Membawa Herba Hutan untuk merawat ${patient.displayName}!")
                 settler.decisionCooldown = 2.2f
                 return
             }
@@ -557,7 +558,7 @@ class SettlerBrain(private val rng: FastRng) {
                 settler.targetStructureId = ripeFarm.id
                 settler.targetX = ripeFarm.x
                 settler.targetY = ripeFarm.y
-                settler.thoughtText = "Lapar — menuai hasil di Petak Tanaman!"
+                settler.thoughtText = trBg("Hungry — harvesting ripe crops from the Crop Plot!", "Lapar — menuai hasil di Petak Tanaman!")
                 settler.decisionCooldown = 2.5f
                 return
             }
@@ -567,7 +568,7 @@ class SettlerBrain(private val rng: FastRng) {
                 settler.targetStructureId = rack.id
                 settler.targetX = rack.x
                 settler.targetY = rack.y
-                settler.thoughtText = "Lapar (${settler.hunger.toInt()}%), ambil bekalan dari ${rack.type.label}."
+                settler.thoughtText = trBg("Hungry (${settler.hunger.toInt()}%), taking supplies from ${rack.type.label}.", "Lapar (${settler.hunger.toInt()}%), ambil bekalan dari ${rack.type.label}.")
                 settler.decisionCooldown = 2.5f
                 return
             }
@@ -581,7 +582,7 @@ class SettlerBrain(private val rng: FastRng) {
                 settler.targetWildlifeId = prey.id
                 settler.targetX = prey.x
                 settler.targetY = prey.y
-                settler.thoughtText = "Memburu ${prey.kind.label} dengan lembing."
+                settler.thoughtText = trBg("Hunting ${prey.kind.label} with a spear.", "Memburu ${prey.kind.label} dengan lembing.")
                 settler.decisionCooldown = 2.5f
                 return
             }
@@ -590,7 +591,7 @@ class SettlerBrain(private val rng: FastRng) {
                 settler.targetNodeId = berry.id
                 settler.targetX = berry.x
                 settler.targetY = berry.y
-                settler.thoughtText = "Perut lapar, menuju ke semak buah liar."
+                settler.thoughtText = trBg("Stomach growling, heading to wild berry bushes.", "Perut lapar, menuju ke semak buah liar.")
                 settler.decisionCooldown = 2.5f
                 return
             }
@@ -605,7 +606,7 @@ class SettlerBrain(private val rng: FastRng) {
                 settler.targetStructureId = venue.id
                 settler.targetX = venue.x + (rng.nextFloat() - 0.5f) * 4.8f
                 settler.targetY = venue.y + (rng.nextFloat() - 0.5f) * 4.8f
-                settler.thoughtText = "Meraikan ${homeVillage.festivalReason} di ${venue.type.label}!"
+                settler.thoughtText = trBg("Celebrating ${homeVillage.festivalReason} at the ${venue.type.label}!", "Meraikan ${homeVillage.festivalReason} di ${venue.type.label}!")
                 settler.decisionCooldown = 3.5f
                 return
             }
@@ -627,7 +628,7 @@ class SettlerBrain(private val rng: FastRng) {
                     settler.addItem(chosen.output, 1) // Lebihan untuk barter di bengkel
                 }
                 settler.currentAction = ActionType.CIPTA_ALAT
-                settler.thoughtText = if (nearWorkshop) "Menempa ${chosen.output.label} dengan pantas di Bengkel Tukang!" else "Berjaya mencipta ${chosen.output.label}!"
+                settler.thoughtText = if (nearWorkshop) trBg("Rapidly crafting ${chosen.output.label} at the Workshop!", "Menempa ${chosen.output.label} dengan pantas di Bengkel Tukang!") else trBg("Successfully crafted ${chosen.output.label}!", "Berjaya mencipta ${chosen.output.label}!")
                 settler.morale = (settler.morale + 10f).coerceAtMost(100f)
                 world.onCraftDiscovered(settler, chosen)
                 settler.decisionCooldown = 3.0f
@@ -711,7 +712,7 @@ class SettlerBrain(private val rng: FastRng) {
                             settler.targetY = bankPos.second
                             CraftRules.consumeForStructure(settler, chosen)
                             world.spawnStructure(StructureType.JAMBATAN_KAYU, segPos.first, segPos.second, settler)
-                            settler.thoughtText = "Memasang segmen Jambatan Kayu merentas sungai!"
+                            settler.thoughtText = trBg("Building a Wooden Bridge segment across the river!", "Memasang segmen Jambatan Kayu merentas sungai!")
                         }
                     }
                     StructureType.PAGAR_KAYU -> {
@@ -721,7 +722,7 @@ class SettlerBrain(private val rng: FastRng) {
                             settler.targetY = fenceSpot.second
                             CraftRules.consumeForStructure(settler, chosen)
                             world.spawnStructure(StructureType.PAGAR_KAYU, fenceSpot.first, fenceSpot.second, settler)
-                            settler.thoughtText = "Memasang Pagar Pancang di sekeliling perimeter kampung!"
+                            settler.thoughtText = trBg("Raising Wooden Palisades around the settlement perimeter!", "Memasang Pagar Pancang di sekeliling perimeter kampung!")
                         }
                     }
                     StructureType.JETI_KAYU -> {
@@ -731,7 +732,7 @@ class SettlerBrain(private val rng: FastRng) {
                             settler.targetY = jettySpot.second
                             CraftRules.consumeForStructure(settler, chosen)
                             world.spawnStructure(StructureType.JETI_KAYU, jettySpot.first, jettySpot.second, settler)
-                            settler.thoughtText = "Membina Jeti Sungai di tebing untuk pelayaran perahu!"
+                            settler.thoughtText = trBg("Building a River Jetty along the bank for boats!", "Membina Jeti Sungai di tebing untuk pelayaran perahu!")
                         }
                     }
                     StructureType.PONDOK_SINGGAH -> {
@@ -741,7 +742,7 @@ class SettlerBrain(private val rng: FastRng) {
                             settler.targetY = waySpot.second
                             CraftRules.consumeForStructure(settler, chosen)
                             world.spawnStructure(StructureType.PONDOK_SINGGAH, waySpot.first, waySpot.second, settler)
-                            settler.thoughtText = "Mendirikan Pondok Singgah di laluan perantauan jauh!"
+                            settler.thoughtText = trBg("Erecting a Waystation along distant travel trails!", "Mendirikan Pondok Singgah di laluan perantauan jauh!")
                         }
                     }
                     StructureType.PONDOK_KEKAL, StructureType.RUMAH_BATU, StructureType.RUMAH_AGAM -> {
@@ -751,14 +752,14 @@ class SettlerBrain(private val rng: FastRng) {
                             settler.targetY = upgradeTarget.y
                             CraftRules.consumeForStructure(settler, chosen)
                             world.upgradeStructure(upgradeTarget, chosen.output, settler)
-                            settler.thoughtText = "Menaik taraf ${upgradeTarget.type.label} menjadi ${chosen.output.label}!"
+                            settler.thoughtText = trBg("Upgrading ${upgradeTarget.type.label} into ${chosen.output.label}!", "Menaik taraf ${upgradeTarget.type.label} menjadi ${chosen.output.label}!")
                         } else if (chosen.output != StructureType.RUMAH_AGAM) {
                             val (plotX, plotY) = world.findOrganizedBuildSpot(chosen.output, settler.villageId, settler.iq, refX, refY)
                             settler.targetX = plotX
                             settler.targetY = plotY
                             CraftRules.consumeForStructure(settler, chosen)
                             world.spawnStructure(chosen.output, plotX, plotY, settler)
-                            settler.thoughtText = "Membina ${chosen.output.label} di zon perumahan kampung."
+                            settler.thoughtText = trBg("Building ${chosen.output.label} in the settlement housing district.", "Membina ${chosen.output.label} di zon perumahan kampung.")
                         }
                     }
                     else -> {
@@ -768,9 +769,9 @@ class SettlerBrain(private val rng: FastRng) {
                         CraftRules.consumeForStructure(settler, chosen)
                         world.spawnStructure(chosen.output, plotX, plotY, settler)
                         settler.thoughtText = when (chosen.output) {
-                            StructureType.SEMAIAN_POKOK -> "Menanam anak pokok balak di pinggir luar kampung."
-                            StructureType.PONDOK_DAUN -> "Mendirikan Pondok Daun di kawasan penempatan."
-                            else -> "Membina ${chosen.output.label} di kawasan terancang kampung."
+                            StructureType.SEMAIAN_POKOK -> trBg("Planting a timber sapling on the outskirts of camp.", "Menanam anak pokok balak di pinggir luar kampung.")
+                            StructureType.PONDOK_DAUN -> trBg("Building a Leaf Hut in the settlement.", "Mendirikan Pondok Daun di kawasan penempatan.")
+                            else -> trBg("Constructing ${chosen.output.label} in the village district.", "Membina ${chosen.output.label} di kawasan terancang kampung.")
                         }
                     }
                 }
@@ -786,7 +787,7 @@ class SettlerBrain(private val rng: FastRng) {
                 settler.targetStructureId = farm.id
                 settler.targetX = farm.x
                 settler.targetY = farm.y
-                settler.thoughtText = if (farm.cropProgress >= 95f) "Menuai hasil tanaman matang!" else "Menggembur & menjaga Petak Tanaman."
+                settler.thoughtText = if (farm.cropProgress >= 95f) trBg("Harvesting ripe crops!", "Menuai hasil tanaman matang!") else trBg("Tilling & tending the Crop Plot.", "Menggembur & menjaga Petak Tanaman.")
                 settler.decisionCooldown = 2.8f
             })
         }
@@ -802,7 +803,7 @@ class SettlerBrain(private val rng: FastRng) {
                 settler.targetNodeId = node.id
                 settler.targetX = node.x
                 settler.targetY = node.y
-                settler.thoughtText = "Mengumpul ${node.type.label} sebagai bekalan."
+                settler.thoughtText = trBg("Gathering ${node.type.label} for supplies.", "Mengumpul ${node.type.label} sebagai bekalan.")
             } else {
                 wander(settler, world)
             }
@@ -824,11 +825,11 @@ class SettlerBrain(private val rng: FastRng) {
                 settler.targetX = hub.x + (rng.nextFloat() - 0.5f) * 4.2f
                 settler.targetY = hub.y + (rng.nextFloat() - 0.5f) * 4.2f
                 settler.thoughtText = when {
-                    settler.isChief && hub.type == StructureType.BALAI_AGUNG -> "Mempengerusikan muafakat di Balai Persekutuan."
-                    settler.isChief -> "Memantau keharmonian penduduk di ${hub.type.label}."
-                    hub.type == StructureType.PASAR_BARTER -> "Menuju ke Pasar Pekan untuk berdagang & berbarter."
-                    hub.type == StructureType.BALAI_AGUNG -> "Berkumpul menimba ilmu di Balai Persekutuan."
-                    else -> "Berehat, berbual & berbarter di unggun api."
+                    settler.isChief && hub.type == StructureType.BALAI_AGUNG -> trBg("Presiding over council at the Grand Hall.", "Mempengerusikan muafakat di Balai Persekutuan.")
+                    settler.isChief -> trBg("Watching over community harmony at ${hub.type.label}.", "Memantau keharmonian penduduk di ${hub.type.label}.")
+                    hub.type == StructureType.PASAR_BARTER -> trBg("Heading to the Barter Market to trade goods.", "Menuju ke Pasar Pekan untuk berdagang & berbarter.")
+                    hub.type == StructureType.BALAI_AGUNG -> trBg("Gathering to share knowledge at the Grand Hall.", "Berkumpul menimba ilmu di Balai Persekutuan.")
+                    else -> trBg("Resting, chatting & bartering by the campfire.", "Berehat, berbual & berbarter di unggun api.")
                 }
                 settler.decisionCooldown = 3.0f
             })
@@ -847,7 +848,7 @@ class SettlerBrain(private val rng: FastRng) {
                 settler.targetStructureId = ancestorGrave.id
                 settler.targetX = ancestorGrave.x
                 settler.targetY = ancestorGrave.y
-                settler.thoughtText = "Menziarahi pusara ${ancestorGrave.inscription.ifBlank { "leluhur klan" }}."
+                settler.thoughtText = trBg("Visiting the grave of ${ancestorGrave.inscription.ifBlank { "a clan ancestor" }}.", "Menziarahi pusara ${ancestorGrave.inscription.ifBlank { "leluhur klan" }}.")
                 settler.decisionCooldown = 3.2f
             })
         }
@@ -876,7 +877,7 @@ class SettlerBrain(private val rng: FastRng) {
                     settler.currentAction = ActionType.EKSPEDISI
                     settler.targetX = targetSite.x
                     settler.targetY = targetSite.y
-                    settler.thoughtText = "Memulakan ekspedisi jauh merentas peta mencari ${targetSite.type.label}!"
+                    settler.thoughtText = trBg("Setting out on a distant expedition to discover ${targetSite.type.label}!", "Memulakan ekspedisi jauh merentas peta mencari ${targetSite.type.label}!")
                     settler.decisionCooldown = 6.0f
                     world.spawnFloatingIcon("🗺️", settler.x, settler.y)
                 })
@@ -903,7 +904,7 @@ class SettlerBrain(private val rng: FastRng) {
                     settler.currentAction = ActionType.SERANG_SARANG
                     settler.targetX = den.x
                     settler.targetY = den.y
-                    settler.thoughtText = "Berangkat menghapuskan Sarang Pemangsa di hutan liar!"
+                    settler.thoughtText = trBg("Setting out to clear a Predator Den in the wild forest!", "Berangkat menghapuskan Sarang Pemangsa di hutan liar!")
                     settler.decisionCooldown = 5.0f
                     world.spawnFloatingIcon("🔥", settler.x, settler.y)
                 })
@@ -935,7 +936,7 @@ class SettlerBrain(private val rng: FastRng) {
             settler.removeItem(ItemType.DAGING_SALAI, 1) -> {
                 settler.hunger = (settler.hunger - 55f).coerceAtLeast(0f)
                 settler.morale = (settler.morale + 5f).coerceAtMost(100f)
-                settler.thoughtText = "Menikmati Daging Salai yang berkhasiat."
+                settler.thoughtText = trBg("Enjoying hearty Smoked Meat.", "Menikmati Daging Salai yang berkhasiat.")
                 true
             }
             settler.removeItem(ItemType.BUAH, 1) -> {
@@ -945,22 +946,22 @@ class SettlerBrain(private val rng: FastRng) {
                 if (rng.nextInt(100) < 35 && settler.iq >= 42) {
                     settler.addItem(ItemType.BENIH, 1)
                 }
-                settler.thoughtText = "Memakan buah liar dari beg."
+                settler.thoughtText = trBg("Eating wild berries from bag.", "Memakan buah liar dari beg.")
                 true
             }
             settler.removeItem(ItemType.DAGING_MENTAH, 1) -> {
                 if (hasFire) {
                     settler.hunger = (settler.hunger - 48f).coerceAtLeast(0f)
-                    settler.thoughtText = "Memanggang dan memakan daging di unggun api."
+                    settler.thoughtText = trBg("Roasting and eating meat by the campfire.", "Memanggang dan memakan daging di unggun api.")
                 } else {
                     settler.hunger = (settler.hunger - 30f).coerceAtLeast(0f)
                     if (rng.nextInt(100) < 35) {
                         settler.health = (settler.health - 12f).coerceAtLeast(0f)
                         settler.ailment = AilmentType.JANGKITAN
                         settler.ailmentSeverity = 40f
-                        settler.thoughtText = "Terpaksa makan daging mentah — terkena jangkitan perut!"
+                        settler.thoughtText = trBg("Forced to eat raw meat — caught a stomach infection!", "Terpaksa makan daging mentah — terkena jangkitan perut!")
                     } else {
-                        settler.thoughtText = "Memakan daging mentah kerana terlalu lapar."
+                        settler.thoughtText = trBg("Eating raw meat out of sheer hunger.", "Memakan daging mentah kerana terlalu lapar.")
                     }
                 }
                 true
@@ -1018,6 +1019,6 @@ class SettlerBrain(private val rng: FastRng) {
         }
         settler.targetX = chosenX
         settler.targetY = chosenY
-        settler.thoughtText = "Meneroka sekitar mencari peluang & sumber baharu."
+        settler.thoughtText = trBg("Exploring the area for opportunities & new resources.", "Meneroka sekitar mencari peluang & sumber baharu.")
     }
 }

@@ -1,5 +1,8 @@
 package com.muzrc.unscripted.engine
 
+import com.muzrc.unscripted.i18n.formatDurationLoc
+import com.muzrc.unscripted.i18n.formatWorldYearLoc
+import com.muzrc.unscripted.i18n.trBg
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -119,9 +122,15 @@ data class OfflineSessionRecord(
     val microTicksExecuted: Int = 0
 ) {
     fun formatEngineAudit(): String = if (macroDaysExecuted > 0) {
-        "$macroDaysExecuted hari makro + $microTicksExecuted tick mikro"
+        trBg(
+            "$macroDaysExecuted macro days + $microTicksExecuted micro ticks",
+            "$macroDaysExecuted hari makro + $microTicksExecuted tick mikro"
+        )
     } else {
-        "$ticksExecuted tick (dt=${dtStepSec}s)"
+        trBg(
+            "$ticksExecuted ticks (dt=${dtStepSec}s)",
+            "$ticksExecuted tick (dt=${dtStepSec}s)"
+        )
     }
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -201,7 +210,7 @@ class ChronicleEngine {
     val firstDiscoveries = mutableSetOf<String>()
     val yearlyHistory = mutableListOf<YearlySnapshot>()
     val offlineSessions = mutableListOf<OfflineSessionRecord>()
-    var currentEraTitle: String = "Bab I: Zaman Perintis"
+    var currentEraTitle: String = trBg("Chapter I: Age of Pioneers", "Bab I: Zaman Perintis")
     var totalBirths: Int = 0
     var totalDeaths: Int = 0
 
@@ -212,7 +221,7 @@ class ChronicleEngine {
         firstDiscoveries.clear()
         yearlyHistory.clear()
         offlineSessions.clear()
-        currentEraTitle = "Bab I: Zaman Perintis"
+        currentEraTitle = trBg("Chapter I: Age of Pioneers", "Bab I: Zaman Perintis")
         totalBirths = 0
         totalDeaths = 0
     }
@@ -223,37 +232,37 @@ class ChronicleEngine {
             offlineSessions.removeAt(offlineSessions.lastIndex)
         }
         val spanYears = (session.endYear - session.startYear).coerceAtLeast(0)
-        val spanText = if (spanYears > 0) "+$spanYears tahun" else "+${(session.endDay - session.startDay).coerceAtLeast(0)} hari"
+        val spanText = if (spanYears > 0) {
+            trBg("+$spanYears yrs", "+$spanYears tahun")
+        } else {
+            val dSpan = (session.endDay - session.startDay).coerceAtLeast(0)
+            trBg("+$dSpan days", "+$dSpan hari")
+        }
         val popDelta = session.endPop - session.startPop
         val popDeltaStr = when {
             popDelta > 0 -> "+$popDelta"
             popDelta < 0 -> "$popDelta"
             else -> "±0"
         }
+        val simDur = formatSessionDuration(session.simulatedSec)
+        val yStart = formatWorldYearLoc(session.startYear, useComposeState = false)
+        val yEnd = formatWorldYearLoc(session.endYear, useComposeState = false)
+        val audit = session.formatEngineAudit()
         recordHistoric(
             year = session.endYear,
             day = session.endDay,
-            narrative = "Rekod Masa Tiada (${formatSessionDuration(session.simulatedSec)} simulasi, ${session.formatEngineAudit()}): " +
-                "${formatWorldYear(session.startYear)} → ${formatWorldYear(session.endYear)} ($spanText), " +
-                "populasi ${session.startPop} → ${session.endPop} ($popDeltaStr), +${session.births} lahir, -${session.deaths} meninggal.",
+            narrative = trBg(
+                "Offline Record ($simDur simulated, $audit): $yStart → $yEnd ($spanText), population ${session.startPop} → ${session.endPop} ($popDeltaStr), +${session.births} born, -${session.deaths} died.",
+                "Rekod Masa Tiada ($simDur simulasi, $audit): $yStart → $yEnd ($spanText), populasi ${session.startPop} → ${session.endPop} ($popDeltaStr), +${session.births} lahir, -${session.deaths} meninggal."
+            ),
             x = -1f,
             y = -1f,
             importance = 7
         )
     }
 
-    private fun formatSessionDuration(seconds: Long): String {
-        val s = seconds.coerceAtLeast(0L)
-        val hrs = s / 3600L
-        val mins = (s % 3600L) / 60L
-        val remSec = s % 60L
-        return when {
-            hrs > 0L && mins > 0L -> "$hrs jam $mins min"
-            hrs > 0L -> "$hrs jam"
-            mins > 0L -> "$mins min"
-            else -> "$remSec saat"
-        }
-    }
+    private fun formatSessionDuration(seconds: Long): String =
+        formatDurationLoc(seconds, useComposeState = false)
 
     fun recordYearSnapshot(year: Int, population: Int, totalFood: Int, avgIq: Int) {
         if (yearlyHistory.isNotEmpty() && yearlyHistory.last().year == year) {
@@ -285,18 +294,18 @@ class ChronicleEngine {
 
     fun evaluateEraName(year: Int, population: Int, deathsRecent: Int, totalDiscoveries: Int, civStage: CivStage) {
         val roman = when {
-            year <= 3 -> "Bab I"
-            year <= 10 -> "Bab II"
-            year <= 20 -> "Bab III"
-            year <= 35 -> "Bab IV"
-            else -> "Bab V"
+            year <= 3 -> trBg("Chapter I", "Bab I")
+            year <= 10 -> trBg("Chapter II", "Bab II")
+            year <= 20 -> trBg("Chapter III", "Bab III")
+            year <= 35 -> trBg("Chapter IV", "Bab IV")
+            else -> trBg("Chapter V", "Bab V")
         }
         val subtitle = when {
-            deathsRecent >= 4 -> "Tahun-Tahun Kelam & Ujian"
-            civStage.stageNumber >= 4 -> "Era Pekan & Persekutuan"
-            totalDiscoveries >= 5 -> "Kebangkitan Tukang & Api"
-            population >= 15 -> "Era Kemakmuran & Kelahiran"
-            else -> "Zaman Perintis"
+            deathsRecent >= 4 -> trBg("Dark Years & Trials", "Tahun-Tahun Kelam & Ujian")
+            civStage.stageNumber >= 4 -> trBg("Age of Towns & Federation", "Era Pekan & Persekutuan")
+            totalDiscoveries >= 5 -> trBg("Rise of Artisans & Fire", "Kebangkitan Tukang & Api")
+            population >= 15 -> trBg("Age of Prosperity & Births", "Era Kemakmuran & Kelahiran")
+            else -> trBg("Age of Pioneers", "Zaman Perintis")
         }
         val nextTitle = "$roman: $subtitle"
         if (nextTitle != currentEraTitle) {
@@ -307,7 +316,10 @@ class ChronicleEngine {
                     year = year,
                     day = 1,
                     eraTitle = currentEraTitle,
-                    narrative = "Memasuki $currentEraTitle dengan $population jiwa yang masih bertahan.",
+                    narrative = trBg(
+                        "Entered $currentEraTitle with $population surviving souls.",
+                        "Memasuki $currentEraTitle dengan $population jiwa yang masih bertahan."
+                    ),
                     importance = 8
                 )
             )
@@ -317,29 +329,56 @@ class ChronicleEngine {
     fun recordDeath(settler: Settler, year: Int, day: Int, weather: WeatherType) {
         totalDeaths++
         val birthYear = (year - settler.ageYears.toInt()).coerceAtLeast(1)
+        val yrStr = formatWorldYearLoc(year, useComposeState = false)
+        val fullName = settler.fullNameWithTitle()
+        val cause = settler.causeOfDeath
+        val isStarve = cause.contains("kebuluran", true) || cause.contains("starvation", true)
+        val isThirst = cause.contains("dahaga", true) || cause.contains("dehydration", true) || cause.contains("thirst", true)
+        val isCold = cause.contains("sejuk", true) || cause.contains("hypothermia", true) || cause.contains("cold", true)
+        val isOldAge = cause.contains("uzur", true) || cause.contains("old age", true)
+
         val contextText = when {
-            settler.causeOfDeath.contains("kebuluran", true) && weather == WeatherType.KEMARAU_TERIK ->
-                "Pada ${formatWorldYear(year)} (Hari $day), kemarau panjang meragut nyawa ${settler.fullNameWithTitle()} selepas gagal mendapatkan makanan."
-            settler.causeOfDeath.contains("dahaga", true) ->
-                "Pada ${formatWorldYear(year)} (Hari $day), ${settler.fullNameWithTitle()} rebah kehausan di padang yang kering."
-            settler.causeOfDeath.contains("sejuk", true) ->
-                "Pada ${formatWorldYear(year)} (Hari $day), kesejukan malam yang menggigit akhirnya menamatkan riwayat ${settler.fullNameWithTitle()}."
-            settler.causeOfDeath.contains("uzur", true) ->
-                "Pada ${formatWorldYear(year)} (Hari $day), ${settler.fullNameWithTitle()} menghembuskan nafas terakhir pada usia ${settler.ageYears.toInt()} tahun."
-            else ->
-                "Pada ${formatWorldYear(year)} (Hari $day), ${settler.fullNameWithTitle()} terkorban akibat ${settler.causeOfDeath}."
+            isStarve && weather == WeatherType.KEMARAU_TERIK -> trBg(
+                "In $yrStr (Day $day), a harsh drought claimed the life of $fullName after failing to find food.",
+                "Pada $yrStr (Hari $day), kemarau panjang meragut nyawa $fullName selepas gagal mendapatkan makanan."
+            )
+            isThirst -> trBg(
+                "In $yrStr (Day $day), $fullName collapsed from severe dehydration across the dry plains.",
+                "Pada $yrStr (Hari $day), $fullName rebah kehausan di padang yang kering."
+            )
+            isCold -> trBg(
+                "In $yrStr (Day $day), the bitter night chill finally ended the life of $fullName.",
+                "Pada $yrStr (Hari $day), kesejukan malam yang menggigit akhirnya menamatkan riwayat $fullName."
+            )
+            isOldAge -> trBg(
+                "In $yrStr (Day $day), $fullName passed away peacefully of old age at ${settler.ageYears.toInt()} years old.",
+                "Pada $yrStr (Hari $day), $fullName menghembuskan nafas terakhir pada usia ${settler.ageYears.toInt()} tahun."
+            )
+            else -> trBg(
+                "In $yrStr (Day $day), $fullName perished due to $cause.",
+                "Pada $yrStr (Hari $day), $fullName terkorban akibat $cause."
+            )
         }
+
         val legacyParts = mutableListOf<String>()
         if (settler.title.isNotBlank()) legacyParts.add(settler.title)
-        if (settler.craftsCreated > 0) legacyParts.add("Mencipta ${settler.craftsCreated} alat")
-        if (settler.huntsCompleted > 0) legacyParts.add("Memburu ${settler.huntsCompleted} ekor haiwan")
-        if (settler.childrenIds.isNotEmpty()) legacyParts.add("${settler.childrenIds.size} zuriat")
-        if (legacyParts.isEmpty()) legacyParts.add("Perintis Generasi ${settler.generation}")
+        if (settler.craftsCreated > 0) {
+            legacyParts.add(trBg("Crafted ${settler.craftsCreated} tools", "Mencipta ${settler.craftsCreated} alat"))
+        }
+        if (settler.huntsCompleted > 0) {
+            legacyParts.add(trBg("Hunted ${settler.huntsCompleted} animals", "Memburu ${settler.huntsCompleted} ekor haiwan"))
+        }
+        if (settler.childrenIds.isNotEmpty()) {
+            legacyParts.add(trBg("${settler.childrenIds.size} children", "${settler.childrenIds.size} zuriat"))
+        }
+        if (legacyParts.isEmpty()) {
+            legacyParts.add(trBg("Generation ${settler.generation} Pioneer", "Perintis Generasi ${settler.generation}"))
+        }
 
         tombstones.add(
             0,
             TombstoneRecord(
-                name = settler.fullNameWithTitle(),
+                name = fullName,
                 clanName = settler.clanName,
                 birthYear = birthYear,
                 deathYear = year,
@@ -350,43 +389,95 @@ class ChronicleEngine {
         recordHistoric(year, day, contextText, settler.x, settler.y, 8)
     }
 
+    private fun localizedDiscoveryName(key: String): String {
+        if (key.startsWith("CRAFT_")) {
+            val item = runCatching { ItemType.valueOf(key.removePrefix("CRAFT_")) }.getOrNull()
+            if (item != null) return item.label
+        } else if (key.startsWith("STRUCT_")) {
+            val st = runCatching { StructureType.valueOf(key.removePrefix("STRUCT_")) }.getOrNull()
+            if (st != null) return st.label
+        }
+        return key.removePrefix("CRAFT_").removePrefix("STRUCT_").replace("_", " ")
+    }
+
     fun exportMarkdown(engine: WorldEngine): String {
         val sb = StringBuilder()
         val avgIq = if (engine.settlers.isEmpty()) 0 else engine.settlers.map { it.iq }.average().toInt()
         val maxGen = engine.settlers.maxOfOrNull { it.generation } ?: 1
-        sb.appendLine("# Buku Tawarikh Tamadun: ${engine.config.worldName}")
+        val yrNow = formatWorldYearLoc(engine.currentYear, useComposeState = false)
+        val yrStart = formatWorldYearLoc(1, useComposeState = false)
+        val dayShort = trBg("D", "H")
+        val dayWord = trBg("Day", "Hari")
+        val soulsWord = trBg("souls", "jiwa")
+
+        sb.appendLine(trBg("# Civilization Chronicle: ${engine.config.worldName}", "# Buku Tawarikh Tamadun: ${engine.config.worldName}"))
         sb.appendLine()
-        sb.appendLine("> **Era Semasa:** $currentEraTitle")
-        sb.appendLine("> **Tahap Tamadun:** ${engine.civStage.label} • **${formatWorldYear(engine.currentYear)}, Hari ${engine.currentDay}** (${engine.currentSeason.label})")
-        sb.appendLine("> **Kod Seed Peta:** `${engine.config.seed}` (${engine.config.mapSize.label}, ${engine.config.terrainPreset.label})")
+        sb.appendLine(trBg("> **Current Era:** $currentEraTitle", "> **Era Semasa:** $currentEraTitle"))
+        sb.appendLine(
+            trBg(
+                "> **Civilization Stage:** ${engine.currentStageLabel()} • **$yrNow, $dayWord ${engine.currentDay}** (${engine.currentSeason.label})",
+                "> **Tahap Tamadun:** ${engine.currentStageLabel()} • **$yrNow, $dayWord ${engine.currentDay}** (${engine.currentSeason.label})"
+            )
+        )
+        sb.appendLine(
+            trBg(
+                "> **Map Seed Code:** `${engine.config.seed}` (${engine.config.mapSize.label}, ${engine.config.terrainPreset.label})",
+                "> **Kod Seed Peta:** `${engine.config.seed}` (${engine.config.mapSize.label}, ${engine.config.terrainPreset.label})"
+            )
+        )
         sb.appendLine()
-        sb.appendLine("## Ringkasan Statistik")
-        sb.appendLine("- **Populasi Hidup:** ${engine.settlers.size} jiwa (Generasi tertinggi: Gen $maxGen)")
-        sb.appendLine("- **Purata IQ Generasi:** $avgIq")
-        sb.appendLine("- **Jumlah Kelahiran:** $totalBirths | **Jumlah Kematian:** $totalDeaths")
-        sb.appendLine("- **Binaan Aktif:** ${engine.structures.size} struktur | **Penemuan Ilmu:** ${firstDiscoveries.size}")
+        sb.appendLine(trBg("## Statistical Summary", "## Ringkasan Statistik"))
+        sb.appendLine(
+            trBg(
+                "- **Living Population:** ${engine.settlers.size} $soulsWord (Highest generation: Gen $maxGen)",
+                "- **Populasi Hidup:** ${engine.settlers.size} $soulsWord (Generasi tertinggi: Gen $maxGen)"
+            )
+        )
+        sb.appendLine(trBg("- **Generational Average IQ:** $avgIq", "- **Purata IQ Generasi:** $avgIq"))
+        sb.appendLine(
+            trBg(
+                "- **Total Births:** $totalBirths | **Total Deaths:** $totalDeaths",
+                "- **Jumlah Kelahiran:** $totalBirths | **Jumlah Kematian:** $totalDeaths"
+            )
+        )
+        sb.appendLine(
+            trBg(
+                "- **Active Structures:** ${engine.structures.size} buildings | **Discoveries:** ${firstDiscoveries.size}",
+                "- **Binaan Aktif:** ${engine.structures.size} struktur | **Penemuan Ilmu:** ${firstDiscoveries.size}"
+            )
+        )
         sb.appendLine()
 
-        sb.appendLine("## Penempatan & Kampung (${engine.villages.size})")
+        sb.appendLine(trBg("## Settlements & Villages (${engine.villages.size})", "## Penempatan & Kampung (${engine.villages.size})"))
         for (v in engine.villages) {
             val pop = engine.settlers.count { it.isAlive && it.villageId == v.id }
-            val chief = v.chiefId?.let { cid -> engine.settlers.firstOrNull { it.id == cid } }?.displayName ?: "Belum dilantik"
-            sb.appendLine("- **${v.name}** (Diasaskan ${formatWorldYear(v.foundedYear)} oleh ${v.founderName}) — $pop jiwa • Tetua: $chief")
+            val chief = v.chiefId?.let { cid -> engine.settlers.firstOrNull { it.id == cid } }?.displayName
+                ?: trBg("Not elected", "Belum dilantik")
+            val fYear = formatWorldYearLoc(v.foundedYear, useComposeState = false)
+            sb.appendLine(
+                trBg(
+                    "- **${v.name}** (Founded $fYear by ${v.founderName}) — $pop $soulsWord • Chief: $chief",
+                    "- **${v.name}** (Diasaskan $fYear oleh ${v.founderName}) — $pop $soulsWord • Tetua: $chief"
+                )
+            )
         }
         sb.appendLine()
 
         if (firstDiscoveries.isNotEmpty()) {
-            sb.appendLine("## Penemuan Ilmu & Binaan")
-            val formatted = firstDiscoveries.map {
-                it.removePrefix("CRAFT_").removePrefix("STRUCT_").replace("_", " ")
-            }.sorted()
+            sb.appendLine(trBg("## Discoveries & Structures", "## Penemuan Ilmu & Binaan"))
+            val formatted = firstDiscoveries.map { localizedDiscoveryName(it) }.sorted()
             sb.appendLine(formatted.joinToString(", "))
             sb.appendLine()
         }
 
-        sb.appendLine("## Kronik Peristiwa Bersejarah (${formatWorldYear(1)} – ${formatWorldYear(engine.currentYear)})")
+        sb.appendLine(
+            trBg(
+                "## Historical Chronicle ($yrStart – $yrNow)",
+                "## Kronik Peristiwa Bersejarah ($yrStart – $yrNow)"
+            )
+        )
         if (permanentBook.isEmpty()) {
-            sb.appendLine("_Belum ada catatan kronik._")
+            sb.appendLine(trBg("_No chronicle entries yet._", "_Belum ada catatan kronik._"))
         } else {
             var lastEra = ""
             for (entry in permanentBook.asReversed()) {
@@ -395,44 +486,64 @@ class ChronicleEngine {
                     sb.appendLine()
                     sb.appendLine("### $lastEra")
                 }
-                sb.appendLine("- **[${formatWorldYear(entry.year)} H${entry.day}]** ${entry.narrative}")
+                val ey = formatWorldYearLoc(entry.year, useComposeState = false)
+                sb.appendLine("- **[$ey $dayShort${entry.day}]** ${entry.narrative}")
             }
         }
         sb.appendLine()
 
         if (tombstones.isNotEmpty()) {
-            sb.appendLine("## Pusara & Legasi Leluhur (${tombstones.size})")
+            sb.appendLine(trBg("## Ancestral Graves & Legacy (${tombstones.size})", "## Pusara & Legasi Leluhur (${tombstones.size})"))
             for (t in tombstones.asReversed()) {
-                sb.appendLine("- **${t.name}** (${formatWorldYear(t.birthYear)} – ${formatWorldYear(t.deathYear)}) • Klan ${t.clanName} — ${t.legacySummary}")
+                val by = formatWorldYearLoc(t.birthYear, useComposeState = false)
+                val dy = formatWorldYearLoc(t.deathYear, useComposeState = false)
+                val clanWord = trBg("Clan", "Klan")
+                sb.appendLine("- **${t.name}** ($by – $dy) • $clanWord ${t.clanName} — ${t.legacySummary}")
             }
             sb.appendLine()
         }
 
         if (yearlyHistory.isNotEmpty()) {
-            sb.appendLine("## Rekod Tahunan Tamadun")
-            sb.appendLine("| Tahun | Populasi | Stok Makanan | Purata IQ |")
+            sb.appendLine(trBg("## Yearly Civilization Records", "## Rekod Tahunan Tamadun"))
+            sb.appendLine(trBg("| Year | Population | Food Stock | Avg IQ |", "| Tahun | Populasi | Stok Makanan | Purata IQ |"))
             sb.appendLine("|---:|---:|---:|---:|")
             for (snap in yearlyHistory) {
-                sb.appendLine("| ${formatWorldYear(snap.year)} | ${snap.population} | ${snap.totalFood} | ${snap.avgIq} |")
+                val sy = formatWorldYearLoc(snap.year, useComposeState = false)
+                sb.appendLine("| $sy | ${snap.population} | ${snap.totalFood} | ${snap.avgIq} |")
             }
             sb.appendLine()
         }
 
         if (offlineSessions.isNotEmpty()) {
-            sb.appendLine("## Rekod Audit Simulasi Masa Tiada (${offlineSessions.size} Sesi)")
+            sb.appendLine(
+                trBg(
+                    "## Offline Simulation Audit Log (${offlineSessions.size} Sessions)",
+                    "## Rekod Audit Simulasi Masa Tiada (${offlineSessions.size} Sesi)"
+                )
+            )
             for (ses in offlineSessions.asReversed()) {
-                val statusTag = if (ses.wasCapped) "Had Optimum" else "Penuh"
+                val statusTag = if (ses.wasCapped) trBg("Optimal Cap", "Had Optimum") else trBg("Full", "Penuh")
+                val sy = formatWorldYearLoc(ses.startYear, useComposeState = false)
+                val ey = formatWorldYearLoc(ses.endYear, useComposeState = false)
+                val away = formatSessionDuration(ses.elapsedRealSec)
+                val sim = formatSessionDuration(ses.simulatedSec)
                 sb.appendLine(
-                    "- **[${formatWorldYear(ses.startYear)} H${ses.startDay} → ${formatWorldYear(ses.endYear)} H${ses.endDay}]** " +
-                        "Tiada ${formatSessionDuration(ses.elapsedRealSec)} • Dikira ${formatSessionDuration(ses.simulatedSec)} ($statusTag, ${ses.formatEngineAudit()}, ${ses.cpuDurationMs}ms CPU) • " +
-                        "Populasi ${ses.startPop} → ${ses.endPop} (+${ses.births} / -${ses.deaths})"
+                    trBg(
+                        "- **[$sy $dayShort${ses.startDay} → $ey $dayShort${ses.endDay}]** Away $away • Simulated $sim ($statusTag, ${ses.formatEngineAudit()}, ${ses.cpuDurationMs}ms CPU) • Population ${ses.startPop} → ${ses.endPop} (+${ses.births} / -${ses.deaths})",
+                        "- **[$sy $dayShort${ses.startDay} → $ey $dayShort${ses.endDay}]** Tiada $away • Dikira $sim ($statusTag, ${ses.formatEngineAudit()}, ${ses.cpuDurationMs}ms CPU) • Populasi ${ses.startPop} → ${ses.endPop} (+${ses.births} / -${ses.deaths})"
+                    )
                 )
             }
             sb.appendLine()
         }
 
         sb.appendLine("---")
-        sb.appendLine("_Dijana secara automatik daripada Unscripted — Simulasi Tamadun Tanpa Skrip._")
+        sb.appendLine(
+            trBg(
+                "_Automatically generated by Unscripted — Organic Civilization Simulation._",
+                "_Dijana secara automatik daripada Unscripted — Simulasi Tamadun Tanpa Skrip._"
+            )
+        )
         return sb.toString()
     }
 
@@ -440,65 +551,98 @@ class ChronicleEngine {
         val sb = StringBuilder()
         val avgIq = if (engine.settlers.isEmpty()) 0 else engine.settlers.map { it.iq }.average().toInt()
         val maxGen = engine.settlers.maxOfOrNull { it.generation } ?: 1
+        val yrNow = formatWorldYearLoc(engine.currentYear, useComposeState = false)
+        val yrStart = formatWorldYearLoc(1, useComposeState = false)
+        val dayShort = trBg("D", "H")
+        val dayWord = trBg("Day", "Hari")
+        val soulsWord = trBg("souls", "jiwa")
+
         sb.appendLine("============================================================")
-        sb.appendLine("  BUKU TAWARIKH TAMADUN: ${engine.config.worldName.uppercase()}")
+        sb.appendLine(trBg("  CIVILIZATION CHRONICLE: ${engine.config.worldName.uppercase()}", "  BUKU TAWARIKH TAMADUN: ${engine.config.worldName.uppercase()}"))
         sb.appendLine("============================================================")
-        sb.appendLine("Era Semasa     : $currentEraTitle")
-        sb.appendLine("Tahap Tamadun  : ${engine.civStage.label}")
-        sb.appendLine("Tarikh Dunia   : ${formatWorldYear(engine.currentYear)}, Hari ${engine.currentDay} (${engine.currentSeason.label})")
-        sb.appendLine("Seed & Peta    : ${engine.config.seed} (${engine.config.mapSize.label}, ${engine.config.terrainPreset.label})")
-        sb.appendLine("Populasi Hidup : ${engine.settlers.size} jiwa (Gen $maxGen) | Purata IQ: $avgIq")
-        sb.appendLine("Kelahiran/Mati : $totalBirths lahir / $totalDeaths meninggal")
+        sb.appendLine(trBg("Current Era    : $currentEraTitle", "Era Semasa     : $currentEraTitle"))
+        sb.appendLine(trBg("Civ Stage      : ${engine.currentStageLabel()}", "Tahap Tamadun  : ${engine.currentStageLabel()}"))
+        sb.appendLine(trBg("World Date     : $yrNow, $dayWord ${engine.currentDay} (${engine.currentSeason.label})", "Tarikh Dunia   : $yrNow, $dayWord ${engine.currentDay} (${engine.currentSeason.label})"))
+        sb.appendLine(trBg("Seed & Map     : ${engine.config.seed} (${engine.config.mapSize.label}, ${engine.config.terrainPreset.label})", "Seed & Peta    : ${engine.config.seed} (${engine.config.mapSize.label}, ${engine.config.terrainPreset.label})"))
+        sb.appendLine(trBg("Population     : ${engine.settlers.size} $soulsWord (Gen $maxGen) | Avg IQ: $avgIq", "Populasi Hidup : ${engine.settlers.size} $soulsWord (Gen $maxGen) | Purata IQ: $avgIq"))
+        sb.appendLine(trBg("Births/Deaths  : $totalBirths born / $totalDeaths died", "Kelahiran/Mati : $totalBirths lahir / $totalDeaths meninggal"))
         sb.appendLine()
 
-        sb.appendLine("--- PENEMPATAN AKTIF (${engine.villages.size}) ---")
+        sb.appendLine(trBg("--- ACTIVE SETTLEMENTS (${engine.villages.size}) ---", "--- PENEMPATAN AKTIF (${engine.villages.size}) ---"))
         for (v in engine.villages) {
             val pop = engine.settlers.count { it.isAlive && it.villageId == v.id }
-            val chief = v.chiefId?.let { cid -> engine.settlers.firstOrNull { it.id == cid } }?.displayName ?: "Belum dilantik"
-            sb.appendLine("* ${v.name} (${formatWorldYear(v.foundedYear)}, Pengasas: ${v.founderName}) - $pop jiwa, Tetua: $chief")
+            val chief = v.chiefId?.let { cid -> engine.settlers.firstOrNull { it.id == cid } }?.displayName
+                ?: trBg("Not elected", "Belum dilantik")
+            val fy = formatWorldYearLoc(v.foundedYear, useComposeState = false)
+            sb.appendLine(
+                trBg(
+                    "* ${v.name} ($fy, Founder: ${v.founderName}) - $pop $soulsWord, Chief: $chief",
+                    "* ${v.name} ($fy, Pengasas: ${v.founderName}) - $pop $soulsWord, Tetua: $chief"
+                )
+            )
         }
         sb.appendLine()
 
-        sb.appendLine("--- KRONIK ZAMAN (${formatWorldYear(1)} - ${formatWorldYear(engine.currentYear)}) ---")
+        sb.appendLine(trBg("--- HISTORICAL CHRONICLE ($yrStart - $yrNow) ---", "--- KRONIK ZAMAN ($yrStart - $yrNow) ---"))
         if (permanentBook.isEmpty()) {
-            sb.appendLine("(Belum ada catatan kronik)")
+            sb.appendLine(trBg("(No chronicle entries yet)", "(Belum ada catatan kronik)"))
         } else {
             for (entry in permanentBook.asReversed()) {
-                sb.appendLine("[${formatWorldYear(entry.year)} H${entry.day} | ${entry.eraTitle}] ${entry.narrative}")
+                val ey = formatWorldYearLoc(entry.year, useComposeState = false)
+                sb.appendLine("[$ey $dayShort${entry.day} | ${entry.eraTitle}] ${entry.narrative}")
             }
         }
         sb.appendLine()
 
         if (tombstones.isNotEmpty()) {
-            sb.appendLine("--- PUSARA & LEGASI (${tombstones.size}) ---")
+            sb.appendLine(trBg("--- GRAVES & LEGACY (${tombstones.size}) ---", "--- PUSARA & LEGASI (${tombstones.size}) ---"))
+            val clanWord = trBg("Clan", "Klan")
             for (t in tombstones.asReversed()) {
-                sb.appendLine("* ${t.name} (${formatWorldYear(t.birthYear)}–${formatWorldYear(t.deathYear)}) | Klan ${t.clanName} | ${t.legacySummary}")
+                val by = formatWorldYearLoc(t.birthYear, useComposeState = false)
+                val dy = formatWorldYearLoc(t.deathYear, useComposeState = false)
+                sb.appendLine("* ${t.name} ($by–$dy) | $clanWord ${t.clanName} | ${t.legacySummary}")
             }
             sb.appendLine()
         }
 
         if (yearlyHistory.isNotEmpty()) {
-            sb.appendLine("--- REKOD TAHUNAN ---")
+            sb.appendLine(trBg("--- YEARLY RECORDS ---", "--- REKOD TAHUNAN ---"))
             for (snap in yearlyHistory) {
-                sb.appendLine("${formatWorldYear(snap.year)}: Populasi=${snap.population}, Makanan=${snap.totalFood}, Purata IQ=${snap.avgIq}")
-            }
-            sb.appendLine()
-        }
-
-        if (offlineSessions.isNotEmpty()) {
-            sb.appendLine("--- REKOD AUDIT SIMULASI MASA TIADA (${offlineSessions.size}) ---")
-            for (ses in offlineSessions.asReversed()) {
-                val statusTag = if (ses.wasCapped) "Had Optimum" else "Penuh"
+                val sy = formatWorldYearLoc(snap.year, useComposeState = false)
                 sb.appendLine(
-                    "* ${formatWorldYear(ses.startYear)} H${ses.startDay} -> ${formatWorldYear(ses.endYear)} H${ses.endDay} | " +
-                        "Tiada=${formatSessionDuration(ses.elapsedRealSec)}, Sim=${formatSessionDuration(ses.simulatedSec)} ($statusTag, ${ses.formatEngineAudit()}, ${ses.cpuDurationMs}ms) | " +
-                        "Pop=${ses.startPop}->${ses.endPop} (+${ses.births}/-${ses.deaths})"
+                    trBg(
+                        "$sy: Population=${snap.population}, Food=${snap.totalFood}, AvgIQ=${snap.avgIq}",
+                        "$sy: Populasi=${snap.population}, Makanan=${snap.totalFood}, Purata IQ=${snap.avgIq}"
+                    )
                 )
             }
             sb.appendLine()
         }
 
-        sb.appendLine("Dijana oleh Unscripted - Simulasi Tamadun Tanpa Skrip.")
+        if (offlineSessions.isNotEmpty()) {
+            sb.appendLine(trBg("--- OFFLINE AUDIT LOG (${offlineSessions.size}) ---", "--- REKOD AUDIT SIMULASI MASA TIADA (${offlineSessions.size}) ---"))
+            for (ses in offlineSessions.asReversed()) {
+                val statusTag = if (ses.wasCapped) trBg("Optimal Cap", "Had Optimum") else trBg("Full", "Penuh")
+                val sy = formatWorldYearLoc(ses.startYear, useComposeState = false)
+                val ey = formatWorldYearLoc(ses.endYear, useComposeState = false)
+                val away = formatSessionDuration(ses.elapsedRealSec)
+                val sim = formatSessionDuration(ses.simulatedSec)
+                sb.appendLine(
+                    trBg(
+                        "* $sy $dayShort${ses.startDay} -> $ey $dayShort${ses.endDay} | Away=$away, Sim=$sim ($statusTag, ${ses.formatEngineAudit()}, ${ses.cpuDurationMs}ms) | Pop=${ses.startPop}->${ses.endPop} (+${ses.births}/-${ses.deaths})",
+                        "* $sy $dayShort${ses.startDay} -> $ey $dayShort${ses.endDay} | Tiada=$away, Sim=$sim ($statusTag, ${ses.formatEngineAudit()}, ${ses.cpuDurationMs}ms) | Pop=${ses.startPop}->${ses.endPop} (+${ses.births}/-${ses.deaths})"
+                    )
+                )
+            }
+            sb.appendLine()
+        }
+
+        sb.appendLine(
+            trBg(
+                "Generated by Unscripted - Organic Civilization Simulation.",
+                "Dijana oleh Unscripted - Simulasi Tamadun Tanpa Skrip."
+            )
+        )
         return sb.toString()
     }
 
@@ -516,7 +660,7 @@ class ChronicleEngine {
 
     fun loadFromJson(obj: JSONObject) {
         reset()
-        currentEraTitle = obj.optString("currentEraTitle", "Bab I: Zaman Perintis")
+        currentEraTitle = obj.optString("currentEraTitle", trBg("Chapter I: Age of Pioneers", "Bab I: Zaman Perintis"))
         totalBirths = obj.optInt("totalBirths", 0)
         totalDeaths = obj.optInt("totalDeaths", 0)
         obj.optJSONArray("firstDiscoveries")?.let { arr ->

@@ -1,5 +1,7 @@
 package com.muzrc.unscripted.engine
 
+import com.muzrc.unscripted.i18n.AppLocale
+import com.muzrc.unscripted.i18n.trBg
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.hypot
@@ -166,15 +168,15 @@ class SocialGenetics(private val rng: FastRng) {
                         candidate.targetX = nx
                         candidate.targetY = ny
                     }
-                    if (a.title.isBlank()) a.title = "Pendamai"
-                    val msg = "Perkahwinan rentas kampung! ${a.displayName} ($newVillageName) dan ${candidate.displayName} ($oldVillageName) bersatu, meredakan ketegangan dua penempatan."
-                    a.addDiary("T${world.currentYear}: Berkahwin rentas kampung dengan ${candidate.displayName}.")
-                    candidate.addDiary("T${world.currentYear}: Berhijrah ke $newVillageName selepas berkahwin dengan ${a.displayName}.")
+                    if (a.title.isBlank()) a.title = trBg("Peacemaker", "Pendamai")
+                    val msg = trBg("Cross-village marriage! ${a.displayName} ($newVillageName) and ${candidate.displayName} ($oldVillageName) united, easing tensions between two settlements.", "Perkahwinan rentas kampung! ${a.displayName} ($newVillageName) dan ${candidate.displayName} ($oldVillageName) bersatu, meredakan ketegangan dua penempatan.")
+                    a.addDiary(trBg("Y${world.currentYear}: Married across villages to ${candidate.displayName}.", "T${world.currentYear}: Berkahwin rentas kampung dengan ${candidate.displayName}."))
+                    candidate.addDiary(trBg("Y${world.currentYear}: Moved to $newVillageName after marrying ${a.displayName}.", "T${world.currentYear}: Berhijrah ke $newVillageName selepas berkahwin dengan ${a.displayName}."))
                     world.chronicle.recordHistoric(world.currentYear, world.currentDay, msg, a.x, a.y, 8)
                 } else {
-                    val msg = "${a.displayName} dan ${candidate.displayName} mengikat kasih sebagai pasangan hidup."
-                    a.addDiary("T${world.currentYear}: Berkahwin dengan ${candidate.displayName}.")
-                    candidate.addDiary("T${world.currentYear}: Berkahwin dengan ${a.displayName}.")
+                    val msg = trBg("${a.displayName} and ${candidate.displayName} bonded as life partners.", "${a.displayName} dan ${candidate.displayName} mengikat kasih sebagai pasangan hidup.")
+                    a.addDiary(trBg("Y${world.currentYear}: Married ${candidate.displayName}.", "T${world.currentYear}: Berkahwin dengan ${candidate.displayName}."))
+                    candidate.addDiary(trBg("Y${world.currentYear}: Married ${a.displayName}.", "T${world.currentYear}: Berkahwin dengan ${a.displayName}."))
                     world.chronicle.recordHistoric(world.currentYear, world.currentDay, msg, a.x, a.y, 6)
                 }
             }
@@ -263,16 +265,16 @@ class SocialGenetics(private val rng: FastRng) {
                     val namesList = babies.joinToString(", ") { it.displayName }
                     val firstBaby = babies.first()
                     val msg = when (birthCount) {
-                        3 -> "Kelahiran Kembar Tiga (Triplet)! ${s.displayName} melahirkan $namesList (Generasi ${firstBaby.generation})!"
-                        2 -> "Kelahiran Kembar Dua! ${s.displayName} melahirkan $namesList (Generasi ${firstBaby.generation})!"
-                        else -> "Kelahiran baharu! ${s.displayName} melahirkan ${firstBaby.displayName} (Generasi ${firstBaby.generation}, IQ ${firstBaby.iq})."
+                        3 -> trBg("Triplets Born! ${s.displayName} gave birth to $namesList (Generation ${firstBaby.generation})!", "Kelahiran Kembar Tiga (Triplet)! ${s.displayName} melahirkan $namesList (Generasi ${firstBaby.generation})!")
+                        2 -> trBg("Twins Born! ${s.displayName} gave birth to $namesList (Generation ${firstBaby.generation})!", "Kelahiran Kembar Dua! ${s.displayName} melahirkan $namesList (Generasi ${firstBaby.generation})!")
+                        else -> trBg("New birth! ${s.displayName} gave birth to ${firstBaby.displayName} (Generation ${firstBaby.generation}, IQ ${firstBaby.iq}).", "Kelahiran baharu! ${s.displayName} melahirkan ${firstBaby.displayName} (Generasi ${firstBaby.generation}, IQ ${firstBaby.iq}).")
                     }
-                    s.addDiary("T${world.currentYear}: Melahirkan $namesList.")
-                    father?.addDiary("T${world.currentYear}: Menimang cahaya mata: $namesList.")
+                    s.addDiary(trBg("Y${world.currentYear}: Gave birth to $namesList.", "T${world.currentYear}: Melahirkan $namesList."))
+                    father?.addDiary(trBg("Y${world.currentYear}: Welcomed child: $namesList.", "T${world.currentYear}: Menimang cahaya mata: $namesList."))
                     world.chronicle.recordHistoric(world.currentYear, world.currentDay, msg, s.x, s.y, if (birthCount >= 2) 7 else 6)
 
                     if (s.childrenIds.size >= 5 && s.title.isBlank()) {
-                        s.title = "Ibu Kampung"
+                        s.title = trBg("Village Matriarch", "Ibu Kampung")
                     }
                     world.broadcastRespect(s.id, s.villageId, if (birthCount >= 2) 7f else 4f)
                 }
@@ -329,7 +331,7 @@ class SocialGenetics(private val rng: FastRng) {
                         }
                         if (rng.nextFloat() < rollProb) {
                             s.pregnancyTimer = (world.config.daysPerYear * 60f) * 0.55f
-                            s.thoughtText = "Sedang mengandungkan zuriat baharu..."
+                            s.thoughtText = trBg("Expecting a new child...", "Sedang mengandungkan zuriat baharu...")
                         }
                     }
                 }
@@ -394,7 +396,7 @@ class SocialGenetics(private val rng: FastRng) {
         baby.parentIds.add(mother.id)
         if (father != null) baby.parentIds.add(father.id)
         baby.displayName = world.formatEvolvedName(baby, world.civStage)
-        baby.addDiary("T${world.currentYear}: Lahir di ${world.getVillageName(baby.villageId)}.")
+        baby.addDiary(trBg("Y${world.currentYear}: Born in ${world.getVillageName(baby.villageId)}.", "T${world.currentYear}: Lahir di ${world.getVillageName(baby.villageId)}."))
         return baby
     }
 
@@ -420,7 +422,7 @@ class SocialGenetics(private val rng: FastRng) {
                     else -> Trait.entries[rng.nextInt(Trait.entries.size)]
                 }
                 s.traits.add(nurtureTrait)
-                s.addDiary("T${world.currentYear}: Membesar remaja dengan perwatakan ${nurtureTrait.label}.")
+                s.addDiary(trBg("Y${world.currentYear}: Grew into youth with the ${nurtureTrait.label} trait.", "T${world.currentYear}: Membesar remaja dengan perwatakan ${nurtureTrait.label}."))
             }
         }
     }
@@ -490,21 +492,21 @@ class SocialGenetics(private val rng: FastRng) {
                 if (village.chiefId != bestCandidate.id) {
                     val prevId = village.chiefId
                     village.chiefId = bestCandidate.id
-                    if (bestCandidate.title.isBlank()) bestCandidate.title = "Tetua ${village.name}"
+                    if (bestCandidate.title.isBlank()) bestCandidate.title = trBg("Elder of ${village.name}", "Tetua ${village.name}")
                     if (prevId == null) {
                         world.chronicle.recordHistoric(
                             world.currentYear, world.currentDay,
-                            "${bestCandidate.displayName} secara semula jadi dihormati sebagai Tetua Kampung ${village.name}.",
+                            trBg("${bestCandidate.displayName} earned natural respect as Chief Elder of ${village.name}.", "${bestCandidate.displayName} secara semula jadi dihormati sebagai Tetua Kampung ${village.name}."),
                             bestCandidate.x, bestCandidate.y, 7
                         )
                     } else {
                         world.logLive(
                             world.currentYear, world.currentDay,
-                            "${bestCandidate.displayName} kini menjadi rujukan utama di ${village.name}.",
+                            trBg("${bestCandidate.displayName} is now the respected leader of ${village.name}.", "${bestCandidate.displayName} kini menjadi rujukan utama di ${village.name}."),
                             bestCandidate.x, bestCandidate.y, 5
                         )
                     }
-                    startVillageFestival(village, "Pelantikan Tetua ${bestCandidate.displayName}", 42f, world)
+                    startVillageFestival(village, trBg("Inauguration of Chief ${bestCandidate.displayName}", "Pelantikan Tetua ${bestCandidate.displayName}"), 42f, world)
                 }
             } else {
                 village.chiefId = null
@@ -556,12 +558,12 @@ class SocialGenetics(private val rng: FastRng) {
                         b.adjustRespect(a.id, 3f)
                         a.currentAction = ActionType.BARTER
                         b.currentAction = ActionType.BARTER
-                        a.thoughtText = "Tukar ${itemA.label} dengan ${itemB.label} milik ${b.displayName}."
-                        b.thoughtText = "Tukar ${itemB.label} dengan ${itemA.label} milik ${a.displayName}."
+                        a.thoughtText = trBg("Traded ${itemA.label} for ${b.displayName}'s ${itemB.label}.", "Tukar ${itemA.label} dengan ${itemB.label} milik ${b.displayName}.")
+                        b.thoughtText = trBg("Traded ${itemB.label} for ${a.displayName}'s ${itemA.label}.", "Tukar ${itemB.label} dengan ${itemA.label} milik ${a.displayName}.")
                         world.spawnFloatingIcon("🤝", (a.x + b.x) / 2f, (a.y + b.y) / 2f)
                         world.logLive(
                             world.currentYear, world.currentDay,
-                            "${a.displayName} berbarter ${itemA.label} dengan ${itemB.label} bersama ${b.displayName}.",
+                            trBg("${a.displayName} bartered ${itemA.label} for ${itemB.label} with ${b.displayName}.", "${a.displayName} berbarter ${itemA.label} dengan ${itemB.label} bersama ${b.displayName}."),
                             a.x, a.y, 4
                         )
                         return true
@@ -651,14 +653,17 @@ class SocialGenetics(private val rng: FastRng) {
         if (pioneers.size < 2) return false
 
         val newVillageId = (world.villages.maxOfOrNull { it.id } ?: 1) + 1
-        val villageNames = listOf(
+        val villageNames = if (AppLocale.isMalay) listOf(
             "Bukit Timur", "Lembah Utara", "Tanjung Baru", "Kuala Damai",
             "Padang Emas", "Muara Hijau", "Puncak Bayu", "Desa Rimba", "Teluk Indah", "Kota Kinabatangan", "Lembah Mutiara", "Bukit Permata", "Tanjung Naga", "Pantai Nilam", "Sungai Perak", "Rimban Jaya", "Gunung Emas", "Kuala Seri", "Bandar Angsana", "Hulu Pelangi"
+        ) else listOf(
+            "East Ridge", "North Valley", "New Cape", "Peaceful Creek",
+            "Golden Plains", "Green Estuary", "Breeze Peak", "Forest Hamlet", "Clear Bay", "Kinabatangan Town", "Pearl Valley", "Gemstone Hill", "Dragon Cape", "Sapphire Coast", "Silver River", "Timber Haven", "Gold Mount", "Seri Mouth", "Angsana Town", "Rainbow Reach"
         )
         val existingNames = world.villages.map { it.name }.toSet()
         val newVillageName = villageNames.getOrNull(newVillageId - 2)?.takeIf { it !in existingNames }
             ?: villageNames.firstOrNull { it !in existingNames }
-            ?: "Penempatan $newVillageId"
+            ?: trBg("Settlement $newVillageId", "Penempatan $newVillageId")
 
         world.villages.add(
             VillageInfo(
@@ -680,17 +685,17 @@ class SocialGenetics(private val rng: FastRng) {
             p.currentAction = ActionType.HIJRAH
             p.targetX = p.migrationTargetX
             p.targetY = p.migrationTargetY
-            p.thoughtText = "Membawa kumpulan perintis berhijrah membuka $newVillageName!"
+            p.thoughtText = trBg("Leading pioneers to settle $newVillageName!", "Membawa kumpulan perintis berhijrah membuka $newVillageName!")
             p.decisionCooldown = 6f
         }
         if (leader.title.isBlank()) {
-            leader.title = "Peneroka $newVillageName"
+            leader.title = trBg("Founder of $newVillageName", "Peneroka $newVillageName")
         }
 
         world.spawnFloatingIcon("🏕️", leader.x, leader.y)
         world.chronicle.recordHistoric(
             world.currentYear, world.currentDay,
-            "🏕️ ${leader.displayName} bersama ${pioneers.size} perintis dari ${sourceVillage.name} berangkat berhijrah membuka kawasan baharu: $newVillageName!",
+            trBg("🏕️ ${leader.displayName} and ${pioneers.size} pioneers from ${sourceVillage.name} set out to found a new settlement: $newVillageName!", "🏕️ ${leader.displayName} bersama ${pioneers.size} perintis dari ${sourceVillage.name} berangkat berhijrah membuka kawasan baharu: $newVillageName!"),
             newSpot.first, newSpot.second, 9
         )
          return true
@@ -704,10 +709,10 @@ class SocialGenetics(private val rng: FastRng) {
         village.festivalTimer = durationSec
         village.festivalReason = reason
         world.spawnFloatingIcon("🎉", village.centerX, village.centerY)
-        val venueTitle = if (grandHall != null) "Pesta Agung di Balai ${village.name}" else "Pesta Unggun Api di ${village.name}"
+        val venueTitle = if (grandHall != null) trBg("Grand Festival at ${village.name} Hall", "Pesta Agung di Balai ${village.name}") else trBg("Campfire Festival in ${village.name}", "Pesta Unggun Api di ${village.name}")
         world.chronicle.recordHistoric(
             world.currentYear, world.currentDay,
-            "$venueTitle! Penduduk berkumpul meraikan $reason.",
+            trBg("$venueTitle! Settlers gathered to celebrate $reason.", "$venueTitle! Penduduk berkumpul meraikan $reason."),
             village.centerX, village.centerY, 6
         )
     }
@@ -763,12 +768,12 @@ class SocialGenetics(private val rng: FastRng) {
         trader.caravanTargetVillageId = toV.id
         trader.targetX = targetMarket?.x ?: toV.centerX
         trader.targetY = targetMarket?.y ?: toV.centerY
-        trader.thoughtText = "Membawa lebihan barang berdagang ke ${toV.name}."
+        trader.thoughtText = trBg("Carrying surplus goods to trade in ${toV.name}.", "Membawa lebihan barang berdagang ke ${toV.name}.")
         trader.decisionCooldown = 6f
         world.spawnFloatingIcon("🎒", trader.x, trader.y)
         world.logLive(
             world.currentYear, world.currentDay,
-            "${trader.displayName} memulakan karavan dagang menuju ke ${toV.name}.",
+            trBg("${trader.displayName} departed on a trade caravan to ${toV.name}.", "${trader.displayName} memulakan karavan dagang menuju ke ${toV.name}."),
             trader.x, trader.y, 4
         )
     }
@@ -800,7 +805,7 @@ class SocialGenetics(private val rng: FastRng) {
         trader.currentAction = ActionType.MERANTAU
         trader.targetX = home?.centerX ?: (world.gridSize / 2f)
         trader.targetY = home?.centerY ?: (world.gridSize / 2f)
-        trader.thoughtText = if (traded) "Selesai berdagang di kampung sebelah, pulang ke kem." else "Selesai menziarahi kampung sebelah, berjalan pulang."
+        trader.thoughtText = if (traded) trBg("Finished trading at the neighboring village, heading home.", "Selesai berdagang di kampung sebelah, pulang ke kem.") else trBg("Finished visiting the neighboring village, walking home.", "Selesai menziarahi kampung sebelah, berjalan pulang.")
         trader.decisionCooldown = 4f
     }
 
@@ -837,11 +842,11 @@ class SocialGenetics(private val rng: FastRng) {
         }
 
         val summary = inheritedLabels.take(2).joinToString(" & ")
-        heir.addDiary("T${world.currentYear}: Mewarisi $summary peninggalan ${dead.displayName}.")
+        heir.addDiary(trBg("Y${world.currentYear}: Inherited $summary left by ${dead.displayName}.", "T${world.currentYear}: Mewarisi $summary peninggalan ${dead.displayName}."))
         world.spawnFloatingIcon("💡", heir.x, heir.y)
         world.logLive(
             world.currentYear, world.currentDay,
-            "${heir.displayName} mewarisi $summary peninggalan arwah ${dead.displayName}.",
+            trBg("${heir.displayName} inherited $summary from the late ${dead.displayName}.", "${heir.displayName} mewarisi $summary peninggalan arwah ${dead.displayName}."),
             heir.x, heir.y, 5
         )
     }
@@ -876,11 +881,11 @@ class SocialGenetics(private val rng: FastRng) {
             if (rng.nextInt(100) < spreadChance) {
                 victim.ailment = AilmentType.JANGKITAN
                 victim.ailmentSeverity = 45f
-                victim.thoughtText = "Terjangkit demam daripada penduduk yang bersesak di kem!"
+                victim.thoughtText = trBg("Caught a fever from crowded camp conditions!", "Terjangkit demam daripada penduduk yang bersesak di kem!")
                 world.spawnFloatingIcon("🦠", victim.x, victim.y)
                 world.logLive(
                     world.currentYear, world.currentDay,
-                    "Wabak kecil! ${victim.displayName} terjangkit demam di kawasan sesak ${world.getVillageName(victim.villageId)}.",
+                    trBg("Local outbreak! ${victim.displayName} caught a fever in crowded ${world.getVillageName(victim.villageId)}.", "Wabak kecil! ${victim.displayName} terjangkit demam di kawasan sesak ${world.getVillageName(victim.villageId)}."),
                     victim.x, victim.y, 6
                 )
             }
@@ -928,13 +933,13 @@ class SocialGenetics(private val rng: FastRng) {
             r.targetStructureId = targetRack.id
             r.targetX = targetRack.x
             r.targetY = targetRack.y
-            r.thoughtText = "Stok kem habis & terlalu lapar! Cuba merampas makanan dari ${targetVillage.name}."
+            r.thoughtText = trBg("Camp food is gone & starving! Attempting to raid supplies from ${targetVillage.name}.", "Stok kem habis & terlalu lapar! Cuba merampas makanan dari ${targetVillage.name}.")
             r.decisionCooldown = 5f
             world.spawnFloatingIcon("⚔️", r.x, r.y)
         }
         world.chronicle.recordHistoric(
             world.currentYear, world.currentDay,
-            "Krisis kelaparan memaksa ${desperateRaiders.first().displayName} dari ${attackerVillage.name} bergerak merampas stok makanan di ${targetVillage.name}!",
+            trBg("Desperate famine drove ${desperateRaiders.first().displayName} of ${attackerVillage.name} to raid food stores in ${targetVillage.name}!", "Krisis kelaparan memaksa ${desperateRaiders.first().displayName} dari ${attackerVillage.name} bergerak merampas stok makanan di ${targetVillage.name}!"),
             targetRack.x, targetRack.y, 8
         )
     }
@@ -962,12 +967,12 @@ class SocialGenetics(private val rng: FastRng) {
             raider.health = (raider.health - dmgToRaider).coerceAtLeast(0f)
             raider.ailment = AilmentType.LUKA_BERDARAH
             raider.ailmentSeverity = 55f
-            raider.causeOfDeath = "pertempuran rampasan sumber"
+            raider.causeOfDeath = trBg("resource raid battle", "pertempuran rampasan sumber")
 
             defender.health = (defender.health - dmgToDef).coerceAtLeast(0f)
             defender.ailment = AilmentType.LUKA_BERDARAH
             defender.ailmentSeverity = 45f
-            defender.causeOfDeath = "mempertahankan stok kampung"
+            defender.causeOfDeath = trBg("defending village supplies", "mempertahankan stok kampung")
 
             world.spawnFloatingIcon("⚔️", targetRack.x, targetRack.y)
 
@@ -978,16 +983,16 @@ class SocialGenetics(private val rng: FastRng) {
                 m.adjustAffinity(defender.id, -45f)
             }
 
-            if (raider.title.isBlank()) raider.title = "Si Tangan Panjang"
+            if (raider.title.isBlank()) raider.title = trBg("The Raider", "Si Tangan Panjang")
             world.chronicle.recordHistoric(
                 world.currentYear, world.currentDay,
-                "Pertempuran meletus di ${world.getVillageName(targetRack.villageId)}! ${defender.displayName} menghalang pencerobohan ${raider.displayName}.",
+                trBg("Skirmish broke out in ${world.getVillageName(targetRack.villageId)}! ${defender.displayName} fought off raider ${raider.displayName}.", "Pertempuran meletus di ${world.getVillageName(targetRack.villageId)}! ${defender.displayName} menghalang pencerobohan ${raider.displayName}."),
                 targetRack.x, targetRack.y, 8
             )
         } else {
             world.logLive(
                 world.currentYear, world.currentDay,
-                "${raider.displayName} berjaya mencuri bekalan dari ${world.getVillageName(targetRack.villageId)} tanpa disedari.",
+                trBg("${raider.displayName} slipped away with stolen supplies from ${world.getVillageName(targetRack.villageId)}.", "${raider.displayName} berjaya mencuri bekalan dari ${world.getVillageName(targetRack.villageId)} tanpa disedari."),
                 targetRack.x, targetRack.y, 6
             )
         }
@@ -1006,9 +1011,12 @@ class SocialGenetics(private val rng: FastRng) {
         if (world.villages.size < 2) return
         if (world.civStage.stageNumber < CivStage.PEKAN.stageNumber && world.villages.size < 3) return
 
-        val kingdomNames = listOf(
+        val kingdomNames = if (AppLocale.isMalay) listOf(
             "Kerajaan Kinabalu", "Kesultanan Lembah", "Persekutuan Rimba",
             "Kerajaan Sungai Emas", "Negeri Tanjung", "Kerajaan Bayu"
+        ) else listOf(
+            "Kingdom of Kinabalu", "Valley Sultanate", "Forest Federation",
+            "Golden River Kingdom", "Cape Realm", "Kingdom of the Breeze"
         )
         val kingdomColors = listOf(
             0xFFFFD166L, 0xFF4FC3F7L, 0xFF69F0AEL, 0xFFFF8A80L, 0xFFCE93D8L, 0xFFFFB74DL
@@ -1025,7 +1033,7 @@ class SocialGenetics(private val rng: FastRng) {
                 v.kingdomId = friendlyKingdom.id
                 world.chronicle.recordHistoric(
                     world.currentYear, world.currentDay,
-                    "👑 ${v.name} bersetuju menyertai panji ${friendlyKingdom.name}!",
+                    trBg("👑 ${v.name} agreed to join the banner of ${friendlyKingdom.name}!", "👑 ${v.name} bersetuju menyertai panji ${friendlyKingdom.name}!"),
                     v.centerX, v.centerY, 7
                 )
                 continue
@@ -1035,7 +1043,7 @@ class SocialGenetics(private val rng: FastRng) {
             if (world.kingdoms.isEmpty() || vPop >= 8) {
                 val newKid = (world.kingdoms.maxOfOrNull { it.id } ?: 0) + 1
                 val usedNames = world.kingdoms.map { it.name }.toSet()
-                val kName = kingdomNames.firstOrNull { it !in usedNames } ?: "Kerajaan ${v.name}"
+                val kName = kingdomNames.firstOrNull { it !in usedNames } ?: trBg("Kingdom of ${v.name}", "Kerajaan ${v.name}")
                 val kCol = kingdomColors[(newKid - 1) % kingdomColors.size]
                 val newK = KingdomInfo(
                     id = newKid,
@@ -1049,7 +1057,7 @@ class SocialGenetics(private val rng: FastRng) {
                 world.spawnFloatingIcon("👑", v.centerX, v.centerY)
                 world.chronicle.recordHistoric(
                     world.currentYear, world.currentDay,
-                    "👑 Lahirnya $kName! ${v.name} diisytiharkan sebagai Ibu Kota pertama.",
+                    trBg("👑 Rise of $kName! ${v.name} was proclaimed its first Capital.", "👑 Lahirnya $kName! ${v.name} diisytiharkan sebagai Ibu Kota pertama."),
                     v.centerX, v.centerY, 9
                 )
             }
@@ -1069,7 +1077,7 @@ class SocialGenetics(private val rng: FastRng) {
                 k.capitalVillageId = bestCap.id
                 world.chronicle.recordHistoric(
                     world.currentYear, world.currentDay,
-                    "👑 ${bestCap.name} berkembang pesat lalu diangkat menjadi Ibu Kota baharu ${k.name}!",
+                    trBg("👑 ${bestCap.name} flourished and was elevated as the new Capital of ${k.name}!", "👑 ${bestCap.name} berkembang pesat lalu diangkat menjadi Ibu Kota baharu ${k.name}!"),
                     bestCap.centerX, bestCap.centerY, 8
                 )
             }
