@@ -1,10 +1,10 @@
 {
-  "versionCode": 115,
-  "versionName": "1.1.5",
-  "latestVersion": "1.1.5",
-  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.1.5/Unscripted-v1.1.5-signed.apk",
-  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.1.5/Unscripted-v1.1.5-signed.apk",
+  "versionCode": 117,
+  "versionName": "1.1.7",
+  "latestVersion": "1.1.7",
+  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.1.7/Unscripted-v1.1.7-signed.apk",
+  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.1.7/Unscripted-v1.1.7-signed.apk",
   "size": 2468214,
-  "releaseNotes": "- Membuang ralat acara hantu dan masalah penduaan bengkel untuk pengalaman permainan yang lebih lancar.\n- Memperkenalkan kelalang air yang boleh diisi semula untuk kelangsungan hidup penduduk.\n- Menambah tapak misteri fizikal yang boleh diterokai dalam dunia simulasi.\n- Menambah baik sistem kecerdasan penduduk dan kestabilan enjin dunia secara keseluruhan.",
+  "releaseNotes": "- Prestasi permainan kini lebih lancar dan stabil pada kadar 60 bingkai sesaat (fps).\n- Pengurusan data semasa pemain tiada dalam talian (offline) kini jauh lebih pantas dan efisien.\n- Sistem peta kini mengehadkan jumlah batu nisan bagi mengelakkan kesesakan visual dalam dunia simulasi.\n- Laluan pejalan kaki kini telah dioptimumkan sepenuhnya untuk pergerakan penduduk yang lebih kemas.\n- Peningkatan pada kecerdasan penduduk, sistem ekonomi, dan interaksi sosial untuk pengalaman tamadun yang lebih hidup.",
   "updatedAt": "2026-12-17"
 }
