@@ -103,7 +103,27 @@ object RustEventCode {
     const val SAPLING_MATURED = 14
     const val BRIDGE_COMPLETED = 15
     const val RESOURCE_HARVESTED = 16
+    const val MYSTERY_SPOTTED = 17
+    const val MYSTERY_DISCOVERED = 18
+    const val DEN_SPOTTED = 19
+    const val DEN_DESTROYED = 20
+    const val PREDATOR_SLAIN = 21
+    const val PREDATOR_REPELLED = 22
+    const val PREY_HUNTED = 23
+    const val SETTLER_HEALED = 24
+    const val SNAKE_BITE = 25
+    const val CROP_HARVESTED = 26
+    const val CRAFT_LEARNED = 27
 }
+
+data class RustBrainStats(
+    val livingSettlers: Int,
+    val totalDeaths: Int,
+    val spottedMysterySites: Int,
+    val discoveredMysterySites: Int,
+    val spottedPredatorDens: Int,
+    val activePredatorDens: Int
+)
 
 /**
  * Jambatan JNI ke teras natif Rust (libunscripted_native.so).
@@ -268,6 +288,27 @@ object NativeSimBridge {
 
     @JvmStatic
     external fun nativeGetBridgeCrossingCount(): Int
+
+    // --- Fungsi JNI baharu (Fasa R3: Otak Penduduk, 7 Meter, Pertempuran & Penerokaan Tanpa GPS) ---
+
+    @JvmStatic
+    external fun nativeSyncSitesAndKingdoms(
+        siteCount: Int,
+        siteInts: IntArray,
+        siteMasks: IntArray,
+        siteFloats: FloatArray,
+        denCount: Int,
+        denInts: IntArray,
+        denFloats: FloatArray,
+        kingCount: Int,
+        kingInts: IntArray
+    ): Boolean
+
+    @JvmStatic
+    external fun nativeStepBrain(dt: Float, steps: Int): Boolean
+
+    @JvmStatic
+    external fun nativeGetBrainStats(outInts: IntArray): Boolean
 
     // --- Pembungkus selamat sedia ada ---
 
@@ -546,13 +587,19 @@ object NativeSimBridge {
                 fFloats[i * 4 + 3] = f.lifeSec
             }
 
-            nativeSyncWorldEntities(
+            val entOk = nativeSyncWorldEntities(
                 res.size, rInts, rFloats,
                 structs.size, stInts, stFloats,
                 wl.size, wInts, wFloats,
                 vils.size, vInts, vFloats,
                 fires.size, fInts, fFloats
             )
+            if (!entOk) return false
+            if (rustEngineVersion >= 3) {
+                syncSitesAndKingdomsToRust(engine)
+            } else {
+                true
+            }
         } catch (_: Throwable) {
             false
         }
@@ -676,6 +723,85 @@ object NativeSimBridge {
             nativeGetBridgeCrossingCount()
         } catch (_: Throwable) {
             0
+        }
+    }
+
+    // --- Pembungkus Fasa R3 (Otak Penduduk, Pertempuran & Penerokaan Tanpa GPS dalam Rust) ---
+
+    fun syncSitesAndKingdomsToRust(engine: WorldEngine): Boolean {
+        if (!isAvailable || rustEngineVersion < 3) return false
+        return try {
+            val sites = engine.mysterySites
+            val siteInts = IntArray(sites.size * 4)
+            val siteMasks = IntArray(sites.size)
+            val siteFloats = FloatArray(sites.size * 2)
+            for (i in sites.indices) {
+                val ms = sites[i]
+                siteInts[i * 4] = ms.id
+                siteInts[i * 4 + 1] = ms.type.ordinal
+                siteInts[i * 4 + 2] = if (ms.discovered) 1 else 0
+                siteInts[i * 4 + 3] = ms.discoveredYear
+                siteMasks[i] = if (ms.discovered) -1 else 0
+                siteFloats[i * 2] = ms.x
+                siteFloats[i * 2 + 1] = ms.y
+            }
+
+            val dens = engine.predatorDens
+            val denInts = IntArray(dens.size * 2)
+            val denFloats = FloatArray(dens.size * 4)
+            for (i in dens.indices) {
+                val d = dens[i]
+                denInts[i * 2] = d.id
+                denInts[i * 2 + 1] = 0
+                denFloats[i * 4] = d.x
+                denFloats[i * 4 + 1] = d.y
+                denFloats[i * 4 + 2] = d.hp
+                denFloats[i * 4 + 3] = d.spawnCooldown
+            }
+
+            val kings = engine.kingdoms
+            val kingInts = IntArray(kings.size * 3)
+            for (i in kings.indices) {
+                val k = kings[i]
+                kingInts[i * 3] = k.id
+                kingInts[i * 3 + 1] = k.capitalVillageId
+                kingInts[i * 3 + 2] = k.foundedYear
+            }
+
+            nativeSyncSitesAndKingdoms(
+                sites.size, siteInts, siteMasks, siteFloats,
+                dens.size, denInts, denFloats,
+                kings.size, kingInts
+            )
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun stepRustBrain(dt: Float, steps: Int = 1): Boolean {
+        if (!isAvailable || rustEngineVersion < 3) return false
+        return try {
+            nativeStepBrain(dt, steps)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun getRustBrainStats(): RustBrainStats? {
+        if (!isAvailable || rustEngineVersion < 3) return null
+        return try {
+            val out = IntArray(6)
+            if (!nativeGetBrainStats(out)) return null
+            RustBrainStats(
+                livingSettlers = out[0],
+                totalDeaths = out[1],
+                spottedMysterySites = out[2],
+                discoveredMysterySites = out[3],
+                spottedPredatorDens = out[4],
+                activePredatorDens = out[5]
+            )
+        } catch (_: Throwable) {
+            null
         }
     }
 }

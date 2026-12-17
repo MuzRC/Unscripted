@@ -55,6 +55,7 @@ pub struct WorldState {
     pub has_any_jetty: bool,
     pub first_discoveries_crafts_mask: u32,
     pub first_discoveries_structs_mask: u32,
+    pub brain_cursor: usize,
 
     pub events: Vec<SimEventRecord>,
 }
@@ -123,6 +124,7 @@ impl WorldState {
             has_any_jetty: false,
             first_discoveries_crafts_mask: 0,
             first_discoveries_structs_mask: 0,
+            brain_cursor: 0,
             events: Vec::with_capacity(128),
         };
         ws.compute_river_bounds();
@@ -334,6 +336,14 @@ impl WorldState {
         }
         crate::economy::step_structures(self, dt);
         crate::economy::step_resources(self, dt);
+    }
+
+    /// Langkah penuh otak penduduk, 7 meter badan, aksi fizikal, hidupan liar & penerokaan tanpa GPS (Fasa R3).
+    pub fn step_brain(&mut self, dt: f32) {
+        if dt <= 0.0 {
+            return;
+        }
+        crate::brain::step_brain_and_wildlife(self, dt);
     }
 
     fn update_clock_and_weather(&mut self, dt: f32) {

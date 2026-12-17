@@ -221,6 +221,17 @@ pub const SIM_EV_STRUCT_COLLAPSED: i32 = 13;
 pub const SIM_EV_SAPLING_MATURED: i32 = 14;
 pub const SIM_EV_BRIDGE_COMPLETED: i32 = 15;
 pub const SIM_EV_RESOURCE_HARVESTED: i32 = 16;
+pub const SIM_EV_MYSTERY_SPOTTED: i32 = 17;
+pub const SIM_EV_MYSTERY_DISCOVERED: i32 = 18;
+pub const SIM_EV_DEN_SPOTTED: i32 = 19;
+pub const SIM_EV_DEN_DESTROYED: i32 = 20;
+pub const SIM_EV_PREDATOR_SLAIN: i32 = 21;
+pub const SIM_EV_PREDATOR_REPELLED: i32 = 22;
+pub const SIM_EV_PREY_HUNTED: i32 = 23;
+pub const SIM_EV_SETTLER_HEALED: i32 = 24;
+pub const SIM_EV_SNAKE_BITE: i32 = 25;
+pub const SIM_EV_CROP_HARVESTED: i32 = 26;
+pub const SIM_EV_CRAFT_LEARNED: i32 = 27;
 
 #[inline]
 pub fn is_fireproof_structure(struct_type: u8) -> bool {

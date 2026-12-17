@@ -1,3 +1,4 @@
+pub mod brain;
 pub mod craft;
 pub mod economy;
 pub mod legacy_bridge;
@@ -27,7 +28,7 @@ pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeEn
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jint {
-    2
+    3
 }
 
 /// Inisialisasi penuh WorldState (Fasa R1) daripada konfigurasi, jam dunia, terrain, bioma & denai.
@@ -238,6 +239,22 @@ pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeSy
     }
 
     ws.rebuild_settler_index();
+    // Bina semula senarai children_ids secara automatik daripada parent_ids supaya naluri ibu bapa aktif penuh
+    let pairs: Vec<(i32, i32)> = ws
+        .settlers
+        .iter()
+        .flat_map(|c| {
+            let cid = c.id;
+            c.parent_ids.into_iter().filter(|&p| p > 0).map(move |p| (p, cid))
+        })
+        .collect();
+    for (pid, cid) in pairs {
+        if let Some(&pidx) = ws.settler_id_to_idx.get(&pid) {
+            if pidx < ws.settlers.len() {
+                ws.settlers[pidx].children_ids.push(cid);
+            }
+        }
+    }
     ws.rebuild_settler_grid();
     1
 }
@@ -668,5 +685,179 @@ pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeGe
     match guard.as_ref() {
         Some(ws) => ws.completed_bridge_crossings.len() as jint,
         None => 0,
+    }
+}
+
+
+/// Segerak Tapak Misteri, Sarang Pemangsa & Kerajaan ke WorldState Rust (Fasa R3 — lengkap dengan topeng kabus penglihatan).
+/// siteInts stride 4: [id, siteType, discovered(0/1), discoveredYear], siteMasks stride 1: [knownByVillagesMask], siteFloats stride 2: [x, y]
+/// denInts stride 2: [id, discoveredMask], denFloats stride 4: [x, y, hp, spawnCooldown]
+/// kingInts stride 3: [id, capitalVillageId, foundedYear]
+#[no_mangle]
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeSyncSitesAndKingdoms(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    site_count: jint,
+    site_ints_arr: JIntArray<'_>,
+    site_masks_arr: JIntArray<'_>,
+    site_floats_arr: JFloatArray<'_>,
+    den_count: jint,
+    den_ints_arr: JIntArray<'_>,
+    den_floats_arr: JFloatArray<'_>,
+    king_count: jint,
+    king_ints_arr: JIntArray<'_>,
+) -> jboolean {
+    let sc = site_count.max(0) as usize;
+    let dc = den_count.max(0) as usize;
+    let kc = king_count.max(0) as usize;
+
+    let mut si = vec![0i32; sc * 4];
+    let mut sm = vec![0i32; sc];
+    let mut sf = vec![0f32; sc * 2];
+    if sc > 0
+        && (env.get_int_array_region(&site_ints_arr, 0, &mut si).is_err()
+            || env.get_int_array_region(&site_masks_arr, 0, &mut sm).is_err()
+            || env.get_float_array_region(&site_floats_arr, 0, &mut sf).is_err())
+    {
+        return 0;
+    }
+
+    let mut di = vec![0i32; dc * 2];
+    let mut df = vec![0f32; dc * 4];
+    if dc > 0
+        && (env.get_int_array_region(&den_ints_arr, 0, &mut di).is_err()
+            || env.get_float_array_region(&den_floats_arr, 0, &mut df).is_err())
+    {
+        return 0;
+    }
+
+    let mut ki = vec![0i32; kc * 3];
+    if kc > 0 && env.get_int_array_region(&king_ints_arr, 0, &mut ki).is_err() {
+        return 0;
+    }
+
+    let mut guard = match WORLD_STATE.lock() {
+        Ok(g) => g,
+        Err(_) => return 0,
+    };
+    let ws = match guard.as_mut() {
+        Some(w) => w,
+        None => return 0,
+    };
+
+    ws.mystery_sites.clear();
+    ws.mystery_sites.reserve(sc);
+    for i in 0..sc {
+        let disc = si[i * 4 + 2] != 0;
+        let mask = if disc {
+            u32::MAX
+        } else {
+            sm[i] as u32
+        };
+        ws.mystery_sites.push(MysterySiteState {
+            id: si[i * 4],
+            site_type: si[i * 4 + 1].clamp(0, 3) as u8,
+            x: sf[i * 2],
+            y: sf[i * 2 + 1],
+            discovered: disc,
+            discovered_year: si[i * 4 + 3],
+            known_by_villages_mask: mask,
+        });
+    }
+
+    ws.predator_dens.clear();
+    ws.predator_dens.reserve(dc);
+    for i in 0..dc {
+        ws.predator_dens.push(PredatorDenState {
+            id: di[i * 2],
+            x: df[i * 4],
+            y: df[i * 4 + 1],
+            hp: df[i * 4 + 2],
+            spawn_cooldown: df[i * 4 + 3],
+            discovered_mask: di[i * 2 + 1] as u32,
+        });
+    }
+
+    ws.kingdoms.clear();
+    ws.kingdoms.reserve(kc);
+    for i in 0..kc {
+        ws.kingdoms.push(KingdomState {
+            id: ki[i * 3],
+            capital_village_id: ki[i * 3 + 1],
+            founded_year: ki[i * 3 + 2],
+        });
+    }
+
+    1
+}
+
+/// Jalankan N langkah otak penduduk + 7 meter + aksi fizikal + hidupan liar dalam 1 panggilan JNI (Fasa R3).
+#[no_mangle]
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeStepBrain(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    dt: jfloat,
+    steps: jint,
+) -> jboolean {
+    if dt <= 0.0 || steps <= 0 {
+        return 0;
+    }
+    let mut guard = match WORLD_STATE.lock() {
+        Ok(g) => g,
+        Err(_) => return 0,
+    };
+    let ws = match guard.as_mut() {
+        Some(w) => w,
+        None => return 0,
+    };
+    for _ in 0..steps {
+        ws.step_brain(dt);
+    }
+    1
+}
+
+/// Baca statistik penerokaan & kelangsungan hidup daripada enjin otak Rust (Fasa R3).
+/// outInts (min 6): [livingSettlers, totalDeaths, spottedSites, discoveredSites, spottedDens, activeDens]
+#[no_mangle]
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeGetBrainStats(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    out_ints_arr: JIntArray<'_>,
+) -> jboolean {
+    let guard = match WORLD_STATE.lock() {
+        Ok(g) => g,
+        Err(_) => return 0,
+    };
+    let ws = match guard.as_ref() {
+        Some(w) => w,
+        None => return 0,
+    };
+
+    let living = ws.settlers.iter().filter(|s| s.is_alive).count() as i32;
+    let spotted_sites = ws
+        .mystery_sites
+        .iter()
+        .filter(|s| s.known_by_villages_mask != 0)
+        .count() as i32;
+    let discovered_sites = ws.mystery_sites.iter().filter(|s| s.discovered).count() as i32;
+    let spotted_dens = ws
+        .predator_dens
+        .iter()
+        .filter(|d| d.discovered_mask != 0)
+        .count() as i32;
+    let active_dens = ws.predator_dens.len() as i32;
+
+    let out = [
+        living,
+        ws.total_deaths,
+        spotted_sites,
+        discovered_sites,
+        spotted_dens,
+        active_dens,
+    ];
+    if env.set_int_array_region(&out_ints_arr, 0, &out).is_ok() {
+        1
+    } else {
+        0
     }
 }
