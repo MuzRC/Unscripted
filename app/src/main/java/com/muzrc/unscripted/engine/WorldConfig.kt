@@ -1,82 +1,115 @@
 package com.muzrc.unscripted.engine
 
+import com.muzrc.unscripted.i18n.tr
+import com.muzrc.unscripted.i18n.trBg
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.SecureRandom
 
-enum class GenderMode(val label: String) {
-    SEIMBANG("Seimbang 50:50"),
-    RAWAK("Rawak Penuh")
+enum class GenderMode(private val enLabel: String, private val msLabel: String) {
+    SEIMBANG("Balanced 50:50", "Seimbang 50:50"),
+    RAWAK("Full Random", "Rawak Penuh");
+
+    val label: String get() = tr(enLabel, msLabel)
 }
 
-enum class AgeMode(val label: String) {
-    DEWASA_MUDA("Dewasa Muda (16-24)"),
-    CAMPURAN("Campuran Generasi")
+enum class AgeMode(private val enLabel: String, private val msLabel: String) {
+    DEWASA_MUDA("Young Adults (16-24)", "Dewasa Muda (16-24)"),
+    CAMPURAN("Mixed Generations", "Campuran Generasi");
+
+    val label: String get() = tr(enLabel, msLabel)
 }
 
-enum class IqDistribution(val label: String) {
-    BELL_CURVE("Lengkung Realistik"),
-    RENDAH("Seragam Rendah"),
-    SEDERHANA("Seragam Sederhana"),
-    TINGGI("Seragam Tinggi"),
-    RAWAK("Rawak Penuh (1-100)")
+enum class IqDistribution(private val enLabel: String, private val msLabel: String) {
+    BELL_CURVE("Realistic Curve", "Lengkung Realistik"),
+    RENDAH("Uniform Low", "Seragam Rendah"),
+    SEDERHANA("Uniform Medium", "Seragam Sederhana"),
+    TINGGI("Uniform High", "Seragam Tinggi"),
+    RAWAK("Full Random (1-100)", "Rawak Penuh (1-100)");
+
+    val label: String get() = tr(enLabel, msLabel)
 }
 
-enum class TraitBias(val label: String) {
-    SEIMBANG("Seimbang"),
-    KOPERASI("Koperasi Tinggi"),
-    INDIVIDUALISTIK("Individualistik")
+enum class TraitBias(private val enLabel: String, private val msLabel: String) {
+    SEIMBANG("Balanced", "Seimbang"),
+    KOPERASI("High Cooperation", "Koperasi Tinggi"),
+    INDIVIDUALISTIK("Individualistic", "Individualistik");
+
+    val label: String get() = tr(enLabel, msLabel)
 }
 
-enum class CuriosityLevel(val label: String, val baseValue: Float) {
-    RENDAH("Rendah", 25f),
-    SEDERHANA("Sederhana", 50f),
-    TINGGI("Tinggi", 78f)
+enum class CuriosityLevel(
+    private val enLabel: String,
+    private val msLabel: String,
+    val baseValue: Float
+) {
+    RENDAH("Low", "Rendah", 25f),
+    SEDERHANA("Medium", "Sederhana", 50f),
+    TINGGI("High", "Tinggi", 78f);
+
+    val label: String get() = tr(enLabel, msLabel)
 }
 
-enum class TerrainPreset(val label: String) {
-    PADANG_RUMPUT("Padang Rumput Lapang"),
-    LEMBAH_SUBUR("Lembah Subur"),
-    DATARAN_BERBATU("Dataran Berbatu")
+enum class TerrainPreset(private val enLabel: String, private val msLabel: String) {
+    PADANG_RUMPUT("Open Grasslands", "Padang Rumput Lapang"),
+    LEMBAH_SUBUR("Fertile Valley", "Lembah Subur"),
+    DATARAN_BERBATU("Rocky Plains", "Dataran Berbatu");
+
+    val label: String get() = tr(enLabel, msLabel)
 }
 
-enum class WeatherPreset(val label: String) {
-    TROPIKA_STABIL("Tropika Stabil"),
-    BERMUSIM("Bermusim (4 Musim)"),
-    EKSTREM("Ekstrem & Keras")
+enum class WeatherPreset(private val enLabel: String, private val msLabel: String) {
+    TROPIKA_STABIL("Stable Tropics", "Tropika Stabil"),
+    BERMUSIM("Seasonal (4 Seasons)", "Bermusim (4 Musim)"),
+    EKSTREM("Extreme & Harsh", "Ekstrem & Keras");
+
+    val label: String get() = tr(enLabel, msLabel)
 }
 
-enum class WildlifePreset(val label: String) {
-    JINAK("Jinak Sahaja"),
-    SEIMBANG("Seimbang"),
-    GANAS("Pemangsa Ganas")
+enum class WildlifePreset(private val enLabel: String, private val msLabel: String) {
+    JINAK("Prey Only", "Jinak Sahaja"),
+    SEIMBANG("Balanced", "Seimbang"),
+    GANAS("Fierce Predators", "Pemangsa Ganas");
+
+    val label: String get() = tr(enLabel, msLabel)
 }
 
-enum class MapSizePreset(val label: String, val gridSize: Int, val maxSettlers: Int) {
-    SEDERHANA("Sederhana (150x150)", 150, 200),
-    LUAS("Luas (250x250)", 250, 350),
-    RAKSASA("Raksasa (400x400)", 400, 480),
-    BENUA("Benua (500x500)", 500, 600)
+enum class MapSizePreset(
+    private val enLabel: String,
+    private val msLabel: String,
+    val gridSize: Int,
+    val maxSettlers: Int
+) {
+    SEDERHANA("Medium (150x150)", "Sederhana (150x150)", 150, 200),
+    LUAS("Large (250x250)", "Luas (250x250)", 250, 350),
+    RAKSASA("Giant (400x400)", "Raksasa (400x400)", 400, 480),
+    BENUA("Continent (500x500)", "Benua (500x500)", 500, 600);
+
+    val label: String get() = tr(enLabel, msLabel)
 }
 
-enum class NamingTheme(val label: String) {
-    BORNEO("Borneo / Sabah"),
-    NUSANTARA("Nusantara Klasik"),
-    UNIVERSAL("Universal")
+enum class NamingTheme(private val enLabel: String, private val msLabel: String) {
+    BORNEO("Borneo / Sabah", "Borneo / Sabah"),
+    NUSANTARA("Classic Nusantara", "Nusantara Klasik"),
+    UNIVERSAL("Universal", "Universal");
+
+    val label: String get() = tr(enLabel, msLabel)
 }
 
-enum class StartingTool(val label: String) {
-    KAPAK_BATU("Kapak Batu"),
-    PISAU_BATU("Pisau Batu"),
-    LEMBING("Lembing"),
-    BATU_API("Batu Api"),
-    PERIUK("Periuk Masak"),
-    MAKANAN_KERING("Makanan Kering"),
-    BENIH_LIAR("Benih Liar")
+enum class StartingTool(private val enLabel: String, private val msLabel: String) {
+    KAPAK_BATU("Stone Axe", "Kapak Batu"),
+    PISAU_BATU("Stone Knife", "Pisau Batu"),
+    LEMBING("Spear", "Lembing"),
+    BATU_API("Flint Stone", "Batu Api"),
+    PERIUK("Clay Pot", "Periuk Masak"),
+    MAKANAN_KERING("Smoked Food", "Makanan Kering"),
+    BENIH_LIAR("Wild Seeds", "Benih Liar");
+
+    val label: String get() = tr(enLabel, msLabel)
 }
 
 data class WorldConfig(
-    val worldName: String = "Tamadun Perintis",
+    val worldName: String = trBg("Pioneer Civilization", "Tamadun Perintis"),
     val seed: String = generateRandomSeed(),
     val pioneerCount: Int = 8,
     val genderMode: GenderMode = GenderMode.SEIMBANG,
@@ -145,7 +178,7 @@ data class WorldConfig(
                 }
             }
             return WorldConfig(
-                worldName = obj.optString("worldName", "Tamadun Perintis"),
+                worldName = obj.optString("worldName", trBg("Pioneer Civilization", "Tamadun Perintis")),
                 seed = obj.optString("seed", generateRandomSeed()),
                 pioneerCount = obj.optInt("pioneerCount", 8),
                 genderMode = runCatching { GenderMode.valueOf(obj.optString("genderMode")) }.getOrDefault(GenderMode.SEIMBANG),

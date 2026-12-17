@@ -1,5 +1,8 @@
 package com.muzrc.unscripted.ui
 
+import android.graphics.Bitmap
+import android.graphics.Paint
+import android.graphics.RectF
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,9 +20,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import android.graphics.Bitmap
-import android.graphics.Paint
-import android.graphics.RectF
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -31,13 +31,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.muzrc.unscripted.data.UserSettings
 import com.muzrc.unscripted.engine.*
+import com.muzrc.unscripted.i18n.tr
 import com.muzrc.unscripted.update.UpdateInfo
 
-enum class SimTab(val label: String) {
-    PETA("🗺️ Peta"),
-    SEJARAH("📜 Sejarah"),
-    PENDUDUK("👥 Penduduk"),
-    TETAPAN("⚙️ Tetapan")
+enum class SimTab(private val enLabel: String, private val msLabel: String) {
+    PETA("🗺️ Map", "🗺️ Peta"),
+    SEJARAH("📜 History", "📜 Sejarah"),
+    PENDUDUK("👥 Settlers", "👥 Penduduk"),
+    TETAPAN("⚙️ Settings", "⚙️ Tetapan");
+
+    val label: String get() = tr(enLabel, msLabel)
 }
 
 @Composable
@@ -79,6 +82,14 @@ fun ObserverHud(
     var showPowerDialog by remember { mutableStateOf(false) }
     val screenCfg = LocalConfiguration.current
     val isLandscape = screenCfg.screenWidthDp > screenCfg.screenHeightDp || screenCfg.screenHeightDp < 500
+    val dayShort = tr("D", "H")
+    val stageDisplayLabel = if (stats.civStage == CivStage.ERA_DINASTI && stats.dynastyNumber > 0) {
+        val roman = engine.toRoman(stats.dynastyNumber)
+        val suffix = if (engine.dynastyName.isNotBlank()) " (${engine.dynastyName})" else ""
+        tr("Dynasty Era $roman$suffix", "Era Dinasti $roman$suffix")
+    } else {
+        stats.civStage.label
+    }
 
     LaunchedEffect(selectedSettler == null) {
         if (selectedSettler == null) inspectorExpanded = false
@@ -90,7 +101,7 @@ fun ObserverHud(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // BAR ATAS 2 BARIS INFO + KAWALAN LAJU (Tahun BC/AD penuh + cuaca tidak lagi terpotong)
+        // BAR ATAS 2 BARIS INFO + KAWALAN LAJU
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -101,14 +112,13 @@ fun ObserverHud(
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            // Baris 1: Tahun (BC/AD), Hari, Musim & Cuaca Penuh
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "📅 ${formatWorldYear(stats.year)} • H${stats.day} (${stats.season.label}) • ${stats.weather.label} ${stats.temperatureC}°C",
+                    text = "📅 ${formatWorldYear(stats.year)} • $dayShort${stats.day} (${stats.season.label}) • ${stats.weather.label} ${stats.temperatureC}°C",
                     color = Color(0xFFE8F5E9),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -117,7 +127,6 @@ fun ObserverHud(
                 )
             }
 
-            // Baris 2: Populasi, Makanan, Penempatan & Generasi (tekan untuk buka Khazanah)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -131,7 +140,6 @@ fun ObserverHud(
                 Text("🧬 Gen ${stats.maxGeneration}", color = Color(0xFF80DEEA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
 
-            // Hanya kawalan kelajuan + butang Simpan pantas + penunjuk status
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -149,7 +157,7 @@ fun ObserverHud(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (followSelected && selectedSettler != null) {
-                        HudPill(text = "🎯 Ikut", active = true, onClick = onToggleFollow)
+                        HudPill(text = tr("🎯 Follow", "🎯 Ikut"), active = true, onClick = onToggleFollow)
                     }
                     if (stats.activeFestivals > 0) {
                         Text("🎉", fontSize = 12.sp)
@@ -171,7 +179,7 @@ fun ObserverHud(
             }
         }
 
-        // JALUR SUMBER TAMADUN NIPIS (Sentiasa nampak di peta & boleh ketik untuk pecahan penuh)
+        // JALUR SUMBER TAMADUN NIPIS
         if (activeTab == SimTab.PETA) {
             ResourceHudStrip(
                 stats = stats,
@@ -180,7 +188,7 @@ fun ObserverHud(
             )
         }
 
-        // BANNER MOD KUASA LANGIT AKTIF (Tap-to-Cast di atas peta)
+        // BANNER MOD KUASA LANGIT AKTIF
         if (activePower != null && activeTab == SimTab.PETA) {
             val pBg = if (activePower.isBlessing) Color(0xE6143A29) else Color(0xE6471616)
             val pBd = if (activePower.isBlessing) Color(0xFF69F0AE) else Color(0xFFFF5252)
@@ -197,7 +205,10 @@ fun ObserverHud(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "⚡ ${activePower.icon} ${activePower.label} — Ketik atas peta untuk lepaskan",
+                    text = tr(
+                        "⚡ ${activePower.icon} ${activePower.label} — Tap on the map to cast",
+                        "⚡ ${activePower.icon} ${activePower.label} — Ketik atas peta untuk lepaskan"
+                    ),
                     color = pTxt,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -207,7 +218,7 @@ fun ObserverHud(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "✕ Batal",
+                    text = tr("✕ Cancel", "✕ Batal"),
                     color = Color.White,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -220,12 +231,14 @@ fun ObserverHud(
             }
         }
 
-        // BANNER FENOMENA ALAM AKTIF (Bencana / Rahmat — ketik untuk fokus lokasi)
-        if (stats.activeEventLabel.isNotBlank() && activeTab == SimTab.PETA) {
-            val bgCol = if (stats.activeEventIsDisaster) Color(0xDD4A1818) else Color(0xDD153D2C)
-            val bdCol = if (stats.activeEventIsDisaster) Color(0xAAFF7043) else Color(0xAA69F0AE)
-            val txtCol = if (stats.activeEventIsDisaster) Color(0xFFFFCCBC) else Color(0xFFB9F6CA)
-            val tagPrefix = if (stats.activeEventIsDisaster) "BENCANA" else "RAHMAT"
+        // BANNER FENOMENA ALAM AKTIF
+        val liveEvent = engine.activeEvent
+        if (liveEvent != null && activeTab == SimTab.PETA) {
+            val isDisaster = liveEvent.type.isDisaster
+            val bgCol = if (isDisaster) Color(0xDD4A1818) else Color(0xDD153D2C)
+            val bdCol = if (isDisaster) Color(0xAAFF7043) else Color(0xAA69F0AE)
+            val txtCol = if (isDisaster) Color(0xFFFFCCBC) else Color(0xFFB9F6CA)
+            val tagPrefix = if (isDisaster) tr("DISASTER", "BENCANA") else tr("BLESSING", "RAHMAT")
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -234,8 +247,8 @@ fun ObserverHud(
                     .background(bgCol)
                     .border(1.dp, bdCol, RoundedCornerShape(10.dp))
                     .clickable {
-                        if (stats.activeEventX >= 0f && stats.activeEventY >= 0f) {
-                            onJumpTo(stats.activeEventX, stats.activeEventY)
+                        if (liveEvent.epicentreX >= 0f && liveEvent.epicentreY >= 0f) {
+                            onJumpTo(liveEvent.epicentreX, liveEvent.epicentreY)
                         }
                     }
                     .padding(horizontal = 10.dp, vertical = 5.dp),
@@ -243,7 +256,7 @@ fun ObserverHud(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${stats.activeEventIcon} $tagPrefix: ${stats.activeEventLabel}",
+                    text = "${liveEvent.type.icon} $tagPrefix: ${liveEvent.type.label}",
                     color = txtCol,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -252,7 +265,7 @@ fun ObserverHud(
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = "📍 Fokus",
+                    text = tr("📍 Focus", "📍 Fokus"),
                     color = Color(0xFFFFE082),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -261,11 +274,10 @@ fun ObserverHud(
             }
         }
 
-        // RUANGAN TENGAH (Peta bebas atau Overlay Tab Penuh)
+        // RUANGAN TENGAH
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (activeTab) {
                 SimTab.PETA -> {
-                    // PETA MINI & KAWALAN LAPISAN HEATMAP (Kanan Atas)
                     Column(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -287,16 +299,16 @@ fun ObserverHud(
                             onClick = onCycleOverlayMode
                         )
                         HudPill(
-                            text = if (activePower != null) "⚡ ${activePower.icon}" else "⚡ Kuasa",
+                            text = if (activePower != null) "⚡ ${activePower.icon}" else tr("⚡ Powers", "⚡ Kuasa"),
                             active = activePower != null,
                             onClick = { showPowerDialog = true }
                         )
                         if (overlayMode != MapOverlayMode.NORMAL) {
                             val legendText = when (overlayMode) {
-                                MapOverlayMode.KESUBURAN -> "Hijau: Subur • Emas: Kebun"
-                                MapOverlayMode.DENAI -> "Oren: Denai • Biru: Jambatan"
-                                MapOverlayMode.HUBUNGAN -> "Hijau: Damai • Merah: Musuh"
-                                MapOverlayMode.WILAYAH -> "Warna: Kerajaan • Ungu: Misteri • Merah: Sarang"
+                                MapOverlayMode.KESUBURAN -> tr("Green: Fertile • Gold: Farms", "Hijau: Subur • Emas: Kebun")
+                                MapOverlayMode.DENAI -> tr("Orange: Trails • Blue: Bridges", "Oren: Denai • Biru: Jambatan")
+                                MapOverlayMode.HUBUNGAN -> tr("Green: Peaceful • Red: Hostile", "Hijau: Damai • Merah: Musuh")
+                                MapOverlayMode.WILAYAH -> tr("Color: Realms • Purple: Mystery • Red: Dens", "Warna: Kerajaan • Ungu: Misteri • Merah: Sarang")
                                 MapOverlayMode.NORMAL -> ""
                             }
                             Box(
@@ -311,7 +323,7 @@ fun ObserverHud(
                         }
                     }
 
-                    // KOTAK BERITA LANGSUNG (Kiri Bawah — boleh lipat supaya skrin peta 100% lapang)
+                    // KOTAK BERITA LANGSUNG
                     val hideTickerForInspector = isLandscape && inspectorExpanded && selectedSettler != null && selectedSettler.isAlive
                     if (!hideTickerForInspector) Column(
                         modifier = Modifier
@@ -333,7 +345,7 @@ fun ObserverHud(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${stats.stageLabel}$chiefTag",
+                                text = "$stageDisplayLabel$chiefTag",
                                 color = Color(0xFFFFD166),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
@@ -352,7 +364,7 @@ fun ObserverHud(
                         if (tickerExpanded) {
                             engine.chronicle.liveTicker.take(if (isLandscape) 2 else 3).forEach { ev ->
                                 Text(
-                                    text = "${formatWorldYear(ev.year)} H${ev.day}: ${ev.text}",
+                                    text = "${formatWorldYear(ev.year)} $dayShort${ev.day}: ${ev.text}",
                                     color = Color(0xFFD5E2D9),
                                     fontSize = 11.sp,
                                     maxLines = 2,
@@ -363,7 +375,7 @@ fun ObserverHud(
                         }
                     }
 
-                    // KAWALAN IKUT SETTLER, ZOOM & FOKUS SEMULA (Kanan Bawah — mesra satu tangan)
+                    // KAWALAN IKUT SETTLER, ZOOM & FOKUS SEMULA
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
@@ -409,7 +421,7 @@ fun ObserverHud(
                         ZoomDockButton("⌖", fontSizeSp = 15, onClick = onRecenter)
                     }
 
-                    // KAD INSPEKTOR SETTLER (Default ringkas/minimize supaya watak jelas kelihatan)
+                    // KAD INSPEKTOR SETTLER
                     if (selectedSettler != null && selectedSettler.isAlive) {
                         val bottomClear = when {
                             !inspectorExpanded -> 8.dp
@@ -510,7 +522,7 @@ fun ObserverHud(
             }
         }
 
-        // BAR TAB BAWAH BERSEPADU (Peta • Sejarah • Penduduk • Tetapan)
+        // BAR TAB BAWAH BERSEPADU
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -581,6 +593,7 @@ private fun RosterTabContent(
     settlers: List<Settler>,
     onPick: (Settler) -> Unit
 ) {
+    val ageShort = tr("y", "t")
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -588,7 +601,7 @@ private fun RosterTabContent(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = "Senarai Penduduk Hidup (${settlers.size})",
+            text = tr("Living Settlers (${settlers.size})", "Senarai Penduduk Hidup (${settlers.size})"),
             color = Color(0xFFFFD166),
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold
@@ -629,7 +642,7 @@ private fun RosterTabContent(
                         )
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("IQ ${s.iq} • ${s.ageYears.toInt()}t", fontSize = 11.sp, color = Color(0xFFFFD166), fontWeight = FontWeight.Bold)
+                        Text("IQ ${s.iq} • ${s.ageYears.toInt()}$ageShort", fontSize = 11.sp, color = Color(0xFFFFD166), fontWeight = FontWeight.Bold)
                         Text(
                             text = if (s.ailment != AilmentType.NONE) s.ailment.icon else if (s.pregnancyTimer >= 0f) "🤰" else "❤️${s.health.toInt()}%",
                             fontSize = 10.sp,
@@ -769,8 +782,8 @@ private fun SettlerInspectorCard(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val ageShort = tr("y", "t")
     if (!expanded) {
-        // KAPSUL MINI (Default — tidak menghalang watak di tengah skrin)
         val statusIcon = when {
             settler.ailment != AilmentType.NONE -> " ${settler.ailment.icon}"
             settler.pregnancyTimer >= 0f -> " 🤰"
@@ -796,7 +809,7 @@ private fun SettlerInspectorCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${if (settler.isChief) "👑 " else ""}${settler.baseName} (${settler.gender.symbol} • ${settler.ageYears.toInt()}t)$statusIcon",
+                    text = "${if (settler.isChief) "👑 " else ""}${settler.baseName} (${settler.gender.symbol} • ${settler.ageYears.toInt()}$ageShort)$statusIcon",
                     color = Color(0xFFFFD166),
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
@@ -851,6 +864,7 @@ private fun SettlerInspectorCard(
 
     val spouse = settler.spouseId?.let { id -> engine.settlers.firstOrNull { it.id == id && it.isAlive } }
     val livingChildren = engine.settlers.filter { it.id in settler.childrenIds && it.isAlive }
+    val yrUnit = tr("Yrs", "Thn")
 
     Column(
         modifier = modifier
@@ -874,7 +888,7 @@ private fun SettlerInspectorCard(
                     fontSize = 13.sp
                 )
                 Text(
-                    "Gen ${settler.generation} • ${settler.ageYears.toInt()} Thn • IQ ${settler.iq} • ${settler.gender.symbol} • ${engine.getVillageName(settler.villageId)}",
+                    "Gen ${settler.generation} • ${settler.ageYears.toInt()} $yrUnit • IQ ${settler.iq} • ${settler.gender.symbol} • ${engine.getVillageName(settler.villageId)}",
                     color = Color(0xFFB5C7BC),
                     fontSize = 10.sp
                 )
@@ -890,18 +904,23 @@ private fun SettlerInspectorCard(
 
         if (settler.ailment != AilmentType.NONE) {
             Text(
-                text = "${settler.ailment.icon} Status: ${settler.ailment.label}",
+                text = tr("${settler.ailment.icon} Condition: ${settler.ailment.label}", "${settler.ailment.icon} Status: ${settler.ailment.label}"),
                 color = Color(0xFFFF6B6B),
                 fontWeight = FontWeight.Bold,
                 fontSize = 11.sp
             )
         }
         if (settler.pregnancyTimer >= 0f) {
-            Text("🤰 Sedang Mengandung", color = Color(0xFFF48FB1), fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+            Text(tr("🤰 Pregnant", "🤰 Sedang Mengandung"), color = Color(0xFFF48FB1), fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
         }
 
+        val traitsText = if (settler.traits.isEmpty()) {
+            tr("Growing up...", "Membesar...")
+        } else {
+            settler.traits.joinToString(", ") { it.label }
+        }
         Text(
-            text = "Sifat: ${if (settler.traits.isEmpty()) "Membesar..." else settler.traits.joinToString(", ") { it.label }}",
+            text = tr("Traits: $traitsText", "Sifat: $traitsText"),
             color = Color(0xFFA5D6A7),
             fontSize = 11.sp
         )
@@ -911,46 +930,67 @@ private fun SettlerInspectorCard(
             fontSize = 11.sp
         )
 
-        MeterRow("Kesihatan", settler.health, Color(0xFF66BB6A))
-        MeterRow("Dahaga", 100f - settler.thirst, Color(0xFF4FC3F7))
-        MeterRow("Kenyang", 100f - settler.hunger, Color(0xFFFFB74D))
-        MeterRow("Tenaga", settler.energy, Color(0xFFAED581))
-        MeterRow("Morale", settler.morale, Color(0xFFBA68C8))
+        MeterRow(tr("Health", "Kesihatan"), settler.health, Color(0xFF66BB6A))
+        MeterRow(tr("Hydration", "Dahaga"), 100f - settler.thirst, Color(0xFF4FC3F7))
+        MeterRow(tr("Satiety", "Kenyang"), 100f - settler.hunger, Color(0xFFFFB74D))
+        MeterRow(tr("Energy", "Tenaga"), settler.energy, Color(0xFFAED581))
+        MeterRow(tr("Morale", "Morale"), settler.morale, Color(0xFFBA68C8))
 
         if (spouse != null || livingChildren.isNotEmpty() || settler.fatherName != null) {
             HorizontalDivider(color = Color(0x22FFFFFF), modifier = Modifier.padding(vertical = 2.dp))
-            Text("Salasilah & Klan (${settler.clanName})", color = Color(0xFFFFD166), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text(
+                tr("Lineage & Clan (${settler.clanName})", "Salasilah & Klan (${settler.clanName})"),
+                color = Color(0xFFFFD166),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
             if (spouse != null) {
                 Text(
-                    text = "❤️ Pasangan: ${spouse.displayName} (ketik fokus)",
+                    text = tr("❤️ Spouse: ${spouse.displayName} (tap to focus)", "❤️ Pasangan: ${spouse.displayName} (ketik fokus)"),
                     color = Color(0xFFFFAB91),
                     fontSize = 10.sp,
                     modifier = Modifier.clickable { onSelectRelative(spouse) }
                 )
             }
             if (livingChildren.isNotEmpty()) {
+                val kidsPreview = livingChildren.take(3).joinToString(", ") { it.baseName }
                 Text(
-                    text = "👶 Anak (${livingChildren.size}): ${livingChildren.take(3).joinToString(", ") { it.baseName }}",
+                    text = tr("👶 Children (${livingChildren.size}): $kidsPreview", "👶 Anak (${livingChildren.size}): $kidsPreview"),
                     color = Color(0xFFC8E6C9),
                     fontSize = 10.sp
                 )
             }
         }
 
-        val bagSummary = if (settler.inventory.isEmpty()) "Kosong" else settler.inventory.entries.joinToString(", ") { "${it.key.label}×${it.value}" }
-        Text("Beg: $bagSummary", color = Color(0xFFD0DDD4), fontSize = 10.sp)
+        val bagSummary = if (settler.inventory.isEmpty()) {
+            tr("Empty", "Kosong")
+        } else {
+            settler.inventory.entries.joinToString(", ") { "${it.key.label}×${it.value}" }
+        }
+        Text(tr("Bag: $bagSummary", "Beg: $bagSummary"), color = Color(0xFFD0DDD4), fontSize = 10.sp)
 
         if (settler.knownCrafts.isNotEmpty()) {
-            Text("Ilmu: ${settler.knownCrafts.joinToString(", ") { it.label }}", color = Color(0xFF90CAF9), fontSize = 10.sp)
+            val craftsText = settler.knownCrafts.joinToString(", ") { it.label }
+            Text(tr("Knowledge: $craftsText", "Ilmu: $craftsText"), color = Color(0xFF90CAF9), fontSize = 10.sp)
         }
 
         if (settler.personalDiary.isNotEmpty()) {
-            Text("Diari: ${settler.personalDiary.first()}", color = Color(0xFF9BB2A3), fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                tr("Diary: ${settler.personalDiary.first()}", "Diari: ${settler.personalDiary.first()}"),
+                color = Color(0xFF9BB2A3),
+                fontSize = 10.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
 
         Spacer(Modifier.height(2.dp))
         HudPill(
-            text = if (isFollowing) "🎯 Sedang Ikut Watak (Henti)" else "🎯 Ikut Watak (Camera Follow)",
+            text = if (isFollowing) {
+                tr("🎯 Following Settler (Stop)", "🎯 Sedang Ikut Watak (Henti)")
+            } else {
+                tr("🎯 Follow Settler (Camera)", "🎯 Ikut Watak (Camera Follow)")
+            },
             active = isFollowing,
             onClick = onToggleFollow
         )
@@ -1020,9 +1060,12 @@ private fun DivinePowerPickerDialog(
         textContentColor = Color(0xFFE0EAE4),
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("⚡ Kuasa Langit (Peta)", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(tr("⚡ Divine Powers (Map)", "⚡ Kuasa Langit (Peta)"), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 Text(
-                    text = "Pilih kuasa, kemudian ketik mana-mana lokasi di atas peta (bebas guna bila-bila masa).",
+                    text = tr(
+                        "Pick a power, then tap anywhere on the map to cast freely at any time.",
+                        "Pilih kuasa, kemudian ketik mana-mana lokasi di atas peta (bebas guna bila-bila masa)."
+                    ),
                     color = Color(0xFF9BB2A3),
                     fontSize = 11.sp
                 )
@@ -1052,7 +1095,7 @@ private fun DivinePowerPickerDialog(
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("✨ Rahmat (6)", color = if (blessSel) Color(0xFFB9F6CA) else Color(0xFF9BB2A3), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(tr("✨ Blessings (6)", "✨ Rahmat (6)"), color = if (blessSel) Color(0xFFB9F6CA) else Color(0xFF9BB2A3), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     Box(
                         modifier = Modifier
@@ -1064,7 +1107,7 @@ private fun DivinePowerPickerDialog(
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("💀 Sumpahan (6)", color = if (curseSel) Color(0xFFFFCDD2) else Color(0xFF9BB2A3), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(tr("💀 Curses (6)", "💀 Sumpahan (6)"), color = if (curseSel) Color(0xFFFFCDD2) else Color(0xFF9BB2A3), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -1107,7 +1150,7 @@ private fun DivinePowerPickerDialog(
                             )
                         }
                         if (isSel) {
-                            Text("AKTIF", color = Color(0xFFFFD166), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(tr("ACTIVE", "AKTIF"), color = Color(0xFFFFD166), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1116,13 +1159,13 @@ private fun DivinePowerPickerDialog(
         dismissButton = {
             if (activePower != null) {
                 TextButton(onClick = { onPick(null) }) {
-                    Text("Batal Mod Kuasa", color = Color(0xFFFF8A65))
+                    Text(tr("Cancel Power Mode", "Batal Mod Kuasa"), color = Color(0xFFFF8A65))
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Tutup", color = Color(0xFFFFD166))
+                Text(tr("Close", "Tutup"), color = Color(0xFFFFD166))
             }
         }
     )

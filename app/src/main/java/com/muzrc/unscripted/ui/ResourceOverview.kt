@@ -21,21 +21,27 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.muzrc.unscripted.engine.*
+import com.muzrc.unscripted.i18n.tr
 
 private data class ResourceCategoryDef(
-    val title: String,
+    val enTitle: String,
+    val msTitle: String,
     val color: Color,
     val items: List<ItemType>
-)
+) {
+    val title: String get() = tr(enTitle, msTitle)
+}
 
 private val RESOURCE_CATEGORIES = listOf(
     ResourceCategoryDef(
-        title = "🍖 Makanan & Benih (Beg Penduduk)",
+        enTitle = "🍖 Food & Seeds (Settler Bags)",
+        msTitle = "🍖 Makanan & Benih (Beg Penduduk)",
         color = Color(0xFFFFB74D),
         items = listOf(ItemType.DAGING_SALAI, ItemType.BUAH, ItemType.DAGING_MENTAH, ItemType.BENIH)
     ),
     ResourceCategoryDef(
-        title = "🪵 Bahan Mentah & Sumber Alam",
+        enTitle = "🪵 Raw Materials & Nature",
+        msTitle = "🪵 Bahan Mentah & Sumber Alam",
         color = Color(0xFFA5D6A7),
         items = listOf(
             ItemType.KAYU, ItemType.RANTING, ItemType.BATU_TAJAM, ItemType.BATU_BULAT,
@@ -44,12 +50,14 @@ private val RESOURCE_CATEGORIES = listOf(
         )
     ),
     ResourceCategoryDef(
-        title = "🌿 Perubatan",
+        enTitle = "🌿 Medicine",
+        msTitle = "🌿 Perubatan",
         color = Color(0xFF69F0AE),
         items = listOf(ItemType.HERBA)
     ),
     ResourceCategoryDef(
-        title = "🛠️ Alatan, Senjata & Pelayaran",
+        enTitle = "🛠️ Tools, Weapons & Boats",
+        msTitle = "🛠️ Alatan, Senjata & Pelayaran",
         color = Color(0xFF4FC3F7),
         items = listOf(
             ItemType.SENJATA_BESI, ItemType.ALAT_GANGSA, ItemType.PERAHU_KAYU, ItemType.LEMBING, ItemType.KAPAK_BATU,
@@ -168,7 +176,7 @@ fun ResourceStockDialog(
     onJumpToVillage: (Float, Float) -> Unit,
     onFocusSettler: (Settler) -> Unit
 ) {
-    var innerTab by remember { mutableIntStateOf(0) } // 0=Semua, 1=Kampung, 2=Pemegang
+    var innerTab by remember { mutableIntStateOf(0) } // 0=All, 1=Villages, 2=Holders
     var expandedItem by remember { mutableStateOf<ItemType?>(null) }
 
     val living = remember(engine.settlers.size, engine.currentDay, engine.currentYear) {
@@ -191,6 +199,7 @@ fun ResourceStockDialog(
         (itemTotals[ItemType.DAGING_SALAI] ?: 0)
     val grandFoodTotal = storedFoodTotal + bagFoodTotal
     val totalAllBagItems = itemTotals.values.sum()
+    val unitWord = tr("units", "unit")
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -205,13 +214,13 @@ fun ResourceStockDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "📦 Khazanah & Stok Sumber",
+                        text = tr("📦 Treasury & Resource Stock", "📦 Khazanah & Stok Sumber"),
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp,
                         color = Color(0xFFFFD166)
                     )
                     Text(
-                        text = "${living.size} jiwa",
+                        text = tr("${living.size} souls", "${living.size} jiwa"),
                         fontSize = 11.sp,
                         color = Color(0xFF81C784),
                         fontWeight = FontWeight.SemiBold
@@ -221,9 +230,9 @@ fun ResourceStockDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    ResTabPill("📦 Semua", innerTab == 0, Modifier.weight(1f)) { innerTab = 0 }
-                    ResTabPill("🏕️ Kampung", innerTab == 1, Modifier.weight(1f)) { innerTab = 1 }
-                    ResTabPill("👥 Pemegang", innerTab == 2, Modifier.weight(1f)) { innerTab = 2 }
+                    ResTabPill(tr("📦 All", "📦 Semua"), innerTab == 0, Modifier.weight(1f)) { innerTab = 0 }
+                    ResTabPill(tr("🏕️ Villages", "🏕️ Kampung"), innerTab == 1, Modifier.weight(1f)) { innerTab = 1 }
+                    ResTabPill(tr("👥 Holders", "👥 Pemegang"), innerTab == 2, Modifier.weight(1f)) { innerTab = 2 }
                 }
             }
         },
@@ -246,14 +255,17 @@ fun ResourceStockDialog(
                                 .padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            ResStatLine("🍖 Jumlah Makanan Tamadun", "$grandFoodTotal unit", Color(0xFFFFD166))
-                            ResStatLine("   • Dalam Stor (Jelapang & Rak)", "$storedFoodTotal unit", Color(0xFFFFB74D))
-                            ResStatLine("   • Dalam Beg Penduduk", "$bagFoodTotal unit", Color(0xFFA5D6A7))
-                            ResStatLine("🎒 Jumlah Barang Inventori", "$totalAllBagItems unit", Color(0xFF4FC3F7))
+                            ResStatLine(tr("🍖 Total Civilization Food", "🍖 Jumlah Makanan Tamadun"), "$grandFoodTotal $unitWord", Color(0xFFFFD166))
+                            ResStatLine(tr("   • In Storage (Granaries & Racks)", "   • Dalam Stor (Jelapang & Rak)"), "$storedFoodTotal $unitWord", Color(0xFFFFB74D))
+                            ResStatLine(tr("   • In Settler Bags", "   • Dalam Beg Penduduk"), "$bagFoodTotal $unitWord", Color(0xFFA5D6A7))
+                            ResStatLine(tr("🎒 Total Inventory Items", "🎒 Jumlah Barang Inventori"), "$totalAllBagItems $unitWord", Color(0xFF4FC3F7))
                         }
 
                         Text(
-                            text = "Ketik mana-mana sumber untuk lihat siapa yang menyimpannya:",
+                            text = tr(
+                                "Tap any resource to see who is carrying it:",
+                                "Ketik mana-mana sumber untuk lihat siapa yang menyimpannya:"
+                            ),
                             color = Color(0xFF9BB2A3),
                             fontSize = 10.sp
                         )
@@ -359,10 +371,13 @@ fun ResourceStockDialog(
 
                     1 -> {
                         if (engine.villages.isEmpty()) {
-                            Text("Tiada penempatan aktif.", color = Color(0xFF9BB2A3), fontSize = 12.sp)
+                            Text(tr("No active settlements.", "Tiada penempatan aktif."), color = Color(0xFF9BB2A3), fontSize = 12.sp)
                         } else {
                             Text(
-                                text = "Ketik kampung untuk fokus kamera ke lokasi:",
+                                text = tr(
+                                    "Tap a settlement to focus camera on its location:",
+                                    "Ketik kampung untuk fokus kamera ke lokasi:"
+                                ),
                                 color = Color(0xFF9BB2A3),
                                 fontSize = 10.sp
                             )
@@ -398,25 +413,34 @@ fun ResourceStockDialog(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "🏕️ ${v.name} (${members.size} settler)",
+                                            text = tr("🏕️ ${v.name} (${members.size} settlers)", "🏕️ ${v.name} (${members.size} settler)"),
                                             color = Color(0xFFFFD166),
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 12.sp
                                         )
-                                        Text("📍 Fokus", color = Color(0xFF81C784), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(tr("📍 Focus", "📍 Fokus"), color = Color(0xFF81C784), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                     Text(
-                                        text = "🍖 ${vStorFood + vBagFood} (Stor $vStorFood + Beg $vBagFood)",
+                                        text = tr(
+                                            "🍖 ${vStorFood + vBagFood} (Storage $vStorFood + Bags $vBagFood)",
+                                            "🍖 ${vStorFood + vBagFood} (Stor $vStorFood + Beg $vBagFood)"
+                                        ),
                                         color = Color(0xFFFFB74D),
                                         fontSize = 11.sp
                                     )
                                     Text(
-                                        text = "🪵 Kayu $vWood • 🪨 Batu $vStone • 🧱 Liat $vClay • 🌿 Herba $vHerb",
+                                        text = tr(
+                                            "🪵 Wood $vWood • 🪨 Stone $vStone • 🧱 Clay $vClay • 🌿 Herbs $vHerb",
+                                            "🪵 Kayu $vWood • 🪨 Batu $vStone • 🧱 Liat $vClay • 🌿 Herba $vHerb"
+                                        ),
                                         color = Color(0xFFE0EAE4),
                                         fontSize = 10.sp
                                     )
                                     Text(
-                                        text = "⛏️ Bijih $vMetal • 🛠️ Alatan $vTools • ⚔️ Gangsa $vBronze • 🛶 Perahu $vBoats",
+                                        text = tr(
+                                            "⛏️ Ore $vMetal • 🛠️ Tools $vTools • ⚔️ Bronze $vBronze • 🛶 Boats $vBoats",
+                                            "⛏️ Bijih $vMetal • 🛠️ Alatan $vTools • ⚔️ Gangsa $vBronze • 🛶 Perahu $vBoats"
+                                        ),
                                         color = Color(0xFF80DEEA),
                                         fontSize = 10.sp
                                     )
@@ -433,10 +457,17 @@ fun ResourceStockDialog(
                             .take(25)
 
                         if (topHolders.isEmpty()) {
-                            Text("Belum ada barang dalam beg penduduk.", color = Color(0xFF9BB2A3), fontSize = 12.sp)
+                            Text(
+                                tr("No items in settler bags yet.", "Belum ada barang dalam beg penduduk."),
+                                color = Color(0xFF9BB2A3),
+                                fontSize = 12.sp
+                            )
                         } else {
                             Text(
-                                text = "Penduduk paling sarat bekalan & alatan (ketik untuk fokus):",
+                                text = tr(
+                                    "Top settlers carrying supplies & tools (tap to focus):",
+                                    "Penduduk paling sarat bekalan & alatan (ketik untuk fokus):"
+                                ),
                                 color = Color(0xFF9BB2A3),
                                 fontSize = 10.sp
                             )
@@ -475,7 +506,7 @@ fun ResourceStockDialog(
                                         )
                                     }
                                     Text(
-                                        text = "$totalQty unit 📍",
+                                        text = "$totalQty $unitWord 📍",
                                         color = Color(0xFFFFD166),
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold
@@ -489,7 +520,7 @@ fun ResourceStockDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Tutup", color = Color(0xFFFFD166), fontWeight = FontWeight.Bold)
+                Text(tr("Close", "Tutup"), color = Color(0xFFFFD166), fontWeight = FontWeight.Bold)
             }
         }
     )

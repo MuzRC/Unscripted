@@ -1,189 +1,244 @@
 package com.muzrc.unscripted.engine
 
+import com.muzrc.unscripted.i18n.formatWorldYearLoc
+import com.muzrc.unscripted.i18n.tr
+import com.muzrc.unscripted.i18n.trBg
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class MapOverlayMode(val label: String, val shortLabel: String) {
-    NORMAL("Peta Biasa", "Biasa"),
-    KESUBURAN("Peta Kesuburan", "Subur"),
-    DENAI("Peta Denai & Laluan", "Denai"),
-    HUBUNGAN("Peta Hubungan Kampung", "Hubungan"),
-    WILAYAH("Peta Wilayah & Kerajaan", "Wilayah")
+enum class MapOverlayMode(
+    private val enLabel: String,
+    private val msLabel: String,
+    private val enShortLabel: String,
+    private val msShortLabel: String
+) {
+    NORMAL("Standard Map", "Peta Biasa", "Normal", "Biasa"),
+    KESUBURAN("Fertility Map", "Peta Kesuburan", "Fertile", "Subur"),
+    DENAI("Paths & Trails Map", "Peta Denai & Laluan", "Trails", "Denai"),
+    HUBUNGAN("Village Relations Map", "Peta Hubungan Kampung", "Relations", "Hubungan"),
+    WILAYAH("Realms & Territory Map", "Peta Wilayah & Kerajaan", "Realms", "Wilayah");
+
+    val label: String get() = tr(enLabel, msLabel)
+    val shortLabel: String get() = tr(enShortLabel, msShortLabel)
 }
 
-enum class Gender(val symbol: String) {
-    LELAKI("L"),
-    PEREMPUAN("P")
+enum class Gender(private val enSymbol: String, private val msSymbol: String) {
+    LELAKI("M", "L"),
+    PEREMPUAN("F", "P");
+
+    val symbol: String get() = tr(enSymbol, msSymbol)
 }
 
-enum class Trait(val label: String) {
-    RAJIN("Rajin"),
-    PEMURAH("Pemurah"),
-    PENYAYANG("Penyayang"),
-    BERANI("Berani"),
-    PEMALAS("Pemalas"),
-    TAMAK("Tamak"),
-    PENAKUT("Penakut"),
-    AGRESIF("Agresif"),
-    INGIN_TAHU("Peneroka")
+enum class Trait(private val enLabel: String, private val msLabel: String) {
+    RAJIN("Diligent", "Rajin"),
+    PEMURAH("Generous", "Pemurah"),
+    PENYAYANG("Caring", "Penyayang"),
+    BERANI("Brave", "Berani"),
+    PEMALAS("Lazy", "Pemalas"),
+    TAMAK("Greedy", "Tamak"),
+    PENAKUT("Timid", "Penakut"),
+    AGRESIF("Aggressive", "Agresif"),
+    INGIN_TAHU("Explorer", "Peneroka");
+
+    val label: String get() = tr(enLabel, msLabel)
 }
 
-enum class AilmentType(val label: String, val icon: String) {
-    NONE("Sihat", ""),
-    LUKA_BERDARAH("Luka Berdarah", "🩸"),
-    JANGKITAN("Jangkitan Demam", "🦠"),
-    BISA_ULAR("Bisa Ular", "🐍")
+enum class AilmentType(
+    private val enLabel: String,
+    private val msLabel: String,
+    val icon: String
+) {
+    NONE("Healthy", "Sihat", ""),
+    LUKA_BERDARAH("Bleeding Wound", "Luka Berdarah", "🩸"),
+    JANGKITAN("Fever Infection", "Jangkitan Demam", "🦠"),
+    BISA_ULAR("Snake Venom", "Bisa Ular", "🐍");
+
+    val label: String get() = tr(enLabel, msLabel)
 }
 
-enum class Season(val label: String) {
-    SUBUR("Musim Subur"),
-    KEMARAU("Musim Kemarau"),
-    MONSUN("Musim Monsun"),
-    DINGIN("Musim Dingin")
+enum class Season(private val enLabel: String, private val msLabel: String) {
+    SUBUR("Lush Season", "Musim Subur"),
+    KEMARAU("Dry Season", "Musim Kemarau"),
+    MONSUN("Monsoon Season", "Musim Monsun"),
+    DINGIN("Cold Season", "Musim Dingin");
+
+    val label: String get() = tr(enLabel, msLabel)
 }
 
-enum class WeatherType(val label: String) {
-    CERAH("Cerah"),
-    BERANGIN("Berangin"),
-    HUJAN("Hujan Lebat"),
-    KEMARAU_TERIK("Kemarau Terik"),
-    MALAM_DINGIN("Malam Dingin")
+enum class WeatherType(private val enLabel: String, private val msLabel: String) {
+    CERAH("Clear", "Cerah"),
+    BERANGIN("Windy", "Berangin"),
+    HUJAN("Heavy Rain", "Hujan Lebat"),
+    KEMARAU_TERIK("Scorching Drought", "Kemarau Terik"),
+    MALAM_DINGIN("Freezing Night", "Malam Dingin");
+
+    val label: String get() = tr(enLabel, msLabel)
 }
-enum class BiomeType(val code: Byte, val label: String) {
-    LEMBAH_SUBUR(0, "Lembah Subur"),
-    BUKIT_BERBATU(1, "Bukit Berbatu"),
-    HUTAN_RIMBA(2, "Hutan Rimba"),
-    PADANG_BURUAN(3, "Padang Buruan");
+
+enum class BiomeType(
+    val code: Byte,
+    private val enLabel: String,
+    private val msLabel: String
+) {
+    LEMBAH_SUBUR(0, "Fertile Valley", "Lembah Subur"),
+    BUKIT_BERBATU(1, "Rocky Hills", "Bukit Berbatu"),
+    HUTAN_RIMBA(2, "Deep Forest", "Hutan Rimba"),
+    PADANG_BURUAN(3, "Hunting Plains", "Padang Buruan");
+
+    val label: String get() = tr(enLabel, msLabel)
 
     companion object {
         fun fromCode(c: Byte): BiomeType = entries.firstOrNull { it.code == c } ?: LEMBAH_SUBUR
     }
 }
 
+enum class CivStage(
+    val stageNumber: Int,
+    private val enLabel: String,
+    private val msLabel: String
+) {
+    NOMAD(1, "Nomadic Band", "Kelompok Nomad"),
+    KAMPUNG(2, "Palisade Village", "Kampung Berpagar"),
+    TUKANG(3, "Artisan Society", "Masyarakat Tukang"),
+    PEKAN(4, "Prosperous Town", "Pekan Makmur"),
+    PERSEKUTUAN(5, "Settlement Federation", "Persekutuan Penempatan"),
+    ZAMAN_GANGSA(6, "Bronze Age", "Zaman Gangsa"),
+    KERAJAAN_BERDAULAT(7, "Sovereign Kingdom", "Kerajaan Berdaulat"),
+    ZAMAN_BESI(8, "Iron & Seafaring Age", "Zaman Besi & Pelayaran"),
+    EMPAYAR_NUSANTARA(9, "Archipelago Empire", "Empayar Nusantara"),
+    ERA_DINASTI(10, "Great Dynasty Era", "Era Dinasti Agung");
 
-enum class CivStage(val stageNumber: Int, val label: String) {
-    NOMAD(1, "Kelompok Nomad"),
-    KAMPUNG(2, "Kampung Berpagar"),
-    TUKANG(3, "Masyarakat Tukang"),
-    PEKAN(4, "Pekan Makmur"),
-    PERSEKUTUAN(5, "Persekutuan Penempatan"),
-    ZAMAN_GANGSA(6, "Zaman Gangsa"),
-    KERAJAAN_BERDAULAT(7, "Kerajaan Berdaulat"),
-    ZAMAN_BESI(8, "Zaman Besi & Pelayaran"),
-    EMPAYAR_NUSANTARA(9, "Empayar Nusantara"),
-    ERA_DINASTI(10, "Era Dinasti Agung")
+    val label: String get() = tr(enLabel, msLabel)
 }
 
-enum class ResourceType(val label: String) {
-    POKOK_BALAK("Pokok Balak"),
-    RANTING("Ranting Kering"),
-    SEMAK_BUAH("Buah Liar"),
-    BATU_TAJAM("Batu Tajam"),
-    BATU_BULAT("Batu Bulat"),
-    TANAH_LIAT("Tanah Liat"),
-    ROTAN("Rotan & Akar"),
-    HERBA("Herba Hutan"),
-    RUMPUT_KERING("Rumput Kering"),
-    BIJIH_LOGAM("Bijih Logam")
+enum class ResourceType(private val enLabel: String, private val msLabel: String) {
+    POKOK_BALAK("Timber Tree", "Pokok Balak"),
+    RANTING("Dry Twigs", "Ranting Kering"),
+    SEMAK_BUAH("Wild Berries", "Buah Liar"),
+    BATU_TAJAM("Flint Stone", "Batu Tajam"),
+    BATU_BULAT("Cobblestone", "Batu Bulat"),
+    TANAH_LIAT("Clay Deposit", "Tanah Liat"),
+    ROTAN("Rattan & Vines", "Rotan & Akar"),
+    HERBA("Forest Herbs", "Herba Hutan"),
+    RUMPUT_KERING("Dry Grass", "Rumput Kering"),
+    BIJIH_LOGAM("Metal Ore", "Bijih Logam");
+
+    val label: String get() = tr(enLabel, msLabel)
 }
 
-enum class ItemType(val label: String) {
-    KAYU("Kayu"),
-    RANTING("Ranting"),
-    DEDAUN("Dedaun"),
-    ROTAN("Rotan"),
-    RUMPUT_KERING("Rumput Kering"),
-    BUAH("Buah Liar"),
-    DAGING_MENTAH("Daging Mentah"),
-    DAGING_SALAI("Daging Salai"),
-    HERBA("Herba"),
-    BATU_TAJAM("Batu Tajam"),
-    BATU_BULAT("Batu Bulat"),
-    TANAH_LIAT("Tanah Liat"),
-    KULIT("Kulit Haiwan"),
-    TULANG("Tulang"),
-    BENIH("Benih Liar"),
-    ANAK_POKOK("Anak Pokok Balak"),
-    KAPAK_BATU("Kapak Batu"),
-    LEMBING("Lembing"),
-    PISAU_BATU("Pisau Batu"),
-    TUKUL_BATU("Tukul Batu"),
-    OBOR_API("Obor Api"),
-    PERIUK_TANAH("Periuk Tanah"),
-    KENDI_AIR("Kendi Air"),
-    PAKAIAN_KULIT("Pakaian Kulit"),
-    CANGKUL("Cangkul Primitif"),
-    BIJIH_LOGAM("Bijih Logam"),
-    ALAT_GANGSA("Alat Gangsa"),
-    PERAHU_KAYU("Perahu Kayu"),
-    SENJATA_BESI("Senjata Besi")
+enum class ItemType(private val enLabel: String, private val msLabel: String) {
+    KAYU("Wood", "Kayu"),
+    RANTING("Twigs", "Ranting"),
+    DEDAUN("Leaves", "Dedaun"),
+    ROTAN("Rattan", "Rotan"),
+    RUMPUT_KERING("Dry Grass", "Rumput Kering"),
+    BUAH("Wild Fruit", "Buah Liar"),
+    DAGING_MENTAH("Raw Meat", "Daging Mentah"),
+    DAGING_SALAI("Smoked Meat", "Daging Salai"),
+    HERBA("Herbs", "Herba"),
+    BATU_TAJAM("Sharp Stone", "Batu Tajam"),
+    BATU_BULAT("Round Stone", "Batu Bulat"),
+    TANAH_LIAT("Clay", "Tanah Liat"),
+    KULIT("Animal Hide", "Kulit Haiwan"),
+    TULANG("Bone", "Tulang"),
+    BENIH("Wild Seeds", "Benih Liar"),
+    ANAK_POKOK("Tree Sapling", "Anak Pokok Balak"),
+    KAPAK_BATU("Stone Axe", "Kapak Batu"),
+    LEMBING("Spear", "Lembing"),
+    PISAU_BATU("Stone Knife", "Pisau Batu"),
+    TUKUL_BATU("Stone Hammer", "Tukul Batu"),
+    OBOR_API("Fire Torch", "Obor Api"),
+    PERIUK_TANAH("Clay Pot", "Periuk Tanah"),
+    KENDI_AIR("Water Flask", "Kendi Air"),
+    PAKAIAN_KULIT("Hide Coat", "Pakaian Kulit"),
+    CANGKUL("Primitive Hoe", "Cangkul Primitif"),
+    BIJIH_LOGAM("Metal Ore", "Bijih Logam"),
+    ALAT_GANGSA("Bronze Tool", "Alat Gangsa"),
+    PERAHU_KAYU("Wooden Boat", "Perahu Kayu"),
+    SENJATA_BESI("Iron Weapon", "Senjata Besi");
+
+    val label: String get() = tr(enLabel, msLabel)
 }
 
-enum class StructureType(val label: String) {
-    UNGGUN_API("Unggun Api"),
-    PONDOK_DAUN("Pondok Daun"),
-    PONDOK_KEKAL("Pondok Keluarga"),
-    RAK_SALAI("Rak Salai & Stor"),
-    PERIGI("Takungan Perigi"),
-    PETAK_TANAMAN("Petak Tanaman"),
-    SEMAIAN_POKOK("Semaian Pokok"),
-    PAGAR_KAYU("Pagar Pancang"),
-    JAMBATAN_KAYU("Jambatan Kayu"),
-    BENGKEL_TUKANG("Bengkel Tukang"),
-    BATU_NISAN("Pusara"),
+enum class StructureType(private val enLabel: String, private val msLabel: String) {
+    UNGGUN_API("Campfire", "Unggun Api"),
+    PONDOK_DAUN("Leaf Hut", "Pondok Daun"),
+    PONDOK_KEKAL("Family Cabin", "Pondok Keluarga"),
+    RAK_SALAI("Smokehouse & Rack", "Rak Salai & Stor"),
+    PERIGI("Stone Well", "Takungan Perigi"),
+    PETAK_TANAMAN("Crop Plot", "Petak Tanaman"),
+    SEMAIAN_POKOK("Tree Sapling", "Semaian Pokok"),
+    PAGAR_KAYU("Wooden Palisade", "Pagar Pancang"),
+    JAMBATAN_KAYU("Wooden Bridge", "Jambatan Kayu"),
+    BENGKEL_TUKANG("Artisan Workshop", "Bengkel Tukang"),
+    BATU_NISAN("Gravestone", "Pusara"),
     // Bangunan Era Pekan Makmur (Tahap 4+)
-    RUMAH_BATU("Rumah Batu"),
-    RUMAH_AGAM("Rumah Bangsawan"),
-    JELAPANG("Jelapang Besar"),
-    RUMAH_UBAT("Rumah Tabib"),
-    PASAR_BARTER("Pasar Pekan"),
+    RUMAH_BATU("Stone House", "Rumah Batu"),
+    RUMAH_AGAM("Noble Manor", "Rumah Bangsawan"),
+    JELAPANG("Grand Granary", "Jelapang Besar"),
+    RUMAH_UBAT("Healer's Clinic", "Rumah Tabib"),
+    PASAR_BARTER("Barter Market", "Pasar Pekan"),
     // Bangunan Era Persekutuan Penempatan (Tahap 5)
-    MENARA_KAWAL("Menara Kawalan"),
-    BALAI_AGUNG("Balai Persekutuan"),
-    JETI_KAYU("Jeti Sungai"),
-    PONDOK_SINGGAH("Pondok Singgah"),
+    MENARA_KAWAL("Watchtower", "Menara Kawalan"),
+    BALAI_AGUNG("Grand Hall", "Balai Persekutuan"),
+    JETI_KAYU("River Jetty", "Jeti Sungai"),
+    PONDOK_SINGGAH("Waystation", "Pondok Singgah"),
     // Bangunan Era Baharu (Tahap 6..10+)
-    RELAU_GANGSA("Relau Gangsa"),
-    ISTANA_DIRAJA("Istana Diraja"),
-    KOTA_KUBU("Kota Kubu Batu"),
-    MENARA_ILMU("Menara Ilmu & Pustaka"),
-    MONUMEN_DINASTI("Monumen Dinasti")
+    RELAU_GANGSA("Bronze Smelter", "Relau Gangsa"),
+    ISTANA_DIRAJA("Royal Palace", "Istana Diraja"),
+    KOTA_KUBU("Stone Fortress", "Kota Kubu Batu"),
+    MENARA_ILMU("Tower of Knowledge", "Menara Ilmu & Pustaka"),
+    MONUMEN_DINASTI("Dynasty Monument", "Monumen Dinasti");
+
+    val label: String get() = tr(enLabel, msLabel)
 }
 
-enum class ActionType(val label: String, val icon: String) {
-    IDLE("Memerhati sekitar", "..."),
-    CARI_AIR("Mencari air sungai", "💧"),
-    CARI_MAKAN("Mencari makanan", "🍎"),
-    TEBANG_KAYU("Mengumpul kayu", "🪓"),
-    KUTIP_SUMBER("Mengutip bahan alam", "🪨"),
-    MEMBURU("Memburu haiwan", "🏹"),
-    CIPTA_ALAT("Bereksperimen alat", "💡"),
-    BINA("Membina kemudahan", "⛺"),
-    TIDUR("Berehat / Tidur", "💤"),
-    PANAS_BADAN("Memanaskan badan", "🔥"),
-    RAWAT_DIRI("Merawat luka/sakit", "🌿"),
-    RAWAT_RAKAN("Merawat penduduk", "🩺"),
-    TANAM_TUAI("Menjaga kebun", "🌱"),
-    BARTER("Bertukar barang", "🤝"),
-    KARAVAN("Karavan dagang", "🎒"),
-    BERPESTA("Berpesta di unggun", "🎉"),
-    ZIARAH("Menziarahi pusara", "🕯️"),
-    HIJRAH("Membuka kampung baharu", "🏕️"),
-    SERBU("Rampasan sumber!", "⚔️"),
-    BERSOSIAL("Berbual di unggun", "💬"),
-    MERANTAU("Meneroka kawasan", "🧭"),
-    JAGA_ANAK("Menjaga & menyuap anak", "🍼"),
-    LINDUNG("Melindungi dari pemangsa!", "🛡️"),
-    LARI("Melarikan diri!", "⚠️"),
-    EKSPEDISI("Ekspedisi Peneroka", "🗺️"),
-    SERANG_SARANG("Bersihkan Sarang Pemangsa!", "🔥")
+enum class ActionType(
+    private val enLabel: String,
+    private val msLabel: String,
+    val icon: String
+) {
+    IDLE("Observing surroundings", "Memerhati sekitar", "..."),
+    CARI_AIR("Seeking river water", "Mencari air sungai", "💧"),
+    CARI_MAKAN("Foraging for food", "Mencari makanan", "🍎"),
+    TEBANG_KAYU("Chopping timber", "Mengumpul kayu", "🪓"),
+    KUTIP_SUMBER("Gathering materials", "Mengutip bahan alam", "🪨"),
+    MEMBURU("Hunting wildlife", "Memburu haiwan", "🏹"),
+    CIPTA_ALAT("Crafting tools", "Bereksperimen alat", "💡"),
+    BINA("Building structure", "Membina kemudahan", "⛺"),
+    TIDUR("Resting / Sleeping", "Berehat / Tidur", "💤"),
+    PANAS_BADAN("Warming up", "Memanaskan badan", "🔥"),
+    RAWAT_DIRI("Treating injury/illness", "Merawat luka/sakit", "🌿"),
+    RAWAT_RAKAN("Healing settler", "Merawat penduduk", "🩺"),
+    TANAM_TUAI("Tending crops", "Menjaga kebun", "🌱"),
+    BARTER("Bartering goods", "Bertukar barang", "🤝"),
+    KARAVAN("Trade caravan", "Karavan dagang", "🎒"),
+    BERPESTA("Celebrating at fire", "Berpesta di unggun", "🎉"),
+    ZIARAH("Visiting grave", "Menziarahi pusara", "🕯️"),
+    HIJRAH("Founding new village", "Membuka kampung baharu", "🏕️"),
+    SERBU("Raiding supplies!", "Rampasan sumber!", "⚔️"),
+    BERSOSIAL("Socializing at fire", "Berbual di unggun", "💬"),
+    MERANTAU("Exploring area", "Meneroka kawasan", "🧭"),
+    JAGA_ANAK("Caring for child", "Menjaga & menyuap anak", "🍼"),
+    LINDUNG("Defending from predator!", "Melindungi dari pemangsa!", "🛡️"),
+    LARI("Fleeing danger!", "Melarikan diri!", "⚠️"),
+    EKSPEDISI("Explorer expedition", "Ekspedisi Peneroka", "🗺️"),
+    SERANG_SARANG("Clearing predator den!", "Bersihkan Sarang Pemangsa!", "🔥");
+
+    val label: String get() = tr(enLabel, msLabel)
 }
 
-enum class WildlifeKind(val label: String, val isPredator: Boolean) {
-    ARNAB("Arnab Hutan", false),
-    RUSA("Rusa", false),
-    BABI_HUTAN("Babi Hutan", false),
-    PEMANGSA_MALAM("Harimau Dahan", true)
+enum class WildlifeKind(
+    private val enLabel: String,
+    private val msLabel: String,
+    val isPredator: Boolean
+) {
+    ARNAB("Forest Rabbit", "Arnab Hutan", false),
+    RUSA("Deer", "Rusa", false),
+    BABI_HUTAN("Wild Boar", "Babi Hutan", false),
+    PEMANGSA_MALAM("Clouded Leopard", "Harimau Dahan", true);
+
+    val label: String get() = tr(enLabel, msLabel)
 }
 
 enum class ParticleType {
@@ -260,10 +315,10 @@ data class VillageInfo(
     companion object {
         fun fromJson(obj: JSONObject): VillageInfo = VillageInfo(
             id = obj.getInt("id"),
-            name = obj.optString("name", "Tebing Sungai"),
+            name = obj.optString("name", trBg("Riverbank", "Tebing Sungai")),
             centerX = obj.optDouble("centerX", 125.0).toFloat(),
             centerY = obj.optDouble("centerY", 125.0).toFloat(),
-            founderName = obj.optString("founderName", "Perintis"),
+            founderName = obj.optString("founderName", trBg("Pioneers", "Perintis")),
             foundedYear = obj.optInt("foundedYear", 1),
             chiefId = if (obj.has("chiefId")) obj.getInt("chiefId") else null,
             festivalTimer = obj.optDouble("festivalTimer", 0.0).toFloat(),
@@ -273,11 +328,44 @@ data class VillageInfo(
     }
 }
 
-enum class MysterySiteType(val label: String, val icon: String, val loreNote: String) {
-    GUA_PURBA("Gua Purba", "🕳️", "menemui lukisan dinding & rahsia ilmu kuno di Gua Purba"),
-    MATA_AIR_PANAS("Mata Air Panas", "♨️", "menemui kolam Mata Air Panas berkhasiat penyembuh"),
-    BATU_MONOLIT("Batu Monolit", "🗿", "mentafsir ukiran bintang pada Batu Monolit gergasi"),
-    LOMBONG_LAMA("Lombong Lama", "⛏️", "menjumpai urat bijih logam berharga di Lombong Lama")
+enum class MysterySiteType(
+    private val enLabel: String,
+    private val msLabel: String,
+    val icon: String,
+    private val enLoreNote: String,
+    private val msLoreNote: String
+) {
+    GUA_PURBA(
+        "Ancient Cave",
+        "Gua Purba",
+        "🕳️",
+        "discovered cave murals and ancient craft secrets inside the Ancient Cave",
+        "menemui lukisan dinding & rahsia ilmu kuno di Gua Purba"
+    ),
+    MATA_AIR_PANAS(
+        "Hot Springs",
+        "Mata Air Panas",
+        "♨️",
+        "discovered healing mineral waters at the Hot Springs",
+        "menemui kolam Mata Air Panas berkhasiat penyembuh"
+    ),
+    BATU_MONOLIT(
+        "Stone Monolith",
+        "Batu Monolit",
+        "🗿",
+        "deciphered star carvings on the towering Stone Monolith",
+        "mentafsir ukiran bintang pada Batu Monolit gergasi"
+    ),
+    LOMBONG_LAMA(
+        "Old Mine",
+        "Lombong Lama",
+        "⛏️",
+        "uncovered a rich vein of metal ore inside the Old Mine",
+        "menjumpai urat bijih logam berharga di Lombong Lama"
+    );
+
+    val label: String get() = tr(enLabel, msLabel)
+    val loreNote: String get() = tr(enLoreNote, msLoreNote)
 }
 
 data class MysterySite(
@@ -356,7 +444,7 @@ data class KingdomInfo(
     companion object {
         fun fromJson(obj: JSONObject): KingdomInfo = KingdomInfo(
             id = obj.getInt("id"),
-            name = obj.optString("name", "Kerajaan Lembah"),
+            name = obj.optString("name", trBg("Valley Kingdom", "Kerajaan Lembah")),
             colorHex = obj.optLong("colorHex", 0xFFFFD166),
             capitalVillageId = obj.optInt("capitalVillageId", 1),
             foundedYear = obj.optInt("foundedYear", 1)
@@ -364,18 +452,25 @@ data class KingdomInfo(
     }
 }
 
-enum class WorldEventType(val label: String, val icon: String, val isDisaster: Boolean) {
+enum class WorldEventType(
+    private val enLabel: String,
+    private val msLabel: String,
+    val icon: String,
+    val isDisaster: Boolean
+) {
     // 4 Bencana Organik
-    BANJIR_KILAT("Banjir Kilat", "🌊", true),
-    RIBUT_TAUFAN("Ribut Taufan", "🌪️", true),
-    GEMPA_BUMI("Gempa Bumi", "🌋", true),
-    SERANGAN_BELALANG("Serangan Belalang", "🦗", true),
-    // 4 Rahmat Organik
-    MUSIM_BUAH("Musim Buah Melimpah", "🌸", false),
-    HUJAN_METEOR("Hujan Meteor Bertuah", "🌠", false),
-    PENGEMBARA_BIJAK("Pengembara Bijaksana", "🧭", false),
-    HUJAN_PENAWAR("Embun Penawar", "🌈", false),
-    NOMAD_ASING("Kumpulan Nomad Asing", "🐪", false)
+    BANJIR_KILAT("Flash Flood", "Banjir Kilat", "🌊", true),
+    RIBUT_TAUFAN("Cyclone Storm", "Ribut Taufan", "🌪️", true),
+    GEMPA_BUMI("Earthquake", "Gempa Bumi", "🌋", true),
+    SERANGAN_BELALANG("Locust Swarm", "Serangan Belalang", "🦗", true),
+    // 4 Rahmat Organik + Nomad
+    MUSIM_BUAH("Bountiful Harvest", "Musim Buah Melimpah", "🌸", false),
+    HUJAN_METEOR("Lucky Meteor Shower", "Hujan Meteor Bertuah", "🌠", false),
+    PENGEMBARA_BIJAK("Wise Wanderer", "Pengembara Bijaksana", "🧭", false),
+    HUJAN_PENAWAR("Healing Dew", "Embun Penawar", "🌈", false),
+    NOMAD_ASING("Foreign Nomads", "Kumpulan Nomad Asing", "🐪", false);
+
+    val label: String get() = tr(enLabel, msLabel)
 }
 
 data class ActiveWorldEvent(
@@ -573,18 +668,18 @@ data class Settler(
     var animPhase: Float = 0f,
 
     // 7 Internal Meters (0..100)
-    var thirst: Float = 15f,      // tinggi = dahaga
-    var hunger: Float = 15f,      // tinggi = lapar
-    var energy: Float = 95f,      // rendah = letih
-    var bodyTemp: Float = 50f,    // 50 = ideal, <25 sejuk, >80 panas
-    var health: Float = 100f,     // 0 = mati
-    var morale: Float = 75f,      // 0..100
-    var curiosity: Float = 50f,   // 0..100
+    var thirst: Float = 15f,
+    var hunger: Float = 15f,
+    var energy: Float = 95f,
+    var bodyTemp: Float = 50f,
+    var health: Float = 100f,
+    var morale: Float = 75f,
+    var curiosity: Float = 50f,
 
     // Phase 2: Medical, Genetics & Leadership
     var ailment: AilmentType = AilmentType.NONE,
     var ailmentSeverity: Float = 0f,
-    var pregnancyTimer: Float = -1f, // >= 0 sedang mengandung (saat simulasi)
+    var pregnancyTimer: Float = -1f,
     var traitsLocked: Boolean = true,
     var childhoodUpbringingScore: Float = 0f,
     var isChief: Boolean = false,
@@ -596,7 +691,7 @@ data class Settler(
 
     // State & Brain Guards
     var currentAction: ActionType = ActionType.IDLE,
-    var thoughtText: String = "Meninjau kawasan baru...",
+    var thoughtText: String = trBg("Surveying new surroundings...", "Meninjau kawasan baru..."),
     var decisionCooldown: Float = 0f,
     var failCounter: Int = 0,
     var targetNodeId: Int? = null,
@@ -811,7 +906,7 @@ data class Settler(
                 childhoodUpbringingScore = obj.optDouble("childhoodUpbringingScore", 0.0).toFloat(),
                 isChief = obj.optBoolean("isChief", false),
                 currentAction = runCatching { ActionType.valueOf(obj.optString("currentAction")) }.getOrDefault(ActionType.IDLE),
-                thoughtText = obj.optString("thoughtText", "Meninjau kawasan..."),
+                thoughtText = obj.optString("thoughtText", trBg("Surveying surroundings...", "Meninjau kawasan...")),
                 villageId = obj.optInt("villageId", 1),
                 title = obj.optString("title", ""),
                 expeditionSiteId = if (obj.has("expeditionSiteId")) obj.getInt("expeditionSiteId") else null,
@@ -834,34 +929,84 @@ data class Settler(
 }
 
 /**
- * Tukar nombor tahun dalaman simulasi (bermula 1) kepada paparan tahun bermula Tahun 0000 (Tahun 0000, Tahun 0001, ...).
+ * Tukar nombor tahun dalaman simulasi (bermula 1) kepada paparan tahun dwibahasa (Year 0000 / Tahun 0000).
  */
-fun formatWorldYear(simYear: Int): String {
-    val yearIndex = (simYear - 1).coerceAtLeast(0)
-    return "Tahun ${yearIndex.toString().padStart(4, '0')}"
-}
+fun formatWorldYear(simYear: Int): String = formatWorldYearLoc(simYear)
 
 enum class DivinePower(
-    val label: String,
+    private val enLabel: String,
+    private val msLabel: String,
     val icon: String,
     val isBlessing: Boolean,
-    val description: String
+    private val enDesc: String,
+    private val msDesc: String
 ) {
     // 6 Rahmat (Blessings)
-    MUSIM_BUAH("Musim Buah", "🌸", true, "Penuhkan buah & herba, tumbuh semak baharu serta percepat kebun."),
-    EMBUN_PENAWAR("Embun Penawar", "🌈", true, "Sembuhkan penyakit, luka & pulihkan kesihatan penduduk."),
-    HUJAN_METEOR("Hujan Meteor", "🌠", true, "Jatuhkan bijih logam & batu di lokasi + lonjak IQ & semangat."),
-    TUNAS_SUBUR("Tunas Subur", "🌳", true, "Tumbuhkan pokok balak & buah baharu serta suburkan tanaman."),
-    PESTA_KAMPUNG("Pesta Kampung", "🎉", true, "Cetus Pesta Agung di kampung terdekat & naikkan moral."),
-    SERU_PENGEMBARA("Pengembara Bijak", "🧭", true, "Seru pengembara bijaksana (IQ tinggi + ilmu kraf) ke lokasi."),
+    MUSIM_BUAH(
+        "Bountiful Harvest", "Musim Buah", "🌸", true,
+        "Refill wild berries & herbs, sprout new bushes, and speed up crop growth.",
+        "Penuhkan buah & herba, tumbuh semak baharu serta percepat kebun."
+    ),
+    EMBUN_PENAWAR(
+        "Healing Dew", "Embun Penawar", "🌈", true,
+        "Cure illnesses and wounds, and restore settler health.",
+        "Sembuhkan penyakit, luka & pulihkan kesihatan penduduk."
+    ),
+    HUJAN_METEOR(
+        "Meteor Shower", "Hujan Meteor", "🌠", true,
+        "Drop metal ore & flint at the target + boost IQ & morale.",
+        "Jatuhkan bijih logam & batu di lokasi + lonjak IQ & semangat."
+    ),
+    TUNAS_SUBUR(
+        "Lush Sprouts", "Tunas Subur", "🌳", true,
+        "Grow new timber trees & berry bushes and fertilize nearby crops.",
+        "Tumbuhkan pokok balak & buah baharu serta suburkan tanaman."
+    ),
+    PESTA_KAMPUNG(
+        "Village Festival", "Pesta Kampung", "🎉", true,
+        "Trigger a Grand Festival in the nearest settlement & boost morale.",
+        "Cetus Pesta Agung di kampung terdekat & naikkan moral."
+    ),
+    SERU_PENGEMBARA(
+        "Wise Wanderer", "Pengembara Bijak", "🧭", true,
+        "Summon a high-IQ wanderer carrying rare crafting knowledge to the site.",
+        "Seru pengembara bijaksana (IQ tinggi + ilmu kraf) ke lokasi."
+    ),
 
     // 6 Sumpahan (Curses)
-    BANJIR_KILAT("Banjir Kilat", "🌊", false, "Hujan lebat & banjir kilat melanda tebing sungai & kebun."),
-    RIBUT_TAUFAN("Ribut Taufan", "🌪️", false, "Angin kencang memalapkan unggun api & menguji pondok."),
-    GEMPA_BUMI("Gempa Bumi", "🌋", false, "Gegaran kuat tepat di titik ketik — goncang binaan & bongkar batu."),
-    SERANGAN_BELALANG("Serangan Belalang", "🦗", false, "Kawanan belalang memusnahkan tanaman & buah liar sekitar."),
-    API_LANGIT("Api Langit", "🔥", false, "Turunkan api langit & cetus kebakaran padang di titik sasaran."),
-    WABAK_DEMAM("Wabak Demam", "☠️", false, "Sebarkan wabak demam kepada penduduk berdekatan titik ketik.")
+    BANJIR_KILAT(
+        "Flash Flood", "Banjir Kilat", "🌊", false,
+        "Heavy rain & flash flooding strike riverbanks and crop plots.",
+        "Hujan lebat & banjir kilat melanda tebing sungai & kebun."
+    ),
+    RIBUT_TAUFAN(
+        "Cyclone Storm", "Ribut Taufan", "🌪️", false,
+        "Fierce winds extinguish campfires and batter light huts & fences.",
+        "Angin kencang memalapkan unggun api & menguji pondok."
+    ),
+    GEMPA_BUMI(
+        "Earthquake", "Gempa Bumi", "🌋", false,
+        "Strong tremor at the tap point — shakes structures & exposes fresh stone.",
+        "Gegaran kuat tepat di titik ketik — goncang binaan & bongkar batu."
+    ),
+    SERANGAN_BELALANG(
+        "Locust Swarm", "Serangan Belalang", "🦗", false,
+        "Swarms of locusts devour nearby crops and wild fruit bushes.",
+        "Kawanan belalang memusnahkan tanaman & buah liar sekitar."
+    ),
+    API_LANGIT(
+        "Sky Fire", "Api Langit", "🔥", false,
+        "Strike down sky fire and ignite wildfires at the target location.",
+        "Turunkan api langit & cetus kebakaran padang di titik sasaran."
+    ),
+    WABAK_DEMAM(
+        "Fever Plague", "Wabak Demam", "☠️", false,
+        "Spread a fever outbreak to settlers near the tapped point.",
+        "Sebarkan wabak demam kepada penduduk berdekatan titik ketik."
+    );
+
+    val label: String get() = tr(enLabel, msLabel)
+    val description: String get() = tr(enDesc, msDesc)
 }
 
 data class DivinePulse(
