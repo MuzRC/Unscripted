@@ -1,10 +1,10 @@
 {
-  "versionCode": 113,
-  "versionName": "1.1.3",
-  "latestVersion": "1.1.3",
-  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.1.3/Unscripted-v1.1.3-signed.apk",
-  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.1.3/Unscripted-v1.1.3-signed.apk",
+  "versionCode": 115,
+  "versionName": "1.1.5",
+  "latestVersion": "1.1.5",
+  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.1.5/Unscripted-v1.1.5-signed.apk",
+  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.1.5/Unscripted-v1.1.5-signed.apk",
   "size": 2468214,
-  "releaseNotes": "- Memperbaiki sistem kemas kini manual supaya berjalan dengan lebih lancar dan stabil.\n- Menyelesaikan masalah permainan terhenti atau *freeze* semasa proses pemasangan kemas kini.\n- Meningkatkan keselamatan dan ketepatan pengesahan fail permainan yang dimuat turun.\n- Menambah baik paparan dan fungsi pada menu tetapan untuk pengalaman pemain yang lebih baik.",
+  "releaseNotes": "- Membuang ralat acara hantu dan masalah penduaan bengkel untuk pengalaman permainan yang lebih lancar.\n- Memperkenalkan kelalang air yang boleh diisi semula untuk kelangsungan hidup penduduk.\n- Menambah tapak misteri fizikal yang boleh diterokai dalam dunia simulasi.\n- Menambah baik sistem kecerdasan penduduk dan kestabilan enjin dunia secara keseluruhan.",
   "updatedAt": "2026-12-17"
 }
