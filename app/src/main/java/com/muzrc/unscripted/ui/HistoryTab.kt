@@ -371,6 +371,9 @@ fun HistoryTabContent(
 
                     if (engine.mysterySites.isNotEmpty()) {
                         val foundCount = engine.mysterySites.count { it.discovered }
+                        val knownSites = engine.mysterySites.filter { it.discovered || it.knownByVillagesMask != 0 }
+                        val hiddenCount = (engine.mysterySites.size - knownSites.size).coerceAtLeast(0)
+                        val spottedOnlyCount = (knownSites.size - foundCount).coerceAtLeast(0)
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -380,16 +383,19 @@ fun HistoryTabContent(
                                 .padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            val spottedNote = if (spottedOnlyCount > 0) {
+                                tr(" • $spottedOnlyCount spotted", " • $spottedOnlyCount dikesan")
+                            } else ""
                             Text(
                                 text = tr(
-                                    "🗺️ Ancient Mystery Sites ($foundCount / ${engine.mysterySites.size} found)",
-                                    "🗺️ Tapak Misteri Purba ($foundCount / ${engine.mysterySites.size} ditemui)"
+                                    "🗺️ Ancient Mystery Sites ($foundCount / ${engine.mysterySites.size} found$spottedNote)",
+                                    "🗺️ Tapak Misteri Purba ($foundCount / ${engine.mysterySites.size} ditemui$spottedNote)"
                                 ),
                                 color = Color(0xFFCE93D8),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
                             )
-                            engine.mysterySites.forEach { site ->
+                            knownSites.forEach { site ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -414,7 +420,7 @@ fun HistoryTabContent(
                                                     "Ditemui oleh ${site.discoveredBy} (${formatWorldYear(site.discoveredYear)})"
                                                 )
                                             } else {
-                                                tr("Unexplored — awaiting expedition", "Belum diteroka — menanti ekspedisi")
+                                                tr("Spotted by scouts — awaiting expedition", "Dikesan peneroka — menanti ekspedisi")
                                             },
                                             color = Color(0xFF9BB2A3),
                                             fontSize = 10.sp
@@ -422,6 +428,16 @@ fun HistoryTabContent(
                                     }
                                     Text(tr("📍 View", "📍 Lihat"), color = Color(0xFFCE93D8), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                                 }
+                            }
+                            if (hiddenCount > 0) {
+                                Text(
+                                    text = tr(
+                                        "🌫️ $hiddenCount uncharted site(s) remain hidden in the wild — roaming settlers must spot them first.",
+                                        "🌫️ $hiddenCount tapak belum diteroka masih tersembunyi di alam liar — penduduk perlu merantau untuk mengesannya."
+                                    ),
+                                    color = Color(0xFF8FA397),
+                                    fontSize = 10.sp
+                                )
                             }
                         }
                     }

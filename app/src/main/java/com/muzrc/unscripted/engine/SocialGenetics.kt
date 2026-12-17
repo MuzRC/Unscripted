@@ -10,7 +10,6 @@ import kotlin.math.min
 
 class SocialGenetics(private val rng: FastRng) {
     private val lastBarterSimSec = hashMapOf<Int, Double>()
-    private var migrationBackoffUntilMacroDay: Int = 0
 
     fun updateAll(world: WorldEngine, dt: Float) {
         updatePregnanciesAndBirths(world, dt)
@@ -25,27 +24,6 @@ class SocialGenetics(private val rng: FastRng) {
         evaluateKingdoms(world)
         evaluateInterVillageConflict(world)
         evaluateDiseaseContagion(world)
-    }
-
-    fun runMacroSocialDay(world: WorldEngine, dayIndex: Int) {
-        if (dayIndex % 3 == 0) {
-            evaluateCourtshipAndMarriage(world)
-        }
-        if (dayIndex % 4 == 0) {
-            evaluateDiseaseContagion(world)
-        }
-        if (dayIndex % 6 == 0) {
-            evaluateVillageChiefs(world)
-            if (dayIndex >= migrationBackoffUntilMacroDay) {
-                val founded = evaluateSatelliteMigration(world)
-                if (!founded) {
-                    migrationBackoffUntilMacroDay = dayIndex + 30
-                }
-            }
-        }
-        if (dayIndex % 12 == 0) {
-            evaluateKingdoms(world)
-        }
     }
 
     /**
@@ -109,6 +87,7 @@ class SocialGenetics(private val rng: FastRng) {
                     val b = singleFemales[(cOff + k) % nAll]
                     if (b.villageId == a.villageId || b.id in pairedThisTick) continue
                     if ((a.affinityMap[b.id] ?: 10f) <= -35f) continue
+                    if (!world.canReach(b.x, b.y, a.x, a.y, hasBoat = world.hasRiverTransport(b))) continue
                     if (areBloodRelatives(a, b)) continue
                     val c = computeCompatibility(a, b)
                     if (c > bestCompat) {
@@ -156,18 +135,9 @@ class SocialGenetics(private val rng: FastRng) {
                         }
                     }
                     candidate.villageId = a.villageId
-                    if (world.canReach(candidate.x, candidate.y, a.x, a.y)) {
-                        candidate.targetX = a.x
-                        candidate.targetY = a.y
-                        candidate.currentAction = ActionType.MERANTAU
-                    } else {
-                        val destV = world.villages.firstOrNull { it.id == a.villageId }
-                        val (nx, ny) = world.findNearestDryBuildSpot(destV?.centerX ?: a.x, destV?.centerY ?: a.y)
-                        candidate.x = nx
-                        candidate.y = ny
-                        candidate.targetX = nx
-                        candidate.targetY = ny
-                    }
+                    candidate.targetX = a.x
+                    candidate.targetY = a.y
+                    candidate.currentAction = ActionType.MERANTAU
                     if (a.title.isBlank()) a.title = trBg("Peacemaker", "Pendamai")
                     val msg = trBg("Cross-village marriage! ${a.displayName} ($newVillageName) and ${candidate.displayName} ($oldVillageName) united, easing tensions between two settlements.", "Perkahwinan rentas kampung! ${a.displayName} ($newVillageName) dan ${candidate.displayName} ($oldVillageName) bersatu, meredakan ketegangan dua penempatan.")
                     a.addDiary(trBg("Y${world.currentYear}: Married across villages to ${candidate.displayName}.", "T${world.currentYear}: Berkahwin rentas kampung dengan ${candidate.displayName}."))
@@ -678,8 +648,23 @@ class SocialGenetics(private val rng: FastRng) {
 
         for (p in pioneers) {
             p.villageId = newVillageId
-            // Bekalkan makanan perjalanan supaya perintis tiba dengan selamat
-            if (p.totalFoodInBag() < 2) p.addItem(ItemType.DAGING_SALAI, 2)
+            // Ambil bekalan daripada stor sebenar kampung asal (tiada makanan percuma)
+            if (p.totalFoodInBag() < 2) {
+                val need = 2 - p.totalFoodInBag()
+                var taken = 0
+                for (st in world.structures) {
+                    if (st.villageId == sourceVillage.id &&
+                        (st.type == StructureType.JELAPANG || st.type == StructureType.RAK_SALAI) &&
+                        st.storedFood > 0
+                    ) {
+                        val grab = min(need - taken, st.storedFood)
+                        st.storedFood -= grab
+                        taken += grab
+                        if (taken >= need) break
+                    }
+                }
+                if (taken > 0) p.addItem(ItemType.DAGING_SALAI, taken)
+            }
             p.migrationTargetX = (newSpot.first + (rng.nextFloat() - 0.5f) * 3.5f).coerceIn(5f, world.gridSize - 6f)
             p.migrationTargetY = (newSpot.second + (rng.nextFloat() - 0.5f) * 3.5f).coerceIn(5f, world.gridSize - 6f)
             p.currentAction = ActionType.HIJRAH
@@ -855,7 +840,6 @@ class SocialGenetics(private val rng: FastRng) {
      * 9. Penularan Penyakit Di Kawasan Sesak (Crowded Contagion)
      */
     private fun evaluateDiseaseContagion(world: WorldEngine) {
-        if (world.currentYear < 2) return
         val infectedList = world.settlers.filter { it.isAlive && it.ailment == AilmentType.JANGKITAN }
         if (infectedList.isEmpty()) return
 

@@ -308,7 +308,7 @@ fun ObserverHud(
                                 MapOverlayMode.KESUBURAN -> tr("Green: Fertile • Gold: Farms", "Hijau: Subur • Emas: Kebun")
                                 MapOverlayMode.DENAI -> tr("Orange: Trails • Blue: Bridges", "Oren: Denai • Biru: Jambatan")
                                 MapOverlayMode.HUBUNGAN -> tr("Green: Peaceful • Red: Hostile", "Hijau: Damai • Merah: Musuh")
-                                MapOverlayMode.WILAYAH -> tr("Color: Realms • Purple: Mystery • Red: Dens", "Warna: Kerajaan • Ungu: Misteri • Merah: Sarang")
+                                MapOverlayMode.WILAYAH -> tr("Color: Realms • Purple: Spotted Site • Red: Spotted Den", "Warna: Kerajaan • Ungu: Misteri Dikesan • Merah: Sarang Dikesan")
                                 MapOverlayMode.NORMAL -> ""
                             }
                             Box(
@@ -704,7 +704,9 @@ private fun MinimapOverlay(
                 canvas.nativeCanvas.drawBitmap(minimapBitmap, null, minimapDst, minimapPaint)
             }
 
+            // Kabus Penerokaan pada Peta Mini: sembunyikan tapak & sarang yang belum pernah dikesan
             for (site in engine.mysterySites) {
+                if (!site.discovered && site.knownByVillagesMask == 0) continue
                 drawCircle(
                     color = if (site.discovered) Color(0xFF69F0AE) else Color(0xFFCE93D8),
                     radius = 2.8f,
@@ -712,6 +714,7 @@ private fun MinimapOverlay(
                 )
             }
             for (den in engine.predatorDens) {
+                if (den.discoveredMask == 0) continue
                 drawCircle(
                     color = Color(0xFFFF5252),
                     radius = 2.5f,

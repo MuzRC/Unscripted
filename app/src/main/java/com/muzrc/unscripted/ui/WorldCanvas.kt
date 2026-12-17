@@ -215,6 +215,15 @@ fun WorldCanvas(
     }
     val terrainSrcRect = remember { Rect() }
     val terrainDstRect = remember { RectF() }
+    val scratchPath = remember { Path() }
+    val scratchRectF = remember { RectF() }
+    val scratchFencePosts = remember { ArrayList<Structure>(64) }
+    val scratchCloseUpSettlers = remember { ArrayList<Pair<Settler, Offset>>(32) }
+    val scratchVillagePop = remember { HashMap<Int, Int>(16) }
+    val scratchKingdomById = remember { HashMap<Int, KingdomInfo>(8) }
+    val tagBorderSelected = remember { android.graphics.Color.parseColor("#EEFFD166") }
+    val tagBorderChief = remember { android.graphics.Color.parseColor("#BBFFD700") }
+    val tagBorderNormal = remember { android.graphics.Color.parseColor("#55FFFFFF") }
 
     Canvas(
         modifier = modifier
@@ -533,20 +542,23 @@ fun WorldCanvas(
             }
         }
 
-        // 2B. Tapak Misteri Purba & Sarang Pemangsa Hutan Liar
+        // 2B. Tapak Misteri Purba & Sarang Pemangsa (Kabus Penerokaan: hanya papar yang dikesan / ditemui!)
         for (site in engine.mysterySites) {
+            if (!site.discovered && site.knownByVillagesMask == 0) continue
             if (site.x < minGx - 4 || site.x > maxGx + 4 || site.y < minGy - 4 || site.y > maxGy + 4) continue
             val p = toScreen(site.x, site.y)
             val pulse = 0.5f + 0.5f * sin(tickRead * 0.12 + site.id).toFloat()
             if (!site.discovered) {
                 drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(Color(0x66CE93D8).copy(alpha = 0.25f + pulse * 0.25f), Color(0x00CE93D8)),
-                        center = p,
-                        radius = z * 2.2f
-                    ),
-                    radius = z * 2.2f,
+                    color = Color(0x66CE93D8).copy(alpha = 0.18f + pulse * 0.18f),
+                    radius = z * 1.9f,
                     center = p
+                )
+                drawCircle(
+                    color = Color(0xAACE93D8).copy(alpha = 0.45f + pulse * 0.3f),
+                    radius = z * 1.3f,
+                    center = p,
+                    style = Stroke(width = max(1.5f, z * 0.07f))
                 )
             }
             when (site.type) {
@@ -562,13 +574,14 @@ fun WorldCanvas(
                 }
                 MysterySiteType.BATU_MONOLIT -> {
                     drawOval(Color(0x44000000), Offset(p.x - z * 0.55f, p.y + z * 0.18f), Size(z * 1.1f, z * 0.42f))
-                    val mono = Path().apply {
+                    scratchPath.apply {
+                        reset()
                         moveTo(p.x, p.y - z * 1.25f)
                         lineTo(p.x - z * 0.36f, p.y + z * 0.32f)
                         lineTo(p.x + z * 0.36f, p.y + z * 0.32f)
                         close()
                     }
-                    drawPath(mono, Color(0xFF546E7A))
+                    drawPath(scratchPath, Color(0xFF546E7A))
                     drawLine(Color(0xFF80DEEA).copy(alpha = 0.6f + pulse * 0.4f), Offset(p.x, p.y - z * 0.85f), Offset(p.x, p.y - z * 0.05f), strokeWidth = max(1.8f, z * 0.08f), cap = StrokeCap.Round)
                 }
                 MysterySiteType.LOMBONG_LAMA -> {
@@ -581,6 +594,7 @@ fun WorldCanvas(
         }
 
         for (den in engine.predatorDens) {
+            if (den.discoveredMask == 0) continue
             if (den.x < minGx - 3 || den.x > maxGx + 3 || den.y < minGy - 3 || den.y > maxGy + 3) continue
             val p = toScreen(den.x, den.y)
             drawOval(Color(0xFF3E2723), Offset(p.x - z * 0.72f, p.y - z * 0.48f), Size(z * 1.44f, z * 0.96f))
@@ -590,8 +604,14 @@ fun WorldCanvas(
             drawCircle(eyeCol, radius = max(1.4f, z * 0.07f), center = Offset(p.x + z * 0.12f, p.y + z * 0.02f))
         }
 
-        // 3. Struktur & Binaan Kampung Lebih Terperinci
-        val fencePosts = engine.structures.filter { it.type == StructureType.PAGAR_KAYU && it.x >= minGx - 4 && it.x <= maxGx + 4 && it.y >= minGy - 4 && it.y <= maxGy + 4 }
+        // 3. Struktur & Binaan Kampung Lebih Terperinci (sifar alokasi senarai pagar)
+        scratchFencePosts.clear()
+        for (st in engine.structures) {
+            if (st.type == StructureType.PAGAR_KAYU && st.x >= minGx - 4 && st.x <= maxGx + 4 && st.y >= minGy - 4 && st.y <= maxGy + 4) {
+                scratchFencePosts.add(st)
+            }
+        }
+        val fencePosts = scratchFencePosts
         for (st in engine.structures) {
             if (st.x < minGx - 3 || st.x > maxGx + 3 || st.y < minGy - 3 || st.y > maxGy + 3) continue
             val p = toScreen(st.x, st.y)
@@ -624,13 +644,14 @@ fun WorldCanvas(
                             center = p
                         )
                         // Lidah api 3 lapis
-                        val flamePath = Path().apply {
+                        scratchPath.apply {
+                        reset()
                             moveTo(p.x, p.y - z * 0.45f * flicker)
                             lineTo(p.x - z * 0.24f, p.y + z * 0.08f)
                             lineTo(p.x + z * 0.24f, p.y + z * 0.08f)
                             close()
                         }
-                        drawPath(flamePath, Color(0xFFFF5722))
+                        drawPath(scratchPath, Color(0xFFFF5722))
                         drawCircle(Color(0xFFFF9800), radius = z * 0.24f * flicker, center = Offset(p.x, p.y - z * 0.05f))
                         drawCircle(Color(0xFFFFF59D), radius = z * 0.12f * flicker, center = Offset(p.x, p.y - z * 0.02f))
                         // Percikan bara naik
@@ -642,21 +663,23 @@ fun WorldCanvas(
                 }
                 StructureType.PONDOK_DAUN -> {
                     drawOval(Color(0x38000000), Offset(p.x - z * 0.72f, p.y + z * 0.15f), Size(z * 1.48f, z * 0.56f))
-                    val path = Path().apply {
+                    scratchPath.apply {
+                        reset()
                         moveTo(p.x, p.y - z * 0.78f)
                         lineTo(p.x - z * 0.68f, p.y + z * 0.46f)
                         lineTo(p.x + z * 0.68f, p.y + z * 0.46f)
                         close()
                     }
-                    drawPath(path, color = Color(0xFF76995C))
-                    val shadePath = Path().apply {
+                    drawPath(scratchPath, color = Color(0xFF76995C))
+                    scratchPath.apply {
+                        reset()
                         moveTo(p.x, p.y - z * 0.78f)
                         lineTo(p.x, p.y + z * 0.46f)
                         lineTo(p.x + z * 0.68f, p.y + z * 0.46f)
                         close()
                     }
-                    drawPath(shadePath, color = Color(0x2A1B2E14))
-                    drawPath(path, color = Color(0xFF4A3728), style = Stroke(width = max(1.5f, z * 0.08f)))
+                    drawPath(scratchPath, color = Color(0x2A1B2E14))
+                    drawPath(scratchPath, color = Color(0xFF4A3728), style = Stroke(width = max(1.5f, z * 0.08f)))
                     // Pintu masuk kecil
                     drawRoundRect(
                         color = Color(0xFF2B1F16),
@@ -675,14 +698,15 @@ fun WorldCanvas(
                         cornerRadius = CornerRadius(z * 0.08f, z * 0.08f)
                     )
                     // Bumbung condong hangat
-                    val roof = Path().apply {
+                    scratchPath.apply {
+                        reset()
                         moveTo(p.x, p.y - z * 0.84f)
                         lineTo(p.x - z * 0.78f, p.y - z * 0.24f)
                         lineTo(p.x + z * 0.78f, p.y - z * 0.24f)
                         close()
                     }
-                    drawPath(roof, Color(0xFFAD5D28))
-                    drawPath(roof, Color(0xFF5D3418), style = Stroke(width = max(1.4f, z * 0.07f)))
+                    drawPath(scratchPath, Color(0xFFAD5D28))
+                    drawPath(scratchPath, Color(0xFF5D3418), style = Stroke(width = max(1.4f, z * 0.07f)))
                     // Pintu + Tingkap bercahaya pada waktu malam!
                     drawRect(Color(0xFF3E2723), topLeft = Offset(p.x - z * 0.16f, p.y + z * 0.12f), size = Size(z * 0.32f, z * 0.46f))
                     val winCol = if (nightNow) Color(0xFFFFD54F) else Color(0xFF4E342E)
@@ -864,14 +888,15 @@ fun WorldCanvas(
                     // Cerobong batu di kanan atas
                     drawRect(Color(0xFF7D746B), topLeft = Offset(p.x + z * 0.34f, p.y - z * 0.94f), size = Size(z * 0.24f, z * 0.42f))
                     // Bumbung genting merah-terakota
-                    val roof = Path().apply {
+                    scratchPath.apply {
+                        reset()
                         moveTo(p.x, p.y - z * 1.02f)
                         lineTo(p.x - z * 0.92f, p.y - z * 0.30f)
                         lineTo(p.x + z * 0.92f, p.y - z * 0.30f)
                         close()
                     }
-                    drawPath(roof, Color(0xFFC15338))
-                    drawPath(roof, Color(0xFF752F1E), style = Stroke(width = max(1.5f, z * 0.07f)))
+                    drawPath(scratchPath, Color(0xFFC15338))
+                    drawPath(scratchPath, Color(0xFF752F1E), style = Stroke(width = max(1.5f, z * 0.07f)))
                     // Pintu kayu gerbang + 2 tingkap kaca bercahaya malam
                     drawRoundRect(Color(0xFF4E342E), Offset(p.x - z * 0.18f, p.y + z * 0.12f), Size(z * 0.36f, z * 0.52f), CornerRadius(z * 0.12f, z * 0.12f))
                     val winCol = if (nightNow) Color(0xFFFFD54F) else Color(0xFF546E7A)
@@ -898,24 +923,26 @@ fun WorldCanvas(
                     // Susur balkoni emas
                     drawLine(Color(0xFFFFD166), Offset(p.x - z * 0.80f, p.y - z * 0.22f), Offset(p.x + z * 0.80f, p.y - z * 0.22f), strokeWidth = max(1.6f, z * 0.065f))
                     // Bumbung bawah biru-zamrud diraja + hiasan emas
-                    val mRoofLow = Path().apply {
+                    scratchPath.apply {
+                        reset()
                         moveTo(p.x - z * 1.08f, p.y - z * 0.18f)
                         lineTo(p.x - z * 0.78f, p.y - z * 0.50f)
                         lineTo(p.x + z * 0.78f, p.y - z * 0.50f)
                         lineTo(p.x + z * 1.08f, p.y - z * 0.18f)
                         close()
                     }
-                    drawPath(mRoofLow, Color(0xFF1F5466))
-                    drawPath(mRoofLow, Color(0xFFD4AF37), style = Stroke(width = max(1.3f, z * 0.055f)))
+                    drawPath(scratchPath, Color(0xFF1F5466))
+                    drawPath(scratchPath, Color(0xFFD4AF37), style = Stroke(width = max(1.3f, z * 0.055f)))
                     // Bumbung puncak bertingkat dengan kemuncak emas
-                    val mRoofTop = Path().apply {
+                    scratchPath.apply {
+                        reset()
                         moveTo(p.x, p.y - z * 1.32f)
                         lineTo(p.x - z * 0.88f, p.y - z * 0.70f)
                         lineTo(p.x + z * 0.88f, p.y - z * 0.70f)
                         close()
                     }
-                    drawPath(mRoofTop, Color(0xFF28697E))
-                    drawPath(mRoofTop, Color(0xFFFFD700), style = Stroke(width = max(1.6f, z * 0.07f)))
+                    drawPath(scratchPath, Color(0xFF28697E))
+                    drawPath(scratchPath, Color(0xFFFFD700), style = Stroke(width = max(1.6f, z * 0.07f)))
                     drawCircle(Color(0xFFFFD700), radius = max(2f, z * 0.11f), center = Offset(p.x, p.y - z * 1.34f))
                     // Pintu gerbang besar & 4 tingkap bercahaya hangat
                     drawRoundRect(Color(0xFF3E2216), Offset(p.x - z * 0.22f, p.y + z * 0.12f), Size(z * 0.44f, z * 0.52f), CornerRadius(z * 0.14f, z * 0.14f))
@@ -942,14 +969,15 @@ fun WorldCanvas(
                     // Badan lumbung kayu gelap
                     drawRoundRect(Color(0xFF8C5E3C), Offset(p.x - z * 0.68f, p.y - z * 0.34f), Size(z * 1.36f, z * 0.64f), CornerRadius(z * 0.08f, z * 0.08f))
                     // Bumbung tajam melengkung
-                    val gRoof = Path().apply {
+                    scratchPath.apply {
+                        reset()
                         moveTo(p.x, p.y - z * 1.05f)
                         lineTo(p.x - z * 0.88f, p.y - z * 0.22f)
                         lineTo(p.x + z * 0.88f, p.y - z * 0.22f)
                         close()
                     }
-                    drawPath(gRoof, Color(0xFF4E3629))
-                    drawPath(gRoof, Color(0xFFD4A359), style = Stroke(width = max(1.4f, z * 0.06f)))
+                    drawPath(scratchPath, Color(0xFF4E3629))
+                    drawPath(scratchPath, Color(0xFFD4A359), style = Stroke(width = max(1.4f, z * 0.06f)))
                     // Penunjuk stok makanan emas
                     if (st.storedFood > 0) {
                         val bundles = min(4, (st.storedFood + 1) / 2)
@@ -963,14 +991,15 @@ fun WorldCanvas(
                     // Rumah Tabib: Dinding cerah bersih, bumbung hijau zamrud & simbol palang herba
                     drawOval(Color(0x3D000000), Offset(p.x - z * 0.82f, p.y + z * 0.26f), Size(z * 1.68f, z * 0.56f))
                     drawRoundRect(Color(0xFFE6E0D4), Offset(p.x - z * 0.68f, p.y - z * 0.36f), Size(z * 1.36f, z * 0.94f), CornerRadius(z * 0.10f, z * 0.10f))
-                    val cRoof = Path().apply {
+                    scratchPath.apply {
+                        reset()
                         moveTo(p.x, p.y - z * 0.92f)
                         lineTo(p.x - z * 0.82f, p.y - z * 0.26f)
                         lineTo(p.x + z * 0.82f, p.y - z * 0.26f)
                         close()
                     }
-                    drawPath(cRoof, Color(0xFF2B7A58))
-                    drawPath(cRoof, Color(0xFF1A4F38), style = Stroke(width = max(1.4f, z * 0.06f)))
+                    drawPath(scratchPath, Color(0xFF2B7A58))
+                    drawPath(scratchPath, Color(0xFF1A4F38), style = Stroke(width = max(1.4f, z * 0.06f)))
                     // Palang hijau herba jelas pada bumbung
                     drawLine(Color(0xFFA7FFEB), Offset(p.x, p.y - z * 0.68f), Offset(p.x, p.y - z * 0.38f), strokeWidth = max(2f, z * 0.11f), cap = StrokeCap.Round)
                     drawLine(Color(0xFFA7FFEB), Offset(p.x - z * 0.15f, p.y - z * 0.53f), Offset(p.x + z * 0.15f, p.y - z * 0.53f), strokeWidth = max(2f, z * 0.11f), cap = StrokeCap.Round)
@@ -1016,14 +1045,15 @@ fun WorldCanvas(
                     drawRoundRect(Color(0xFF4E342E), Offset(p.x - z * 0.54f, p.y - z * 1.15f), Size(z * 1.08f, z * 0.30f), CornerRadius(z * 0.06f, z * 0.06f))
                     // Panji warna kampung
                     val flagCol = villageAccentColor(st.villageId)
-                    val flag = Path().apply {
+                    scratchPath.apply {
+                        reset()
                         moveTo(p.x - z * 0.42f, p.y - z * 1.15f)
                         lineTo(p.x - z * 0.42f, p.y - z * 1.52f)
                         lineTo(p.x - z * 0.05f, p.y - z * 1.36f)
                         lineTo(p.x - z * 0.42f, p.y - z * 1.22f)
                         close()
                     }
-                    drawPath(flag, flagCol)
+                    drawPath(scratchPath, flagCol)
                     // Obor suar di puncak (cahaya jauh pada waktu malam)
                     val beaconCenter = Offset(p.x + z * 0.24f, p.y - z * 1.28f)
                     val flicker = 1f + sin(tickRead * 0.35 + st.id).toFloat() * 0.14f
@@ -1045,24 +1075,26 @@ fun WorldCanvas(
                     // Dinding dewan kayu berukir
                     drawRoundRect(Color(0xFF6B3F26), Offset(p.x - z * 1.12f, p.y - z * 0.56f), Size(z * 2.24f, z * 1.18f), CornerRadius(z * 0.10f, z * 0.10f))
                     // Bumbung tingkat bawah
-                    val lowerRoof = Path().apply {
+                    scratchPath.apply {
+                        reset()
                         moveTo(p.x - z * 1.36f, p.y - z * 0.36f)
                         lineTo(p.x - z * 0.96f, p.y - z * 0.96f)
                         lineTo(p.x + z * 0.96f, p.y - z * 0.96f)
                         lineTo(p.x + z * 1.36f, p.y - z * 0.36f)
                         close()
                     }
-                    drawPath(lowerRoof, Color(0xFF9E3623))
-                    drawPath(lowerRoof, Color(0xFFFFD166), style = Stroke(width = max(1.5f, z * 0.06f)))
+                    drawPath(scratchPath, Color(0xFF9E3623))
+                    drawPath(scratchPath, Color(0xFFFFD166), style = Stroke(width = max(1.5f, z * 0.06f)))
                     // Bumbung tingkat atas (mahkota emas Nusantara)
-                    val upperRoof = Path().apply {
+                    scratchPath.apply {
+                        reset()
                         moveTo(p.x, p.y - z * 1.48f)
                         lineTo(p.x - z * 0.86f, p.y - z * 0.84f)
                         lineTo(p.x + z * 0.86f, p.y - z * 0.84f)
                         close()
                     }
-                    drawPath(upperRoof, Color(0xFFB8432A))
-                    drawPath(upperRoof, Color(0xFFFFD700), style = Stroke(width = max(1.8f, z * 0.075f)))
+                    drawPath(scratchPath, Color(0xFFB8432A))
+                    drawPath(scratchPath, Color(0xFFFFD700), style = Stroke(width = max(1.8f, z * 0.075f)))
                     // Puncak kubah emas
                     drawCircle(Color(0xFFFFD700), radius = max(2.2f, z * 0.13f), center = Offset(p.x, p.y - z * 1.50f))
                     // Gerbang pintu utama + 2 tingkap emas
@@ -1098,14 +1130,15 @@ fun WorldCanvas(
                 StructureType.PONDOK_SINGGAH -> {
                     drawOval(Color(0x36000000), Offset(p.x - z * 0.68f, p.y + z * 0.16f), Size(z * 1.36f, z * 0.48f))
                     drawRoundRect(Color(0xFF795548), Offset(p.x - z * 0.55f, p.y - z * 0.25f), Size(z * 1.10f, z * 0.66f), CornerRadius(z * 0.08f, z * 0.08f))
-                    val wRoof = Path().apply {
+                    scratchPath.apply {
+                        reset()
                         moveTo(p.x, p.y - z * 0.78f)
                         lineTo(p.x - z * 0.72f, p.y - z * 0.18f)
                         lineTo(p.x + z * 0.72f, p.y - z * 0.18f)
                         close()
                     }
-                    drawPath(wRoof, Color(0xFF2E7D32))
-                    drawPath(wRoof, Color(0xFFFFD166), style = Stroke(width = max(1.3f, z * 0.06f)))
+                    drawPath(scratchPath, Color(0xFF2E7D32))
+                    drawPath(scratchPath, Color(0xFFFFD166), style = Stroke(width = max(1.3f, z * 0.06f)))
                     val lampPos = Offset(p.x + z * 0.46f, p.y + z * 0.06f)
                     drawCircle(Color(0xFFFFD54F), radius = max(1.8f, z * 0.10f), center = lampPos)
                     if (nightNow) {
@@ -1174,14 +1207,15 @@ fun WorldCanvas(
                 StructureType.MONUMEN_DINASTI -> {
                     drawOval(Color(0x44000000), Offset(p.x - z * 0.78f, p.y + z * 0.18f), Size(z * 1.56f, z * 0.58f))
                     drawRect(Color(0xFFB0BEC5), topLeft = Offset(p.x - z * 0.64f, p.y + z * 0.08f), size = Size(z * 1.28f, z * 0.36f))
-                    val obelisk = Path().apply {
+                    scratchPath.apply {
+                        reset()
                         moveTo(p.x, p.y - z * 1.48f)
                         lineTo(p.x - z * 0.34f, p.y + z * 0.14f)
                         lineTo(p.x + z * 0.34f, p.y + z * 0.14f)
                         close()
                     }
-                    drawPath(obelisk, Color(0xFFECEFF1))
-                    drawPath(obelisk, Color(0xFFFFD166), style = Stroke(width = max(1.5f, z * 0.07f)))
+                    drawPath(scratchPath, Color(0xFFECEFF1))
+                    drawPath(scratchPath, Color(0xFFFFD166), style = Stroke(width = max(1.5f, z * 0.07f)))
                     drawCircle(Color(0xFFFFD700), radius = max(2.2f, z * 0.16f), center = Offset(p.x, p.y - z * 1.48f))
                     if (nightNow) {
                         drawCircle(
@@ -1255,7 +1289,8 @@ fun WorldCanvas(
         }
 
         // 5. Figura Mini Settler Hidup (LOD pantas bila zoom jauh; perincian penuh bila zoom >= 22f)
-        val visibleCloseUpSettlers = if (z >= 65f) ArrayList<Pair<Settler, Offset>>() else null
+        scratchCloseUpSettlers.clear()
+        val visibleCloseUpSettlers = if (z >= 65f) scratchCloseUpSettlers else null
         val detailedSettlers = z >= 22f
         for (s in engine.settlers) {
             if (s.x < minGx - 2 || s.x > maxGx + 2 || s.y < minGy - 2 || s.y > maxGy + 2) continue
@@ -1402,14 +1437,15 @@ fun WorldCanvas(
 
             // Badan & Pakaian (Beza jelas: Kain/Tunik kembang Perempuan vs Tunik tegap Lelaki)
             if (isFemale) {
-                val dress = Path().apply {
+                scratchPath.apply {
+                        reset()
                     moveTo(p.x - zs * 0.19f, p.y - zs * 0.12f + bob)
                     lineTo(p.x + zs * 0.19f, p.y - zs * 0.12f + bob)
                     lineTo(p.x + zs * 0.33f, p.y + zs * 0.24f + bob)
                     lineTo(p.x - zs * 0.33f, p.y + zs * 0.24f + bob)
                     close()
                 }
-                drawPath(dress, Color(s.clothesColorHex))
+                drawPath(scratchPath, Color(s.clothesColorHex))
                 drawCircle(Color(s.clothesColorHex), radius = zs * 0.21f, center = Offset(p.x, p.y - zs * 0.04f + bob))
                 drawCircle(Color(0x28FFFFFF), radius = zs * 0.11f, center = Offset(p.x - zs * 0.06f, p.y - zs * 0.07f + bob))
                 // Selempang / bengkung pinggang lembut
@@ -1605,7 +1641,8 @@ fun WorldCanvas(
             // Mahkota emas 3 bucu untuk Tetua Kampung
             if (s.isChief) {
                 val cy = p.y - zs * (if (isFemale) 0.54f else 0.46f) + bob
-                val crown = Path().apply {
+                scratchPath.apply {
+                        reset()
                     moveTo(p.x - zs * 0.14f, cy)
                     lineTo(p.x - zs * 0.15f, cy - zs * 0.15f)
                     lineTo(p.x - zs * 0.05f, cy - zs * 0.07f)
@@ -1615,7 +1652,7 @@ fun WorldCanvas(
                     lineTo(p.x + zs * 0.14f, cy)
                     close()
                 }
-                drawPath(crown, Color(0xFFFFD700))
+                drawPath(scratchPath, Color(0xFFFFD700))
             }
 
             // Alat di tangan (ikut ayunan lengan kanan + obor bercahaya di malam hari)
@@ -1685,14 +1722,14 @@ fun WorldCanvas(
                     val tw = settlerTagTextPaint.measureText(tag)
                     val padX = 12f
                     val topY = anchor.y - boxH - 6f
-                    val rect = RectF(anchor.x - tw / 2f - padX, topY, anchor.x + tw / 2f + padX, topY + boxH)
+                    scratchRectF.set(anchor.x - tw / 2f - padX, topY, anchor.x + tw / 2f + padX, topY + boxH)
                     settlerTagBorderPaint.color = when {
-                        s.id == selectedSettlerId -> android.graphics.Color.parseColor("#EEFFD166")
-                        s.isChief -> android.graphics.Color.parseColor("#BBFFD700")
-                        else -> android.graphics.Color.parseColor("#55FFFFFF")
+                        s.id == selectedSettlerId -> tagBorderSelected
+                        s.isChief -> tagBorderChief
+                        else -> tagBorderNormal
                     }
-                    native.drawRoundRect(rect, 14f, 14f, settlerTagBgPaint)
-                    native.drawRoundRect(rect, 14f, 14f, settlerTagBorderPaint)
+                    native.drawRoundRect(scratchRectF, 14f, 14f, settlerTagBgPaint)
+                    native.drawRoundRect(scratchRectF, 14f, 14f, settlerTagBorderPaint)
                     native.drawText(tag, anchor.x, topY + boxH - 10f, settlerTagTextPaint)
                 }
             }
@@ -1761,21 +1798,31 @@ fun WorldCanvas(
             )
         }
 
-        // 6B. Lapisan Peta Haba (Heatmaps: Subur / Denai / Hubungan)
+        // Indeks kerajaan O(1) untuk peta haba & label kampung
+        scratchKingdomById.clear()
+        for (k in engine.kingdoms) scratchKingdomById[k.id] = k
+
+        // 6B. Lapisan Peta Haba (Heatmaps: Subur / Denai / Hubungan / Wilayah berkabus)
         if (overlayMode != MapOverlayMode.NORMAL) {
-            drawHeatmapOverlay(engine, overlayMode, minGx, maxGx, minGy, maxGy, z, ::toScreen)
+            drawHeatmapOverlay(engine, overlayMode, minGx, maxGx, minGy, maxGy, z, scratchKingdomById, ::toScreen)
         }
 
-        // 7. Label Nama Kampung di atas peta (Dark Glass capsule)
-        if (showVillageLabels) {
+        // 7. Label Nama Kampung di atas peta (1 laluan kira populasi + kitar semula RectF)
+        if (showVillageLabels && engine.villages.isNotEmpty()) {
+            scratchVillagePop.clear()
+            for (s in engine.settlers) {
+                if (s.isAlive) {
+                    scratchVillagePop[s.villageId] = (scratchVillagePop[s.villageId] ?: 0) + 1
+                }
+            }
             drawIntoCanvas { canvas ->
                 val native = canvas.nativeCanvas
                 for (v in engine.villages) {
                     val p = toScreen(v.centerX, v.centerY)
                     if (p.x < -180f || p.x > size.width + 180f || p.y < -100f || p.y > size.height + 100f) continue
-                    val popCount = engine.settlers.count { it.isAlive && it.villageId == v.id }
+                    val popCount = scratchVillagePop[v.id] ?: 0
                     val fest = if (v.festivalTimer > 0f) " 🎉" else ""
-                    val kingdom = v.kingdomId?.let { kid -> engine.kingdoms.firstOrNull { it.id == kid } }
+                    val kingdom = v.kingdomId?.let { kid -> scratchKingdomById[kid] }
                     val isCapital = kingdom != null && kingdom.capitalVillageId == v.id
                     val iconPrefix = if (isCapital) "👑" else "🏕️"
                     val label = "$iconPrefix ${v.name} ($popCount)$fest"
@@ -1783,10 +1830,10 @@ fun WorldCanvas(
                     val padX = 18f
                     val boxH = 44f
                     val topY = p.y - min(170f, max(32f, z * 1.9f)) - boxH
-                    val rect = RectF(p.x - textW / 2f - padX, topY, p.x + textW / 2f + padX, topY + boxH)
+                    scratchRectF.set(p.x - textW / 2f - padX, topY, p.x + textW / 2f + padX, topY + boxH)
                     labelBorderPaint.color = villageBorderAndroidColor(v.id)
-                    native.drawRoundRect(rect, 18f, 18f, labelBgPaint)
-                    native.drawRoundRect(rect, 18f, 18f, labelBorderPaint)
+                    native.drawRoundRect(scratchRectF, 18f, 18f, labelBgPaint)
+                    native.drawRoundRect(scratchRectF, 18f, 18f, labelBorderPaint)
                     native.drawText(label, p.x, topY + 30f, labelTextPaint)
                 }
             }
@@ -1996,6 +2043,7 @@ private fun DrawScope.drawHeatmapOverlay(
     minGy: Int,
     maxGy: Int,
     z: Float,
+    kingdomById: Map<Int, KingdomInfo>,
     toScreen: (Float, Float) -> Offset
 ) {
     val n = engine.gridSize
@@ -2091,7 +2139,7 @@ private fun DrawScope.drawHeatmapOverlay(
             drawRect(Color(0x55080F14), size = size)
             for (v in engine.villages) {
                 val p = toScreen(v.centerX, v.centerY)
-                val k = v.kingdomId?.let { kid -> engine.kingdoms.firstOrNull { it.id == kid } }
+                val k = v.kingdomId?.let { kid -> kingdomById[kid] }
                 val baseCol = if (k != null) Color(k.colorHex) else villageAccentColor(v.id)
                 val rad = if (k != null && k.capitalVillageId == v.id) z * 22f else z * 16f
                 drawCircle(baseCol.copy(alpha = 0.22f), radius = rad, center = p)
@@ -2106,12 +2154,15 @@ private fun DrawScope.drawHeatmapOverlay(
                     }
                 }
             }
+            // Kabus Penerokaan: hanya lukis tapak misteri & sarang yang sudah dikesan peneroka
             for (site in engine.mysterySites) {
+                if (!site.discovered && site.knownByVillagesMask == 0) continue
                 val p = toScreen(site.x, site.y)
                 val col = if (site.discovered) Color(0xAA69F0AE) else Color(0xCCCE93D8)
                 drawCircle(col, radius = z * 3.0f, center = p, style = Stroke(width = 2.5f))
             }
             for (den in engine.predatorDens) {
+                if (den.discoveredMask == 0) continue
                 val p = toScreen(den.x, den.y)
                 drawCircle(Color(0xCCFF5252), radius = z * 3.0f, center = p, style = Stroke(width = 2.5f))
             }

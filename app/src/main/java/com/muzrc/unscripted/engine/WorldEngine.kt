@@ -1881,8 +1881,8 @@ class WorldEngine(
         }
         temperatureC = if (isNight()) baseTemp - 6 else baseTemp
 
-        // Risiko Kebakaran Padang (Wildfire) masa Kemarau Terik (aktif bermula Tahun 3)
-        if (currentYear >= 3 && currentWeather == WeatherType.KEMARAU_TERIK && wildfires.size < 4 && cryptoRng.nextInt(100) < 13) {
+        // Risiko Kebakaran Padang (Wildfire) organik apabila cuaca kemarau terik (tiada kunci tahun tetap)
+        if (currentWeather == WeatherType.KEMARAU_TERIK && wildfires.size < 4 && cryptoRng.nextInt(100) < 13) {
             val drySpot = resources.filter { it.type == ResourceType.RUMPUT_KERING || it.type == ResourceType.POKOK_BALAK }.randomOrNull()
             if (drySpot != null) {
                 wildfires.add(FireSpot(nextEntityId++, drySpot.x, drySpot.y, 100f, 34f))
@@ -1932,26 +1932,17 @@ class WorldEngine(
         val sickCount = settlers.count { it.isAlive && (it.ailment != AilmentType.NONE || it.health < 70f) }
         val healWeight = if (sickCount >= 2 || currentSeason == Season.KEMARAU) 26 else 12
         pool.add(WorldEventType.HUJAN_PENAWAR to healWeight)
-        if (villages.isNotEmpty() && currentYear >= 2) {
-            pool.add(WorldEventType.NOMAD_ASING to 16)
+        // --- CALON BENCANA ORGANIK (tiada kunci tahun tetap — ikut musim & cuaca sebenar) ---
+        val disasterMult = if (config.weatherPreset == WeatherPreset.EKSTREM) 2 else 1
+        if (currentWeather == WeatherType.HUJAN || currentSeason == Season.MONSUN) {
+            pool.add(WorldEventType.BANJIR_KILAT to (16 * disasterMult))
         }
-
-        // --- CALON BENCANA (Hanya bermula Tahun 2+, dan tidak melampau bila populasi kecil) ---
-        val allowDisasters = currentYear >= 2 && settlers.size >= 6
-        if (allowDisasters) {
-            val disasterMult = if (config.weatherPreset == WeatherPreset.EKSTREM) 2 else 1
-            if (currentWeather == WeatherType.HUJAN || currentSeason == Season.MONSUN) {
-                pool.add(WorldEventType.BANJIR_KILAT to (16 * disasterMult))
-            }
-            if (currentWeather == WeatherType.BERANGIN || currentWeather == WeatherType.HUJAN) {
-                pool.add(WorldEventType.RIBUT_TAUFAN to (15 * disasterMult))
-            }
-            if (currentYear >= 3) {
-                pool.add(WorldEventType.GEMPA_BUMI to (9 * disasterMult))
-            }
-            if (currentSeason == Season.KEMARAU || currentWeather == WeatherType.KEMARAU_TERIK) {
-                pool.add(WorldEventType.SERANGAN_BELALANG to (16 * disasterMult))
-            }
+        if (currentWeather == WeatherType.BERANGIN || currentWeather == WeatherType.HUJAN) {
+            pool.add(WorldEventType.RIBUT_TAUFAN to (15 * disasterMult))
+        }
+        pool.add(WorldEventType.GEMPA_BUMI to (9 * disasterMult))
+        if (currentSeason == Season.KEMARAU || currentWeather == WeatherType.KEMARAU_TERIK) {
+            pool.add(WorldEventType.SERANGAN_BELALANG to (16 * disasterMult))
         }
 
         if (pool.isEmpty()) return
@@ -2934,8 +2925,8 @@ class WorldEngine(
                         }
                     }
                 }
-                if (s.thirst >= 76f) {
-                    s.thirst = (s.thirst - 30f).coerceAtLeast(15f)
+                if (s.thirst >= 70f && s.countItem(ItemType.KENDI_AIR) > 0) {
+                    s.thirst = (s.thirst - 45f).coerceAtLeast(10f)
                 }
             }
 
@@ -3018,6 +3009,9 @@ class WorldEngine(
                         val idx = gy * nGrid + gx
                         if (footpaths[idx] < 95 && cryptoRng.nextInt(6) == 0) {
                             footpaths[idx] = (footpaths[idx] + 1).toByte()
+                        }
+                        if (cryptoRng.nextInt(4) == 0) {
+                            scanOrganicSightKotlin(s)
                         }
                     }
                     0 -> {
@@ -3148,6 +3142,9 @@ class WorldEngine(
                         if (cryptoRng.nextInt(6) == 0) {
                             footpaths[idx] = (footpaths[idx] + 1).toByte()
                         }
+                    }
+                    if (cryptoRng.nextInt(4) == 0) {
+                        scanOrganicSightKotlin(s)
                     }
                 } else {
                     // Cuba gelongsor sepanjang tebing kering atau hentikan jika tiada jambatan lengkap
@@ -3280,11 +3277,22 @@ class WorldEngine(
                 val v = villages.firstOrNull { it.id == s.villageId }
                 val anchorX = v?.centerX ?: s.x
                 val anchorY = v?.centerY ?: s.y
+                // 100% Unscripted: hanya bina jika perintis betul-betul ada bahan fizikal dalam beg
                 if (countStructuresInVillage(s.villageId, StructureType.UNGGUN_API) == 0) {
-                    val (fx, fy) = findOrganizedBuildSpot(StructureType.UNGGUN_API, s.villageId, s.iq, anchorX, anchorY)
-                    spawnStructure(StructureType.UNGGUN_API, fx, fy, s)
-                    val (hx, hy) = findOrganizedBuildSpot(StructureType.PONDOK_DAUN, s.villageId, s.iq, anchorX, anchorY)
-                    spawnStructure(StructureType.PONDOK_DAUN, hx, hy, s)
+                    val fireLaw = CraftRules.structureLaws.firstOrNull { it.output == StructureType.UNGGUN_API }
+                    if (fireLaw != null && CraftRules.canBuild(s, fireLaw)) {
+                        val (fx, fy) = findOrganizedBuildSpot(StructureType.UNGGUN_API, s.villageId, s.iq, anchorX, anchorY)
+                        CraftRules.consumeForStructure(s, fireLaw)
+                        spawnStructure(StructureType.UNGGUN_API, fx, fy, s)
+                    }
+                }
+                if (countAllHousesInVillage(s.villageId) == 0) {
+                    val hutLaw = CraftRules.structureLaws.firstOrNull { it.output == StructureType.PONDOK_DAUN }
+                    if (hutLaw != null && CraftRules.canBuild(s, hutLaw)) {
+                        val (hx, hy) = findOrganizedBuildSpot(StructureType.PONDOK_DAUN, s.villageId, s.iq, anchorX, anchorY)
+                        CraftRules.consumeForStructure(s, hutLaw)
+                        spawnStructure(StructureType.PONDOK_DAUN, hx, hy, s)
+                    }
                 }
                 s.morale = (s.morale + 15f).coerceAtMost(100f)
                 s.thoughtText = trBg("Arrived at ${getVillageName(s.villageId)}! Lighting the new settlement hearth.", "Tiba di ${getVillageName(s.villageId)}! Menyalakan unggun penempatan baharu.")
@@ -5096,18 +5104,42 @@ class WorldEngine(
         return bestSpot
     }
 
-    fun findFertileMigrationSpot(avoidX: Float, avoidY: Float, minDistance: Float): Pair<Float, Float>? {
-        val n = gridSize
-        for (attempt in 0..80) {
-            val rx = 14 + cryptoRng.nextInt(max(1, n - 28))
-            val ry = 14 + cryptoRng.nextInt(max(1, n - 28))
-            if (terrain[ry * n + rx] != 2.toByte()) continue
-            val (dryX, dryY) = findNearestDryBuildSpot(rx.toFloat(), ry.toFloat())
-            if (hypot(dryX - avoidX, dryY - avoidY) >= minDistance) {
-                return dryX to dryY
+    private fun scanOrganicSightKotlin(s: Settler) {
+        val vBit = 1 shl ((s.villageId - 1).coerceAtLeast(0) and 31)
+        val sightR = if (s.traits.contains(Trait.INGIN_TAHU) || s.curiosity >= 70f) 16f else 11.5f
+        val sightR2 = sightR * sightR
+        for (site in mysterySites) {
+            if ((site.knownByVillagesMask and vBit) != 0) continue
+            val dx = site.x - s.x
+            val dy = site.y - s.y
+            if (dx * dx + dy * dy <= sightR2) {
+                site.knownByVillagesMask = site.knownByVillagesMask or vBit
+                logLive(
+                    currentYear, currentDay,
+                    trBg(
+                        "🗺️ ${s.displayName} spotted an unexplored ${site.type.label} while roaming!",
+                        "🗺️ ${s.displayName} ternampak ${site.type.label} yang belum diteroka ketika merantau!"
+                    ),
+                    site.x, site.y, 6
+                )
             }
         }
-        return null
+        for (den in predatorDens) {
+            if ((den.discoveredMask and vBit) != 0) continue
+            val dx = den.x - s.x
+            val dy = den.y - s.y
+            if (dx * dx + dy * dy <= sightR2) {
+                den.discoveredMask = den.discoveredMask or vBit
+                logLive(
+                    currentYear, currentDay,
+                    trBg(
+                        "⚠️ ${s.displayName} spotted a hidden Predator Den in the forest!",
+                        "⚠️ ${s.displayName} menemui lokasi Sarang Pemangsa tersembunyi di hutan!"
+                    ),
+                    den.x, den.y, 6
+                )
+            }
+        }
     }
 
     /**

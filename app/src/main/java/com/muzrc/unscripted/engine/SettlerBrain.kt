@@ -689,16 +689,16 @@ class SettlerBrain(private val rng: FastRng) {
                 law.output in LIST_UPGRADE_HOUSES &&
                     world.findUpgradeableHouse(refX, refY, law.output, 34f) != null
             }
-            val hasTierUpgrade = buildable.any { it.minStage.stageNumber >= 4 } || houseUpgradeOptions.isNotEmpty()
+            val hasTierUpgrade = buildable.any { it.minIq >= 60 } || houseUpgradeOptions.isNotEmpty()
             val urgentReforest = localTrees < 8 && buildable.any { it.output == StructureType.SEMAIAN_POKOK }
             val weight = (if (hasTierUpgrade || urgentReforest) 52 else 36) + settler.iq / 2
             candidates.add(weight.coerceAtLeast(15) to {
                 val saplingLaw = if (urgentReforest) buildable.firstOrNull { it.output == StructureType.SEMAIAN_POKOK } else null
-                val tierPriority = buildable.filter { it.minStage.stageNumber >= 4 }
+                val highIqPriority = buildable.filter { it.minIq >= 60 }
                 val pool = when {
                     saplingLaw != null && rng.nextInt(100) < 55 -> listOf(saplingLaw)
                     houseUpgradeOptions.isNotEmpty() && rng.nextInt(100) < 62 -> houseUpgradeOptions
-                    tierPriority.isNotEmpty() && rng.nextInt(100) < 65 -> tierPriority
+                    highIqPriority.isNotEmpty() && rng.nextInt(100) < 65 -> highIqPriority
                     else -> buildable
                 }
                 val chosen = pool[rng.nextInt(pool.size)]
@@ -853,26 +853,27 @@ class SettlerBrain(private val rng: FastRng) {
             })
         }
 
-        // E3. Misi Ekspedisi Peneroka ke Tapak Misteri di hujung peta (tiada had jarak!)
+        // E3. Misi Ekspedisi Peneroka ke Tapak Misteri YANG SUDAH DIKESAN (tiada GPS ghaib & tiada makanan percuma)
+        val vBit = 1 shl ((settler.villageId - 1).coerceAtLeast(0) and 31)
         val activeExplorers = world.settlers.count { it.isAlive && it.currentAction == ActionType.EKSPEDISI }
         if (activeExplorers < 3 &&
             settler.ageYears >= world.config.adultAge &&
             !settler.isChief &&
             settler.pregnancyTimer < 0f &&
             settler.health > 75f &&
-            settler.hunger < 55f &&
-            settler.thirst < 55f &&
-            settler.energy > 55f
+            settler.hunger < 50f &&
+            settler.thirst < 50f &&
+            settler.energy > 55f &&
+            settler.totalFoodInBag() >= 1
         ) {
             val hasBoat = world.hasRiverTransport(settler)
             val targetSite = world.mysterySites
-                .filter { !it.discovered && world.canReach(settler.x, settler.y, it.x, it.y, hasBoat) }
+                .filter { !it.discovered && (it.knownByVillagesMask and vBit) != 0 && world.canReach(settler.x, settler.y, it.x, it.y, hasBoat) }
                 .minByOrNull { hypot(it.x - settler.x, it.y - settler.y) }
             if (targetSite != null) {
                 val isExplorerType = settler.traits.contains(Trait.INGIN_TAHU) || settler.traits.contains(Trait.BERANI) || settler.iq >= 64
                 val expWeight = if (isExplorerType) 34 else 14
                 candidates.add(expWeight to {
-                    if (settler.totalFoodInBag() < 2) settler.addItem(ItemType.DAGING_SALAI, 2)
                     settler.expeditionSiteId = targetSite.id
                     settler.currentAction = ActionType.EKSPEDISI
                     settler.targetX = targetSite.x
@@ -895,11 +896,10 @@ class SettlerBrain(private val rng: FastRng) {
         ) {
             val hasBoat = world.hasRiverTransport(settler)
             val den = world.predatorDens
-                .filter { world.canReach(settler.x, settler.y, it.x, it.y, hasBoat) }
+                .filter { (it.discoveredMask and vBit) != 0 && world.canReach(settler.x, settler.y, it.x, it.y, hasBoat) }
                 .minByOrNull { hypot(it.x - settler.x, it.y - settler.y) }
             if (den != null && hypot(den.x - settler.x, den.y - settler.y) <= 130f) {
                 candidates.add(22 to {
-                    if (settler.totalFoodInBag() < 2) settler.addItem(ItemType.DAGING_SALAI, 1)
                     settler.targetDenId = den.id
                     settler.currentAction = ActionType.SERANG_SARANG
                     settler.targetX = den.x
