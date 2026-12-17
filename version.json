@@ -1,10 +1,10 @@
 {
-  "versionCode": 105,
-  "versionName": "1.0.5",
-  "latestVersion": "1.0.5",
-  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.5/Unscripted-v1.0.5-signed.apk",
-  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.5/Unscripted-v1.0.5-signed.apk",
-  "size": 2255222,
-  "releaseNotes": "- Sistem kecerdasan buatan penduduk telah dinaik taraf sepenuhnya untuk memberikan tindak balas yang lebih bijak dan realistik dalam dunia simulasi.\n- Diperkenalkan 7 meter baharu untuk memantau status dan keperluan penduduk dengan lebih terperinci.\n- Sistem pertempuran kini lebih lancar dan dinamik.\n- Ciri penerokaan dunia kini berfungsi sepenuhnya tanpa pergantungan pada sistem GPS.",
+  "versionCode": 107,
+  "versionName": "1.0.7",
+  "latestVersion": "1.0.7",
+  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.7/Unscripted-v1.0.7-signed.apk",
+  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.7/Unscripted-v1.0.7-signed.apk",
+  "size": 2402678,
+  "releaseNotes": "- Pengaktifan enjin simulasi teras baru untuk dunia yang lebih lancar dan berresponsif.\n- Penambahbaikan sistem sosial dan genetik watak bagi menjadikan interaksi dalam tamadun lebih mendalam.\n- Pengenalan sistem politik dan peringkat tamadun (CivStage) dua hala untuk dinamik pemerintahan yang lebih realistik.\n- Pemerkasaan kecerdasan buatan dan pemikiran penduduk dalam membuat keputusan harian.",
   "updatedAt": "2026-12-17"
 }
