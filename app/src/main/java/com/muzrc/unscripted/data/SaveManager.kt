@@ -3,6 +3,7 @@ package com.muzrc.unscripted.data
 import android.content.Context
 import android.net.Uri
 import com.muzrc.unscripted.engine.WorldEngine
+import com.muzrc.unscripted.i18n.trBg
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -127,13 +128,15 @@ class SaveManager(private val context: Context) {
     suspend fun listSlots(): List<SaveSlotMeta> = withContext(Dispatchers.IO) {
         val ids = listOf("autosave_a", "autosave_b", "slot_1", "slot_2", "slot_3", "slot_4")
         val fmt = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
+        val emptyWord = trBg("Empty", "Kosong")
+        val corruptWord = trBg("Corrupted", "Rosak")
         ids.map { id ->
             val file = slotFile(id)
             if (!file.exists()) {
                 val label = when (id) {
-                    "autosave_a" -> "Auto-Save A (Kosong)"
-                    "autosave_b" -> "Auto-Save B (Kosong)"
-                    else -> "Slot ${id.removePrefix("slot_")} (Kosong)"
+                    "autosave_a" -> "Auto-Save A ($emptyWord)"
+                    "autosave_b" -> "Auto-Save B ($emptyWord)"
+                    else -> "Slot ${id.removePrefix("slot_")} ($emptyWord)"
                 }
                 SaveSlotMeta(id, label, 0, 0, "-", "-", "-", false)
             } else {
@@ -152,7 +155,7 @@ class SaveManager(private val context: Context) {
                         exists = true
                     )
                 }.getOrElse {
-                    SaveSlotMeta(id, "$id (Rosak)", 0, 0, "-", "-", "-", false)
+                    SaveSlotMeta(id, "$id ($corruptWord)", 0, 0, "-", "-", "-", false)
                 }
             }
         }

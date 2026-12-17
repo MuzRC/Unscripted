@@ -22,7 +22,11 @@ import com.muzrc.unscripted.BuildConfig
 import com.muzrc.unscripted.data.SaveSlotMeta
 import com.muzrc.unscripted.data.UserSettings
 import com.muzrc.unscripted.engine.*
+import com.muzrc.unscripted.i18n.*
 import com.muzrc.unscripted.update.UpdateInfo
+
+private const val DEFAULT_WORLD_MS = "Tamadun Perintis"
+private const val DEFAULT_WORLD_EN = "Pioneer Civilization"
 
 @Composable
 fun SetupScreen(
@@ -40,9 +44,26 @@ fun SetupScreen(
     onManualCheckUpdate: () -> Unit,
     onStartUpdate: (UpdateInfo) -> Unit
 ) {
-    var config by remember { mutableStateOf(initialConfig) }
-    var activeTab by remember { mutableIntStateOf(0) } // 0=Mula, 1=Muat Dunia, 2=Tetapan
+    var config by remember {
+        mutableStateOf(
+            if (settings.language == AppLanguage.EN && initialConfig.worldName == DEFAULT_WORLD_MS) {
+                initialConfig.copy(worldName = DEFAULT_WORLD_EN)
+            } else {
+                initialConfig
+            }
+        )
+    }
+    var activeTab by remember { mutableIntStateOf(0) } // 0=Start, 1=Load World, 2=Settings
     var showCustomNames by remember { mutableStateOf(false) }
+
+    // Selaraskan nama tamadun lalai apabila pengguna menukar bahasa
+    LaunchedEffect(settings.language) {
+        if (settings.language == AppLanguage.EN && config.worldName == DEFAULT_WORLD_MS) {
+            config = config.copy(worldName = DEFAULT_WORLD_EN)
+        } else if (settings.language == AppLanguage.MS && config.worldName == DEFAULT_WORLD_EN) {
+            config = config.copy(worldName = DEFAULT_WORLD_MS)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -55,7 +76,7 @@ fun SetupScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Header Ringkas
+        // Header Ringkas + Butang Tukar Bahasa Pantas (EN / BM)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -63,7 +84,7 @@ fun SetupScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "UNSCRIPTED",
                     color = Color(0xFFE8F5E9),
@@ -72,20 +93,45 @@ fun SetupScreen(
                     letterSpacing = 2.sp
                 )
                 Text(
-                    text = "Simulasi Tamadun Tanpa Skrip • v${BuildConfig.VERSION_NAME}",
+                    text = tr(
+                        "Unscripted Civilization Simulation • v${BuildConfig.VERSION_NAME}",
+                        "Simulasi Tamadun Tanpa Skrip • v${BuildConfig.VERSION_NAME}"
+                    ),
                     color = Color(0xFF9BB2A3),
                     fontSize = 11.sp
                 )
             }
-            if (updateInfo != null) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val nextLang = if (settings.language == AppLanguage.EN) AppLanguage.MS else AppLanguage.EN
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF2E7D32))
-                        .clickable { activeTab = 2 }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .background(Color(0xFF1D2E25))
+                        .border(1.dp, Color(0x55FFD166), RoundedCornerShape(10.dp))
+                        .clickable { onUpdateSettings(settings.copy(language = nextLang)) }
+                        .padding(horizontal = 9.dp, vertical = 6.dp)
                 ) {
-                    Text("⬆️ v${updateInfo.versionName}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    val flag = if (settings.language == AppLanguage.EN) "🇬🇧" else "🇲🇾"
+                    Text(
+                        text = "$flag ${settings.language.shortLabel}",
+                        color = Color(0xFFFFD166),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                if (updateInfo != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF2E7D32))
+                            .clickable { activeTab = 2 }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text("⬆️ v${updateInfo.versionName}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
@@ -110,7 +156,10 @@ fun SetupScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            "Versi Baharu v${updateInfo.versionName} Tersedia!",
+                                            tr(
+                                                "New Version v${updateInfo.versionName} Available!",
+                                                "Versi Baharu v${updateInfo.versionName} Tersedia!"
+                                            ),
                                             color = Color(0xFFA5D6A7),
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.sp
@@ -126,7 +175,7 @@ fun SetupScreen(
                                         onClick = { onStartUpdate(updateInfo) },
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32), contentColor = Color.White, disabledContentColor = Color(0xAAFFFFFF))
                                     ) {
-                                        Text("Kemas Kini", fontSize = 11.sp)
+                                        Text(tr("Update", "Kemas Kini"), fontSize = 11.sp)
                                     }
                                 }
                             }
@@ -134,11 +183,11 @@ fun SetupScreen(
 
                         // 1. Identiti Dunia & Kod Seed
                         GlassCard {
-                            SectionTitle("1. Identiti Dunia & Peta")
+                            SectionTitle(tr("1. World Identity & Map", "1. Identiti Dunia & Peta"))
                             OutlinedTextField(
                                 value = config.worldName,
                                 onValueChange = { config = config.copy(worldName = it) },
-                                label = { Text("Nama Tamadun") },
+                                label = { Text(tr("Civilization Name", "Nama Tamadun")) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = glassFieldColors()
@@ -148,7 +197,7 @@ fun SetupScreen(
                                 OutlinedTextField(
                                     value = config.seed,
                                     onValueChange = { config = config.copy(seed = it) },
-                                    label = { Text("Kod Seed Peta") },
+                                    label = { Text(tr("Map Seed Code", "Kod Seed Peta")) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f),
                                     colors = glassFieldColors()
@@ -157,30 +206,35 @@ fun SetupScreen(
                                     onClick = { config = config.copy(seed = WorldConfig.generateRandomSeed()) },
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2B4136), contentColor = Color.White, disabledContentColor = Color(0xAAFFFFFF))
                                 ) {
-                                    Text("Rawak")
+                                    Text(tr("Random", "Rawak"))
                                 }
                             }
                             Spacer(Modifier.height(10.dp))
                             ChipSelector(
-                                title = "Saiz Peta",
+                                title = tr("Map Size", "Saiz Peta"),
                                 options = MapSizePreset.entries,
                                 selected = config.mapSize,
-                                labelOf = { it.label },
+                                labelOf = { it.localizedLabel() },
                                 onSelect = { config = config.copy(mapSize = it) }
                             )
                             Spacer(Modifier.height(8.dp))
                             ChipSelector(
-                                title = "Bentuk Muka Bumi",
+                                title = tr("Terrain Type", "Bentuk Muka Bumi"),
                                 options = TerrainPreset.entries,
                                 selected = config.terrainPreset,
-                                labelOf = { it.label },
+                                labelOf = { it.localizedLabel() },
                                 onSelect = { config = config.copy(terrainPreset = it) }
                             )
                         }
 
                         // 2. Kumpulan Perintis
                         GlassCard {
-                            SectionTitle("2. Kumpulan Perintis (${config.pioneerCount} Orang)")
+                            SectionTitle(
+                                tr(
+                                    "2. Pioneer Group (${config.pioneerCount} Settlers)",
+                                    "2. Kumpulan Perintis (${config.pioneerCount} Orang)"
+                                )
+                            )
                             Slider(
                                 value = config.pioneerCount.toFloat(),
                                 onValueChange = { config = config.copy(pioneerCount = it.toInt()) },
@@ -189,26 +243,26 @@ fun SetupScreen(
                                 colors = SliderDefaults.colors(thumbColor = Color(0xFFFFB74D), activeTrackColor = Color(0xFFFFB74D))
                             )
                             ChipSelector(
-                                title = "Taburan IQ",
+                                title = tr("IQ Distribution", "Taburan IQ"),
                                 options = IqDistribution.entries,
                                 selected = config.iqDistribution,
-                                labelOf = { it.label },
+                                labelOf = { it.localizedLabel() },
                                 onSelect = { config = config.copy(iqDistribution = it) }
                             )
                             Spacer(Modifier.height(8.dp))
                             ChipSelector(
-                                title = "Kecenderungan Sifat",
+                                title = tr("Trait Tendency", "Kecenderungan Sifat"),
                                 options = TraitBias.entries,
                                 selected = config.traitBias,
-                                labelOf = { it.label },
+                                labelOf = { it.localizedLabel() },
                                 onSelect = { config = config.copy(traitBias = it) }
                             )
                             Spacer(Modifier.height(8.dp))
                             ChipSelector(
-                                title = "Tema Nama Tamadun",
+                                title = tr("Civilization Naming Theme", "Tema Nama Tamadun"),
                                 options = NamingTheme.entries,
                                 selected = config.namingTheme,
-                                labelOf = { it.label },
+                                labelOf = { it.localizedLabel() },
                                 onSelect = { config = config.copy(namingTheme = it) }
                             )
                             Spacer(Modifier.height(6.dp))
@@ -217,7 +271,11 @@ fun SetupScreen(
                                 contentPadding = PaddingValues(0.dp)
                             ) {
                                 Text(
-                                    if (showCustomNames) "▲ Tutup Sunting Nama Perintis" else "✎ Sunting Nama Perintis (Pilihan)",
+                                    if (showCustomNames) {
+                                        tr("▲ Hide Pioneer Names", "▲ Tutup Sunting Nama Perintis")
+                                    } else {
+                                        tr("✎ Customize Pioneer Names (Optional)", "✎ Sunting Nama Perintis (Pilihan)")
+                                    },
                                     color = Color(0xFFFFD166),
                                     fontSize = 12.sp
                                 )
@@ -235,7 +293,14 @@ fun SetupScreen(
                                                 mutable[idx] = typed
                                                 config = config.copy(customPioneerNames = mutable)
                                             },
-                                            label = { Text("Perintis #${idx + 1} (kosong = auto)") },
+                                            label = {
+                                                Text(
+                                                    tr(
+                                                        "Pioneer #${idx + 1} (blank = auto)",
+                                                        "Perintis #${idx + 1} (kosong = auto)"
+                                                    )
+                                                )
+                                            },
                                             singleLine = true,
                                             modifier = Modifier.fillMaxWidth(),
                                             colors = glassFieldColors()
@@ -247,7 +312,17 @@ fun SetupScreen(
 
                         // 3. Bekalan Awal
                         GlassCard {
-                            SectionTitle("3. Bekalan Tools Awal (${if (config.startingTools.isEmpty()) "0 Barang - Tangan Kosong" else "${config.startingTools.size} dipilih"})")
+                            val supplyStatus = if (config.startingTools.isEmpty()) {
+                                tr("0 Items - Bare Hands", "0 Barang - Tangan Kosong")
+                            } else {
+                                tr("${config.startingTools.size} selected", "${config.startingTools.size} dipilih")
+                            }
+                            SectionTitle(
+                                tr(
+                                    "3. Starting Supplies ($supplyStatus)",
+                                    "3. Bekalan Tools Awal ($supplyStatus)"
+                                )
+                            )
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -263,7 +338,7 @@ fun SetupScreen(
                                             if (active) next.remove(tool) else next.add(tool)
                                             config = config.copy(startingTools = next)
                                         },
-                                        label = { Text(tool.label, fontSize = 12.sp) }
+                                        label = { Text(tool.localizedLabel(), fontSize = 12.sp) }
                                     )
                                 }
                             }
@@ -271,33 +346,36 @@ fun SetupScreen(
 
                         // 4. Alam, Cuaca & Skala Masa
                         GlassCard {
-                            SectionTitle("4. Alam, Cuaca & Skala Masa")
+                            SectionTitle(tr("4. Nature, Weather & Time Scale", "4. Alam, Cuaca & Skala Masa"))
                             ChipSelector(
-                                title = "Kitaran Cuaca",
+                                title = tr("Weather Cycle", "Kitaran Cuaca"),
                                 options = WeatherPreset.entries,
                                 selected = config.weatherPreset,
-                                labelOf = { it.label },
+                                labelOf = { it.localizedLabel() },
                                 onSelect = { config = config.copy(weatherPreset = it) }
                             )
                             Spacer(Modifier.height(8.dp))
                             ChipSelector(
-                                title = "Hidupan Liar",
+                                title = tr("Wildlife", "Hidupan Liar"),
                                 options = WildlifePreset.entries,
                                 selected = config.wildlifePreset,
-                                labelOf = { it.label },
+                                labelOf = { it.localizedLabel() },
                                 onSelect = { config = config.copy(wildlifePreset = it) }
                             )
                             Spacer(Modifier.height(8.dp))
                             ChipSelector(
-                                title = "Nisbah Tahun Simulasi (Dewasa: 16 Tahun)",
+                                title = tr(
+                                    "Simulation Year Ratio (Adult Age: 16)",
+                                    "Nisbah Tahun Simulasi (Dewasa: 16 Tahun)"
+                                ),
                                 options = listOf(12, 8, 4, 24),
                                 selected = config.daysPerYear,
                                 labelOf = {
                                     when (it) {
-                                        12 -> "1:12 (Default - Pantas)"
-                                        8 -> "1:8 (Lebih Pantas)"
-                                        4 -> "1:4 (Ultra Pantas)"
-                                        24 -> "1:24 (Klasik - 4 Musim)"
+                                        12 -> tr("1:12 (Default - Fast)", "1:12 (Default - Pantas)")
+                                        8 -> tr("1:8 (Faster)", "1:8 (Lebih Pantas)")
+                                        4 -> tr("1:4 (Ultra Fast)", "1:4 (Ultra Pantas)")
+                                        24 -> tr("1:24 (Classic - 4 Seasons)", "1:24 (Klasik - 4 Musim)")
                                         else -> "1:$it"
                                     }
                                 },
@@ -314,7 +392,7 @@ fun SetupScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE07A2F), contentColor = Color.White, disabledContentColor = Color(0xAAFFFFFF))
                         ) {
                             Text(
-                                text = "MULAKAN SIMULASI",
+                                text = tr("START SIMULATION", "MULAKAN SIMULASI"),
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.sp,
@@ -334,13 +412,18 @@ fun SetupScreen(
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("Muat & Sambung Dunia", color = Color(0xFFFFD166), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            tr("Load & Continue World", "Muat & Sambung Dunia"),
+                            color = Color(0xFFFFD166),
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                         OutlinedButton(
                             onClick = onImportFile,
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFFD166))
                         ) {
-                            Text("📂 Import Fail (.sav) Dari Storan Telefon")
+                            Text(tr("📂 Import File (.sav) From Phone Storage", "📂 Import Fail (.sav) Dari Storan Telefon"))
                         }
                         saveSlots.forEach { slot ->
                             Column(
@@ -364,19 +447,24 @@ fun SetupScreen(
                                     Text(slot.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White)
                                     if (slot.exists) {
                                         TextButton(onClick = { onDeleteSlot(slot.slotId) }) {
-                                            Text("Padam", color = Color(0xFFEF6C6C), fontSize = 11.sp)
+                                            Text(tr("Delete", "Padam"), color = Color(0xFFEF6C6C), fontSize = 11.sp)
                                         }
                                     }
                                 }
                                 if (slot.exists) {
+                                    val soulsWord = tr("Souls", "Jiwa")
                                     Text(
-                                        "${formatWorldYear(slot.year)} • ${slot.population} Jiwa • ${slot.civStageLabel}",
+                                        "${formatWorldYearLoc(slot.year)} • ${slot.population} $soulsWord • ${localizedStageFromCode(slot.civStageLabel)}",
                                         fontSize = 12.sp,
                                         color = Color(0xFFFFD166)
                                     )
-                                    Text("Disimpan: ${slot.savedAtText}", fontSize = 11.sp, color = Color(0xFF9BB2A3))
+                                    Text(
+                                        tr("Saved: ${slot.savedAtText}", "Disimpan: ${slot.savedAtText}"),
+                                        fontSize = 11.sp,
+                                        color = Color(0xFF9BB2A3)
+                                    )
                                 } else {
-                                    Text("Slot kosong", fontSize = 11.sp, color = Color(0xFF708578))
+                                    Text(tr("Empty slot", "Slot kosong"), fontSize = 11.sp, color = Color(0xFF708578))
                                 }
                             }
                         }
@@ -408,10 +496,11 @@ fun SetupScreen(
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            SetupNavTab("🏕️ Mula", activeTab == 0, Modifier.weight(1f)) { activeTab = 0 }
-            SetupNavTab("📂 Muat Dunia", activeTab == 1, Modifier.weight(1f)) { activeTab = 1 }
+            SetupNavTab(tr("🏕️ Start", "🏕️ Mula"), activeTab == 0, Modifier.weight(1f)) { activeTab = 0 }
+            SetupNavTab(tr("📂 Load World", "📂 Muat Dunia"), activeTab == 1, Modifier.weight(1f)) { activeTab = 1 }
+            val settingsLbl = tr("⚙️ Settings", "⚙️ Tetapan")
             SetupNavTab(
-                label = if (updateInfo != null) "⚙️ Tetapan •" else "⚙️ Tetapan",
+                label = if (updateInfo != null) "$settingsLbl •" else settingsLbl,
                 active = activeTab == 2,
                 modifier = Modifier.weight(1f)
             ) { activeTab = 2 }

@@ -1,6 +1,8 @@
 package com.muzrc.unscripted.data
 
 import android.content.Context
+import com.muzrc.unscripted.i18n.AppLanguage
+import com.muzrc.unscripted.i18n.AppLocale
 
 data class UserSettings(
     val isMuted: Boolean = false,
@@ -10,7 +12,8 @@ data class UserSettings(
     val showVillageLabels: Boolean = true,
     val autoSaveIntervalYears: Int = 3,
     val offlineCatchUp: Boolean = true,
-    val maxOfflineHours: Int = 48
+    val maxOfflineHours: Int = 48,
+    val language: AppLanguage = AppLanguage.EN
 )
 
 class AppPreferences(context: Context) {
@@ -30,6 +33,9 @@ class AppPreferences(context: Context) {
             }
         }
 
+        val loadedLang = AppLanguage.fromCode(prefs.getString("appLanguage", AppLanguage.EN.code))
+        AppLocale.setLanguage(loadedLang)
+
         return UserSettings(
             isMuted = prefs.getBoolean("isMuted", false),
             volumeScale = prefs.getFloat("volumeScale", 0.85f).coerceIn(0f, 1f),
@@ -40,11 +46,13 @@ class AppPreferences(context: Context) {
                 if (it in listOf(1, 3, 5)) it else 3
             },
             offlineCatchUp = prefs.getBoolean("offlineCatchUp", true),
-            maxOfflineHours = loadedMaxHours
+            maxOfflineHours = loadedMaxHours,
+            language = loadedLang
         )
     }
 
     fun save(settings: UserSettings) {
+        AppLocale.setLanguage(settings.language)
         prefs.edit()
             .putBoolean("isMuted", settings.isMuted)
             .putFloat("volumeScale", settings.volumeScale.coerceIn(0f, 1f))
@@ -54,6 +62,7 @@ class AppPreferences(context: Context) {
             .putInt("autoSaveIntervalYears", settings.autoSaveIntervalYears)
             .putBoolean("offlineCatchUp", settings.offlineCatchUp)
             .putInt("maxOfflineHours", settings.maxOfflineHours)
+            .putString("appLanguage", settings.language.code)
             .putBoolean("migrated_offline_48h_default", true)
             .apply()
     }

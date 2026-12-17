@@ -1,5 +1,9 @@
 package com.muzrc.unscripted
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import android.widget.Toast
@@ -24,22 +28,29 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.muzrc.unscripted.audio.SoundEngine
 import com.muzrc.unscripted.data.AppPreferences
 import com.muzrc.unscripted.data.SaveManager
 import com.muzrc.unscripted.data.SaveSlotMeta
 import com.muzrc.unscripted.data.UserSettings
 import com.muzrc.unscripted.engine.*
+import com.muzrc.unscripted.i18n.*
 import com.muzrc.unscripted.ui.*
 import com.muzrc.unscripted.update.UpdateCheckResult
 import com.muzrc.unscripted.update.UpdateChecker
+import com.muzrc.unscripted.update.UpdateDownloadService
+import com.muzrc.unscripted.update.UpdateDownloadState
+import com.muzrc.unscripted.update.UpdateDownloadStateHolder
 import com.muzrc.unscripted.update.UpdateInfo
+import com.muzrc.unscripted.update.UpdatePrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.hypot
 
 class MainActivity : ComponentActivity() {
@@ -52,7 +63,10 @@ class MainActivity : ComponentActivity() {
     private var offlineCatchUpEnabled = true
     private var isCatchingUpFlag = false
     private var pausedAtMs = 0L
+    private var skipNextPauseAutoSave = false
     private val pendingOfflineSignal = mutableStateOf<Pair<Long, Long>?>(null)
+    private val resumeUpdateTick = mutableLongStateOf(0L)
+    private val pendingDownloadAfterInstallPerm = mutableStateOf<UpdateInfo?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,6 +74,11 @@ class MainActivity : ComponentActivity() {
 
         appPrefs = AppPreferences(applicationContext)
         val savedSettings = appPrefs.load()
+        AppLocale.setLanguage(savedSettings.language)
+
+        UpdateDownloadService.ensureNotificationChannels(applicationContext)
+        UpdateChecker.cleanupAfterStartup(applicationContext)
+
         soundEngine.isMuted = savedSettings.isMuted
         soundEngine.volumeScale = savedSettings.volumeScale
         offlineCatchUpEnabled = savedSettings.offlineCatchUp
@@ -68,9 +87,14 @@ class MainActivity : ComponentActivity() {
         if (appPrefs.consumeOneTimeLegacySaveWipe()) {
             saveManager.deleteAllSaves()
         }
-        worldEngine = WorldEngine(WorldConfig(), soundEngine).apply {
+        val initialWorldCfg = WorldConfig(
+            worldName = if (savedSettings.language == AppLanguage.MS) "Tamadun Perintis" else "Pioneer Civilization"
+        )
+        worldEngine = WorldEngine(initialWorldCfg, soundEngine).apply {
             autoSaveIntervalYears = savedSettings.autoSaveIntervalYears
         }
+
+        handleUpdateLaunchIntent(intent)
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
@@ -79,8 +103,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleUpdateLaunchIntent(intent)
+    }
+
+    private fun handleUpdateLaunchIntent(launchIntent: Intent?) {
+        if (launchIntent?.getBooleanExtra(UpdateDownloadService.EXTRA_TRIGGER_INSTALL, false) == true) {
+            launchIntent.removeExtra(UpdateDownloadService.EXTRA_TRIGGER_INSTALL)
+            UpdatePrefs.setAutoTriggerOnResume(applicationContext, true)
+            resumeUpdateTick.longValue = System.nanoTime()
+        }
+    }
+
     override fun onPause() {
         super.onPause()
+        UpdateDownloadStateHolder.isAppInForeground = false
         soundEngine.setAppPaused(true)
         if (inSimulation) {
             if (offlineCatchUpEnabled && worldEngine.speedMultiplier > 0 && !isCatchingUpFlag) {
@@ -88,13 +127,20 @@ class MainActivity : ComponentActivity() {
             } else {
                 pausedAtMs = 0L
             }
-            bgScope.launch { saveManager.autoSave(worldEngine) }
+            if (skipNextPauseAutoSave) {
+                skipNextPauseAutoSave = false
+            } else {
+                bgScope.launch { saveManager.autoSave(worldEngine) }
+            }
         }
     }
 
     override fun onResume() {
         super.onResume()
+        UpdateDownloadStateHolder.isAppInForeground = true
+        UpdateDownloadService.clearReadyNotification(applicationContext)
         soundEngine.setAppPaused(false)
+        resumeUpdateTick.longValue = System.nanoTime()
         if (inSimulation && pausedAtMs > 0L) {
             val elapsedSec = ((System.currentTimeMillis() - pausedAtMs) / 1000L).coerceAtLeast(0L)
             pausedAtMs = 0L
@@ -122,9 +168,10 @@ class MainActivity : ComponentActivity() {
         var isCheckingUpdate by remember { mutableStateOf(false) }
         var updateStatusMessage by remember { mutableStateOf<String?>(null) }
         var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
-        var downloadingUpdate by remember { mutableStateOf(false) }
-        var downloadProgress by remember { mutableFloatStateOf(0f) }
-        var downloadText by remember { mutableStateOf("Memulakan muat turun...") }
+        val downloadState by UpdateDownloadStateHolder.state.collectAsState()
+        var hideDownloadModal by remember { mutableStateOf(false) }
+        var pendingDownloadAfterNotifPerm by remember { mutableStateOf<UpdateInfo?>(null) }
+        var hasRequestedNotifPerm by remember { mutableStateOf(false) }
 
         var frameTick by remember { mutableLongStateOf(0L) }
         var hudStats by remember { mutableStateOf(worldEngine.getHudStats()) }
@@ -138,29 +185,142 @@ class MainActivity : ComponentActivity() {
         var catchUpReport by remember { mutableStateOf<OfflineCatchUpReport?>(null) }
 
         val camera = remember { CameraState(125f, 125f, 26f) }
+        val isUpdateBlockingSim = downloadState is UpdateDownloadState.Verifying ||
+            downloadState is UpdateDownloadState.Staging
 
         fun applySettings(next: UserSettings) {
+            val langChanged = next.language != settings.language
             settings = next
             appPrefs.save(next)
+            AppLocale.setLanguage(next.language)
             soundEngine.isMuted = next.isMuted
             soundEngine.volumeScale = next.volumeScale
             worldEngine.autoSaveIntervalYears = next.autoSaveIntervalYears
             offlineCatchUpEnabled = next.offlineCatchUp
+            if (langChanged) {
+                UpdateDownloadService.ensureNotificationChannels(applicationContext)
+                scope.launch { saveSlots = saveManager.listSlots() }
+            }
+        }
+
+        val notifPermLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { _ ->
+            val queued = pendingDownloadAfterNotifPerm
+            pendingDownloadAfterNotifPerm = null
+            if (queued != null) {
+                hideDownloadModal = false
+                UpdateDownloadService.startDownload(this@MainActivity, queued)
+            }
+        }
+
+        fun launchVerifiedInstallSafe(
+            apkPath: String,
+            versionName: String,
+            versionCode: Int,
+            forceLegacy: Boolean = false
+        ) {
+            scope.launch {
+                if (!UpdateChecker.canRequestPackageInstalls(this@MainActivity)) {
+                    UpdatePrefs.savePendingUpdate(
+                        context = this@MainActivity,
+                        apkPath = apkPath,
+                        versionCode = versionCode,
+                        versionName = versionName,
+                        autoTriggerOnResume = true
+                    )
+                    UpdateDownloadStateHolder.setState(
+                        UpdateDownloadState.NeedsInstallPermission(
+                            versionName = versionName,
+                            versionCode = versionCode,
+                            apkPath = apkPath
+                        )
+                    )
+                    Toast.makeText(
+                        this@MainActivity,
+                        trBg(
+                            "Allow 'Install unknown apps' so updates can install automatically.",
+                            "Benarkan 'Pasang apl tidak diketahui' supaya kemas kini boleh dipasang automatik."
+                        ),
+                        Toast.LENGTH_LONG
+                    ).show()
+                    startActivity(UpdateChecker.buildInstallPermissionIntent(this@MainActivity))
+                    return@launch
+                }
+
+                if (inSimulation) {
+                    withContext(Dispatchers.IO) {
+                        saveManager.autoSave(worldEngine)
+                    }
+                    skipNextPauseAutoSave = true
+                }
+
+                UpdateChecker.installVerifiedApk(
+                    context = this@MainActivity,
+                    apkPath = apkPath,
+                    versionName = versionName,
+                    versionCode = versionCode,
+                    forceLegacyFileProvider = forceLegacy
+                )
+            }
+        }
+
+        fun beginServiceDownload(info: UpdateInfo) {
+            if (UpdateDownloadStateHolder.isActiveTransfer()) {
+                hideDownloadModal = false
+                return
+            }
+
+            if (!UpdateChecker.canRequestPackageInstalls(this@MainActivity)) {
+                pendingDownloadAfterInstallPerm.value = info
+                Toast.makeText(
+                    this@MainActivity,
+                    trBg(
+                        "Please enable 'Install unknown apps' first; the download will start automatically afterward.",
+                        "Sila aktifkan kebenaran 'Pasang apl tidak diketahui' dahulu, kemudian muat turun bermula automatik."
+                    ),
+                    Toast.LENGTH_LONG
+                ).show()
+                startActivity(UpdateChecker.buildInstallPermissionIntent(this@MainActivity))
+                return
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !hasRequestedNotifPerm &&
+                ContextCompat.checkSelfPermission(
+                    this@MainActivity,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                hasRequestedNotifPerm = true
+                pendingDownloadAfterNotifPerm = info
+                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                return
+            }
+
+            hideDownloadModal = false
+            UpdateDownloadService.startDownload(this@MainActivity, info)
         }
 
         fun runManualUpdateCheck() {
             if (isCheckingUpdate) return
             isCheckingUpdate = true
-            updateStatusMessage = "Menyemak versi terkini di GitHub..."
+            updateStatusMessage = trBg("Checking latest version on GitHub...", "Menyemak versi terkini di GitHub...")
             scope.launch {
                 when (val res = UpdateChecker.checkForUpdateDetailed()) {
                     is UpdateCheckResult.Available -> {
                         updateInfo = res.info
-                        updateStatusMessage = "Versi baharu v${res.info.versionName} dijumpai!"
+                        updateStatusMessage = trBg(
+                            "New version v${res.info.versionName} found!",
+                            "Versi baharu v${res.info.versionName} dijumpai!"
+                        )
                     }
                     is UpdateCheckResult.UpToDate -> {
                         updateInfo = null
-                        updateStatusMessage = "Aplikasi sudah versi terkini (v${res.currentVersion})."
+                        updateStatusMessage = trBg(
+                            "App is already up to date (v${res.currentVersion}).",
+                            "Aplikasi sudah versi terkini (v${res.currentVersion})."
+                        )
                     }
                     is UpdateCheckResult.Error -> {
                         updateStatusMessage = res.message
@@ -170,23 +330,66 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        fun startForegroundUpdate(info: UpdateInfo) {
-            downloadingUpdate = true
-            downloadProgress = 0f
-            downloadText = "Menghubungi GitHub Releases..."
-            scope.launch {
-                val ok = UpdateChecker.downloadAndInstallForeground(
-                    context = this@MainActivity,
-                    info = info,
-                    onProgress = { p, txt ->
-                        downloadProgress = p
-                        downloadText = txt
-                    }
-                )
-                downloadingUpdate = false
-                if (!ok) {
-                    Toast.makeText(this@MainActivity, "Muat turun kemaskini gagal.", Toast.LENGTH_SHORT).show()
+        // Auto-sambung muat turun atau auto-pasang bila pengguna balik dari skrin off / tetapan izin
+        LaunchedEffect(resumeUpdateTick.longValue) {
+            if (resumeUpdateTick.longValue == 0L) return@LaunchedEffect
+
+            val queuedAfterPerm = pendingDownloadAfterInstallPerm.value
+            if (queuedAfterPerm != null) {
+                pendingDownloadAfterInstallPerm.value = null
+                if (UpdateChecker.canRequestPackageInstalls(this@MainActivity)) {
+                    beginServiceDownload(queuedAfterPerm)
+                    return@LaunchedEffect
+                } else {
+                    updateStatusMessage = trBg(
+                        "APK installation permission is not enabled yet.",
+                        "Kebenaran pasang APK belum diaktifkan."
+                    )
                 }
+            }
+
+            val deferredConfirm = UpdateDownloadStateHolder.pendingConfirmIntent
+            if (deferredConfirm != null && UpdateChecker.isScreenInteractive(this@MainActivity)) {
+                UpdateDownloadStateHolder.pendingConfirmIntent = null
+                UpdatePrefs.setAutoTriggerOnResume(this@MainActivity, false)
+                if (inSimulation) {
+                    withContext(Dispatchers.IO) { saveManager.autoSave(worldEngine) }
+                    skipNextPauseAutoSave = true
+                }
+                runCatching { startActivity(deferredConfirm) }
+                return@LaunchedEffect
+            }
+
+            val pending = UpdatePrefs.loadPendingUpdate(this@MainActivity)
+            if (pending != null &&
+                pending.autoTriggerOnResume &&
+                pending.versionCode > BuildConfig.VERSION_CODE &&
+                File(pending.apkPath).exists() &&
+                UpdateChecker.canRequestPackageInstalls(this@MainActivity) &&
+                !UpdateDownloadStateHolder.isActiveTransfer()
+            ) {
+                UpdatePrefs.setAutoTriggerOnResume(this@MainActivity, false)
+                launchVerifiedInstallSafe(
+                    apkPath = pending.apkPath,
+                    versionName = pending.versionName,
+                    versionCode = pending.versionCode
+                )
+            }
+        }
+
+        LaunchedEffect(downloadState) {
+            val st = downloadState
+            if (st is UpdateDownloadState.ReadyToInstall &&
+                st.autoLaunchRequested &&
+                UpdateDownloadStateHolder.isAppInForeground &&
+                UpdateChecker.isScreenInteractive(this@MainActivity)
+            ) {
+                UpdateDownloadStateHolder.setState(st.copy(autoLaunchRequested = false))
+                launchVerifiedInstallSafe(
+                    apkPath = st.apkPath,
+                    versionName = st.versionName,
+                    versionCode = st.versionCode
+                )
             }
         }
 
@@ -198,7 +401,8 @@ class MainActivity : ComponentActivity() {
                     val ok = saveManager.exportToUri(worldEngine, uri)
                     Toast.makeText(
                         this@MainActivity,
-                        if (ok) "Dunia berjaya dieksport (.sav)" else "Gagal eksport fail.",
+                        if (ok) trBg("World exported successfully (.sav)", "Dunia berjaya dieksport (.sav)")
+                        else trBg("Failed to export file.", "Gagal eksport fail."),
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -214,7 +418,8 @@ class MainActivity : ComponentActivity() {
                     val ok = saveManager.exportTextToUri(text, uri)
                     Toast.makeText(
                         this@MainActivity,
-                        if (ok) "Buku Tawarikh (.md) berjaya dieksport!" else "Gagal eksport tawarikh.",
+                        if (ok) trBg("Chronicle Book (.md) exported!", "Buku Tawarikh (.md) berjaya dieksport!")
+                        else trBg("Failed to export chronicle.", "Gagal eksport tawarikh."),
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -230,7 +435,8 @@ class MainActivity : ComponentActivity() {
                     val ok = saveManager.exportTextToUri(text, uri)
                     Toast.makeText(
                         this@MainActivity,
-                        if (ok) "Buku Tawarikh (.txt) berjaya dieksport!" else "Gagal eksport tawarikh.",
+                        if (ok) trBg("Chronicle Book (.txt) exported!", "Buku Tawarikh (.txt) berjaya dieksport!")
+                        else trBg("Failed to export chronicle.", "Gagal eksport tawarikh."),
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -249,9 +455,17 @@ class MainActivity : ComponentActivity() {
                         appPrefs.setWasInSimulation(true)
                         isSimulating = true
                         inSimulation = true
-                        Toast.makeText(this@MainActivity, "Dunia berjaya diimport!", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            this@MainActivity,
+                            trBg("World imported successfully!", "Dunia berjaya diimport!"),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     } else {
-                        Toast.makeText(this@MainActivity, "Fail simpanan tidak sah.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            this@MainActivity,
+                            trBg("Invalid save file.", "Fail simpanan tidak sah."),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 }
             }
@@ -259,7 +473,6 @@ class MainActivity : ComponentActivity() {
 
         var lastHandledOfflineId by remember { mutableLongStateOf(0L) }
 
-        // Muat senarai slot + sambung automatik dunia terakhir jika Android tutup proses latar belakang
         LaunchedEffect(Unit) {
             saveSlots = saveManager.listSlots()
             if (appPrefs.wasInSimulation() && !isSimulating) {
@@ -290,7 +503,6 @@ class MainActivity : ComponentActivity() {
             inSimulation = isSimulating
         }
 
-        // Pemprosesan Simulasi Masa Tiada (Offline Catch-Up — tidak membatalkan kunci LaunchedEffect)
         LaunchedEffect(pendingOfflineSignal.value, isSimulating) {
             val signal = pendingOfflineSignal.value ?: return@LaunchedEffect
             val (reqId, pendingSec) = signal
@@ -324,19 +536,17 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Gelung Simulasi Utama + Camera Follow (berhenti sementara jika sedang kira Offline Catch-Up)
-        LaunchedEffect(isSimulating, isCatchingUp) {
-            if (!isSimulating || isCatchingUp) return@LaunchedEffect
+        LaunchedEffect(isSimulating, isCatchingUp, isUpdateBlockingSim) {
+            if (!isSimulating || isCatchingUp || isUpdateBlockingSim) return@LaunchedEffect
             var lastTime = System.nanoTime()
             var hudAccum = 0f
-            while (isSimulating && !isCatchingUp) {
+            while (isSimulating && !isCatchingUp && !isUpdateBlockingSim) {
                 val now = System.nanoTime()
                 val dt = ((now - lastTime) / 1_000_000_000.0).toFloat().coerceIn(0.001f, 0.08f)
                 lastTime = now
 
                 worldEngine.step(dt)
 
-                // Mod Ikut Watak (Camera Follow lancar)
                 if (followSelected && selectedSettlerId != null) {
                     val target = worldEngine.settlers.firstOrNull { it.id == selectedSettlerId && it.isAlive }
                     if (target != null) {
@@ -403,7 +613,11 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         } else {
-                            Toast.makeText(this@MainActivity, "Gagal memuat slot.", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                this@MainActivity,
+                                trBg("Failed to load slot.", "Gagal memuat slot."),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     }
                 },
@@ -416,7 +630,7 @@ class MainActivity : ComponentActivity() {
                 },
                 onUpdateSettings = ::applySettings,
                 onManualCheckUpdate = ::runManualUpdateCheck,
-                onStartUpdate = ::startForegroundUpdate
+                onStartUpdate = ::beginServiceDownload
             )
         } else {
             val selectedSettler = remember(frameTick, selectedSettlerId) {
@@ -528,7 +742,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onUpdateSettings = ::applySettings,
                     onManualCheckUpdate = ::runManualUpdateCheck,
-                    onStartUpdate = ::startForegroundUpdate,
+                    onStartUpdate = ::beginServiceDownload,
                     onJumpTo = { x, y ->
                         followSelected = false
                         camera.worldX = x
@@ -541,11 +755,15 @@ class MainActivity : ComponentActivity() {
                     },
                     onExportChronicleMd = {
                         val safeName = worldEngine.config.worldName.replace(Regex("[^A-Za-z0-9_-]"), "_")
-                        exportChronicleMdLauncher.launch("Tawarikh_${safeName}_${formatWorldYear(worldEngine.currentYear).replace(" ", "_")}.md")
+                        val prefix = trBg("Chronicle", "Tawarikh")
+                        val yrTag = formatWorldYearLoc(worldEngine.currentYear, useComposeState = false).replace(" ", "_")
+                        exportChronicleMdLauncher.launch("${prefix}_${safeName}_${yrTag}.md")
                     },
                     onExportChronicleTxt = {
                         val safeName = worldEngine.config.worldName.replace(Regex("[^A-Za-z0-9_-]"), "_")
-                        exportChronicleTxtLauncher.launch("Tawarikh_${safeName}_${formatWorldYear(worldEngine.currentYear).replace(" ", "_")}.txt")
+                        val prefix = trBg("Chronicle", "Tawarikh")
+                        val yrTag = formatWorldYearLoc(worldEngine.currentYear, useComposeState = false).replace(" ", "_")
+                        exportChronicleTxtLauncher.launch("${prefix}_${safeName}_${yrTag}.txt")
                     },
                     onOpenSaveMenu = {
                         scope.launch {
@@ -576,14 +794,16 @@ class MainActivity : ComponentActivity() {
                             saveSlots = saveManager.listSlots()
                             Toast.makeText(
                                 this@MainActivity,
-                                if (ok) "Berjaya disimpan ke $slotId!" else "Gagal menyimpan.",
+                                if (ok) trBg("Saved to $slotId!", "Berjaya disimpan ke $slotId!")
+                                else trBg("Failed to save.", "Gagal menyimpan."),
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
                     },
                     onExportSav = {
                         showSaveDialog = false
-                        exportLauncher.launch("${worldEngine.config.worldName.replace(" ", "_")}_${formatWorldYear(worldEngine.currentYear).replace(" ", "_")}.sav")
+                        val yrTag = formatWorldYearLoc(worldEngine.currentYear, useComposeState = false).replace(" ", "_")
+                        exportLauncher.launch("${worldEngine.config.worldName.replace(" ", "_")}_${yrTag}.sav")
                     },
                     onDismiss = { showSaveDialog = false }
                 )
@@ -607,7 +827,12 @@ class MainActivity : ComponentActivity() {
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("⏳ Mengira Masa Tiada...", color = Color(0xFFFFD166), fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(
+                        tr("⏳ Simulating Offline Time...", "⏳ Mengira Masa Tiada..."),
+                        color = Color(0xFFFFD166),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
                     LinearProgressIndicator(
                         progress = { catchUpProgress },
                         modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
@@ -615,7 +840,10 @@ class MainActivity : ComponentActivity() {
                         trackColor = Color(0x33FFFFFF)
                     )
                     Text(
-                        text = "Menyusun kelahiran, binaan & sejarah tamadun (${(catchUpProgress * 100).toInt()}%)",
+                        text = tr(
+                            "Calculating births, buildings & civilization history (${(catchUpProgress * 100).toInt()}%)",
+                            "Menyusun kelahiran, binaan & sejarah tamadun (${(catchUpProgress * 100).toInt()}%)"
+                        ),
                         color = Color(0xFFB5C7BC),
                         fontSize = 11.sp
                     )
@@ -638,33 +866,148 @@ class MainActivity : ComponentActivity() {
             )
         }
 
-        // Modal Foreground Auto-Updater
-        if (downloadingUpdate) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xAA000000)),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    modifier = Modifier
-                        .width(300.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF14201A))
-                        .border(1.dp, Color(0xFF66BB6A), RoundedCornerShape(16.dp))
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text("Memuat Turun Kemaskini...", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    LinearProgressIndicator(
-                        progress = { downloadProgress },
-                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-                        color = Color(0xFF66BB6A)
-                    )
-                    Text(downloadText, color = Color(0xFFB5C7BC), fontSize = 12.sp)
-                    Text("Jangan tutup skrin sehingga pemasang dibuka.", color = Color(0xFFFFD166), fontSize = 11.sp)
+        // Modal Kemajuan Muat Turun & Pemasangan Anti-Freeze (Tahan Skrin Off)
+        when (val st = downloadState) {
+            is UpdateDownloadState.Downloading -> {
+                if (!hideDownloadModal) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0xAA000000)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .width(310.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color(0xFF14201A))
+                                .border(1.dp, Color(0xFF66BB6A), RoundedCornerShape(16.dp))
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                tr("Downloading v${st.versionName}...", "Memuat Turun v${st.versionName}..."),
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp
+                            )
+                            if (st.isIndeterminate) {
+                                LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                                    color = Color(0xFF66BB6A)
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    progress = { st.progress },
+                                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                                    color = Color(0xFF66BB6A)
+                                )
+                            }
+                            Text(st.detailText, color = Color(0xFFB5C7BC), fontSize = 12.sp)
+                            Text(
+                                tr(
+                                    "Download continues even if the screen turns off. Installer will open automatically when ready.",
+                                    "Muat turun berjalan terus walaupun skrin dimatikan. Pemasang akan dibuka automatik apabila siap."
+                                ),
+                                color = Color(0xFFA5D6A7),
+                                fontSize = 11.sp
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { hideDownloadModal = true },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(tr("Background", "Latar Belakang"), fontSize = 11.sp)
+                                }
+                                TextButton(
+                                    onClick = { UpdateDownloadService.cancelDownload(this@MainActivity) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(tr("Cancel", "Batal"), color = Color(0xFFFF8A65), fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
                 }
             }
+
+            is UpdateDownloadState.Verifying -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xAA000000)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .width(300.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF14201A))
+                            .border(1.dp, Color(0xFFFFD166), RoundedCornerShape(16.dp))
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            tr("Verifying APK v${st.versionName}...", "Mengesahkan APK v${st.versionName}..."),
+                            color = Color(0xFFFFD166),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                            color = Color(0xFFFFD166)
+                        )
+                        Text(
+                            tr("Checking package integrity before installation.", "Menyemak integriti pakej sebelum pemasangan."),
+                            color = Color(0xFFB5C7BC),
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+
+            is UpdateDownloadState.Staging -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xAA000000)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .width(300.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF14201A))
+                            .border(1.dp, Color(0xFF66BB6A), RoundedCornerShape(16.dp))
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            tr("Preparing Installer v${st.versionName}...", "Menyediakan Pemasang v${st.versionName}..."),
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                            color = Color(0xFF66BB6A)
+                        )
+                        Text(
+                            tr(
+                                "Simulation paused briefly for a smooth, freeze-free installation.",
+                                "Simulasi dijeda seketika supaya pemasangan lancar tanpa sangkut."
+                            ),
+                            color = Color(0xFFB5C7BC),
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+
+            else -> Unit
         }
     }
 
@@ -689,19 +1032,19 @@ private fun SaveWorldDialog(
     onExportSav: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    var label by remember { mutableStateOf("${engine.config.worldName} (${formatWorldYear(engine.currentYear)})") }
+    var label by remember { mutableStateOf("${engine.config.worldName} (${formatWorldYearLoc(engine.currentYear)})") }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Color(0xFF141E19),
         titleContentColor = Color(0xFFFFD166),
         textContentColor = Color(0xFFE0EAE4),
-        title = { Text("Simpan & Eksport Dunia") },
+        title = { Text(tr("Save & Export World", "Simpan & Eksport Dunia")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = label,
                     onValueChange = { label = it },
-                    label = { Text("Label Simpanan") },
+                    label = { Text(tr("Save Label", "Label Simpanan")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -711,16 +1054,17 @@ private fun SaveWorldDialog(
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22352C), contentColor = Color.White, disabledContentColor = Color(0xAAFFFFFF))
                     ) {
-                        Text("Simpan ke ${slot.slotId.uppercase()} (${if (slot.exists) formatWorldYear(slot.year) else "Kosong"})")
+                        val slotState = if (slot.exists) formatWorldYearLoc(slot.year) else tr("Empty", "Kosong")
+                        Text(tr("Save to ${slot.slotId.uppercase()} ($slotState)", "Simpan ke ${slot.slotId.uppercase()} ($slotState)"))
                     }
                 }
                 OutlinedButton(onClick = onExportSav, modifier = Modifier.fillMaxWidth()) {
-                    Text("Eksport Fail (.sav) Ke Storan Telefon")
+                    Text(tr("Export File (.sav) To Phone Storage", "Eksport Fail (.sav) Ke Storan Telefon"))
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Tutup") }
+            TextButton(onClick = onDismiss) { Text(tr("Close", "Tutup")) }
         }
     )
 }
@@ -731,20 +1075,23 @@ private fun OfflineCatchUpSummaryDialog(
     onJumpToEvent: (Float, Float) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val awayText = formatAwayDuration(report.elapsedRealSec)
-    val simText = formatAwayDuration(report.simulatedSec)
+    val awayText = formatDurationLoc(report.elapsedRealSec)
+    val simText = formatDurationLoc(report.simulatedSec)
     val popDelta = report.endPop - report.startPop
     val popDeltaStr = when {
         popDelta > 0 -> "+$popDelta"
         popDelta < 0 -> "$popDelta"
         else -> "±0"
     }
+    val dayShort = tr("D", "H")
     val yearSpan = (report.endYear - report.startYear).coerceAtLeast(0)
     val timeRangeText = if (yearSpan > 0) {
-        "${formatWorldYear(report.startYear)} H${report.startDay} → ${formatWorldYear(report.endYear)} H${report.endDay} (+$yearSpan Thn)"
+        val yrUnit = tr("Yrs", "Thn")
+        "${formatWorldYearLoc(report.startYear)} $dayShort${report.startDay} → ${formatWorldYearLoc(report.endYear)} $dayShort${report.endDay} (+$yearSpan $yrUnit)"
     } else {
         val daySpan = (report.endDay - report.startDay).coerceAtLeast(0)
-        "${formatWorldYear(report.startYear)} H${report.startDay} → ${formatWorldYear(report.endYear)} H${report.endDay} (+$daySpan Hari)"
+        val dayUnit = tr("Days", "Hari")
+        "${formatWorldYearLoc(report.startYear)} $dayShort${report.startDay} → ${formatWorldYearLoc(report.endYear)} $dayShort${report.endDay} (+$daySpan $dayUnit)"
     }
 
     AlertDialog(
@@ -754,12 +1101,12 @@ private fun OfflineCatchUpSummaryDialog(
         textContentColor = Color(0xFFE0EAE4),
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("🌙 Ringkasan Masa Tiada", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(tr("🌙 Offline Summary", "🌙 Ringkasan Masa Tiada"), fontWeight = FontWeight.Bold, fontSize = 17.sp)
                 Text(
                     text = if (report.wasCapped) {
-                        "Tiada $awayText • Dikira $simText (had optimum)"
+                        tr("Away $awayText • Simulated $simText (optimal cap)", "Tiada $awayText • Dikira $simText (had optimum)")
                     } else {
-                        "Tiada selama $awayText • $timeRangeText"
+                        tr("Away for $awayText • $timeRangeText", "Tiada selama $awayText • $timeRangeText")
                     },
                     color = Color(0xFF9BB2A3),
                     fontSize = 11.sp
@@ -783,7 +1130,6 @@ private fun OfflineCatchUpSummaryDialog(
                     )
                 }
 
-                // Kad Statistik Ringkas
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -797,7 +1143,7 @@ private fun OfflineCatchUpSummaryDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("👥 Populasi", color = Color(0xFFB5C7BC), fontSize = 12.sp)
+                        Text(tr("👥 Population", "👥 Populasi"), color = Color(0xFFB5C7BC), fontSize = 12.sp)
                         Text(
                             text = "${report.startPop} → ${report.endPop} ($popDeltaStr)",
                             color = if (popDelta >= 0) Color(0xFF81C784) else Color(0xFFFF8A65),
@@ -809,9 +1155,9 @@ private fun OfflineCatchUpSummaryDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("👶 Kelahiran / 🪦 Kematian", color = Color(0xFFB5C7BC), fontSize = 11.sp)
+                        Text(tr("👶 Births / 🪦 Deaths", "👶 Kelahiran / 🪦 Kematian"), color = Color(0xFFB5C7BC), fontSize = 11.sp)
                         Text(
-                            text = "+${report.births} Lahir  •  -${report.deaths} Meninggal",
+                            text = tr("+${report.births} Born  •  -${report.deaths} Died", "+${report.births} Lahir  •  -${report.deaths} Meninggal"),
                             color = Color(0xFFE0EAE4),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold
@@ -821,12 +1167,12 @@ private fun OfflineCatchUpSummaryDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("🏛️ Tahap Tamadun", color = Color(0xFFB5C7BC), fontSize = 11.sp)
+                        Text(tr("🏛️ Civilization Stage", "🏛️ Tahap Tamadun"), color = Color(0xFFB5C7BC), fontSize = 11.sp)
                         Text(
                             text = if (report.startStage != report.endStage) {
-                                "${report.startStage.label} → ${report.endStage.label}"
+                                "${report.startStage.localizedLabel()} → ${report.endStage.localizedLabel()}"
                             } else {
-                                report.endStage.label
+                                report.endStage.localizedLabel()
                             },
                             color = Color(0xFFFFD166),
                             fontSize = 11.sp,
@@ -838,9 +1184,9 @@ private fun OfflineCatchUpSummaryDialog(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("🏕️ Penempatan", color = Color(0xFFB5C7BC), fontSize = 11.sp)
+                            Text(tr("🏕️ Settlements", "🏕️ Penempatan"), color = Color(0xFFB5C7BC), fontSize = 11.sp)
                             Text(
-                                text = "${report.startVillages} → ${report.endVillages} kampung",
+                                text = tr("${report.startVillages} → ${report.endVillages} villages", "${report.startVillages} → ${report.endVillages} kampung"),
                                 color = Color(0xFF4FC3F7),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
@@ -852,9 +1198,9 @@ private fun OfflineCatchUpSummaryDialog(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("💡 Penemuan Baharu", color = Color(0xFFB5C7BC), fontSize = 11.sp)
+                            Text(tr("💡 New Discoveries", "💡 Penemuan Baharu"), color = Color(0xFFB5C7BC), fontSize = 11.sp)
                             Text(
-                                text = "+${report.newDiscoveriesCount} ilmu/binaan pertama",
+                                text = tr("+${report.newDiscoveriesCount} first discoveries", "+${report.newDiscoveriesCount} ilmu/binaan pertama"),
                                 color = Color(0xFF90CAF9),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
@@ -867,33 +1213,38 @@ private fun OfflineCatchUpSummaryDialog(
                             .take(4)
                             .joinToString(", ") { "${it.key}×${it.value}" }
                         Text(
-                            text = "🏗️ Binaan Baharu: $bSummary",
+                            text = tr("🏗️ New Buildings: $bSummary", "🏗️ Binaan Baharu: $bSummary"),
                             color = Color(0xFFA5D6A7),
                             fontSize = 11.sp
                         )
                     }
                     val auditDetail = if (report.macroDaysExecuted > 0) {
-                        "${report.macroDaysExecuted} hari makro + ${report.microTicksExecuted} tick mikro"
+                        tr(
+                            "${report.macroDaysExecuted} macro days + ${report.microTicksExecuted} micro ticks",
+                            "${report.macroDaysExecuted} hari makro + ${report.microTicksExecuted} tick mikro"
+                        )
                     } else {
-                        "${report.ticksExecuted} tick (dt=${report.dtStepSec}s)"
+                        "${report.ticksExecuted} ticks (dt=${report.dtStepSec}s)"
                     }
                     Text(
-                        text = "⚙️ Audit Enjin: $auditDetail • CPU ${report.cpuDurationMs} ms",
+                        text = tr("⚙️ Engine Audit: $auditDetail • CPU ${report.cpuDurationMs} ms", "⚙️ Audit Enjin: $auditDetail • CPU ${report.cpuDurationMs} ms"),
                         color = Color(0xFF80DEEA),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "💾 Rekod sesi ini telah disimpan kekal dalam Tawarikh → 🌙 Offline.",
+                        text = tr(
+                            "💾 Session saved permanently in Chronicle → 🌙 Offline.",
+                            "💾 Rekod sesi ini telah disimpan kekal dalam Tawarikh → 🌙 Offline."
+                        ),
                         color = Color(0xFF9BB2A3),
                         fontSize = 10.sp
                     )
                 }
 
-                // Sorotan Kejadian Penting
                 if (report.highlights.isNotEmpty()) {
                     Text(
-                        text = "📜 Sorotan Kejadian Penting",
+                        text = tr("📜 Key Event Highlights", "📜 Sorotan Kejadian Penting"),
                         color = Color(0xFFFFD166),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
@@ -916,13 +1267,13 @@ private fun OfflineCatchUpSummaryDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "${formatWorldYear(entry.year)} H${entry.day}",
+                                    text = "${formatWorldYearLoc(entry.year)} $dayShort${entry.day}",
                                     color = Color(0xFFFFB74D),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                                 if (entry.x >= 0f && entry.y >= 0f) {
-                                    Text("📍 Fokus", color = Color(0xFF81C784), fontSize = 10.sp)
+                                    Text(tr("📍 Focus", "📍 Fokus"), color = Color(0xFF81C784), fontSize = 10.sp)
                                 }
                             }
                             Text(
@@ -934,7 +1285,10 @@ private fun OfflineCatchUpSummaryDialog(
                     }
                 } else {
                     Text(
-                        text = "Suasana di kampung berjalan tenang tanpa insiden besar sepanjang tempoh tiada.",
+                        text = tr(
+                            "Life in the settlements ran peacefully with no major incidents while you were away.",
+                            "Suasana di kampung berjalan tenang tanpa insiden besar sepanjang tempoh tiada."
+                        ),
                         color = Color(0xFF9BB2A3),
                         fontSize = 11.sp
                     )
@@ -946,21 +1300,8 @@ private fun OfflineCatchUpSummaryDialog(
                 onClick = onDismiss,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE07A2F), contentColor = Color.White, disabledContentColor = Color(0xAAFFFFFF))
             ) {
-                Text("Teruskan Memerhati", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(tr("Continue Observing", "Teruskan Memerhati"), color = Color.White, fontWeight = FontWeight.Bold)
             }
         }
     )
-}
-
-private fun formatAwayDuration(seconds: Long): String {
-    val s = seconds.coerceAtLeast(0L)
-    val hrs = s / 3600L
-    val mins = (s % 3600L) / 60L
-    val remSec = s % 60L
-    return when {
-        hrs > 0L && mins > 0L -> "$hrs jam $mins min"
-        hrs > 0L -> "$hrs jam"
-        mins > 0L -> "$mins minit"
-        else -> "$remSec saat"
-    }
 }
