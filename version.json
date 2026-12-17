@@ -1,10 +1,10 @@
 {
-  "versionCode": 109,
-  "versionName": "1.0.9",
-  "latestVersion": "1.0.9",
-  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.9/Unscripted-v1.0.9-signed.apk",
-  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.9/Unscripted-v1.0.9-signed.apk",
+  "versionCode": 111,
+  "versionName": "1.1.1",
+  "latestVersion": "1.1.1",
+  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.1.1/Unscripted-v1.1.1-signed.apk",
+  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.1.1/Unscripted-v1.1.1-signed.apk",
   "size": 2451830,
-  "releaseNotes": "- Peningkatan menyeluruh pada enjin simulasi dunia untuk pengalaman tamadun yang lebih lancar dan responsif.\n- Penambahbaikan pada pengurusan entiti dan kronologi sejarah dalam permainan.\n- Pengoptimuman mod permainan langsung dan luar talian bagi memastikan kelancaran prestasi dunia anda pada bila-bila masa.",
+  "releaseNotes": "- Memperkenalkan sistem kabus penerokaan baharu untuk pengalaman menemui dunia yang lebih misteri dan mencabar.\n- Meningkatkan kelancaran dan prestasi paparan peta dunia supaya simulasi berjalan dengan lebih lancar.\n- Memperkemas gelagat penduduk agar interaksi sosial dan keputusan tamadun terasa lebih hidup.\n- Mengemas kini paparan sejarah dan antara muka pemerhati untuk memudahkan anda memantau perkembangan tamadun.",
   "updatedAt": "2026-12-17"
 }
