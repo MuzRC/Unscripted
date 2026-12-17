@@ -10,60 +10,66 @@ PANDUAN HANDOFF AI - PROJEK UNSCRIPTED
 ├── PANDUAN_HANDOFF_AI.txt
 ├── README.md
 ├── app
-│   ├── build.gradle.kts
-│   ├── proguard-rules.pro
-│   └── src
-│       └── main
-│           ├── AndroidManifest.xml
-│           ├── java
-│           │   └── com
-│           │       └── muzrc
-│           │           └── unscripted
-│           │               ├── MainActivity.kt
-│           │               ├── audio
-│           │               │   └── SoundEngine.kt
-│           │               ├── data
-│           │               │   ├── AppPreferences.kt
-│           │               │   └── SaveManager.kt
-│           │               ├── engine
-│           │               │   ├── ChronicleEngine.kt
-│           │               │   ├── CraftRules.kt
-│           │               │   ├── Entities.kt
-│           │               │   ├── NativeSimBridge.kt
-│           │               │   ├── SettlerBrain.kt
-│           │               │   ├── SocialGenetics.kt
-│           │               │   ├── WorldConfig.kt
-│           │               │   └── WorldEngine.kt
-│           │               ├── ui
-│           │               │   ├── HistoryTab.kt
-│           │               │   ├── ObserverHud.kt
-│           │               │   ├── ResourceOverview.kt
-│           │               │   ├── SettingsTab.kt
-│           │               │   ├── SetupScreen.kt
-│           │               │   └── WorldCanvas.kt
-│           │               └── update
-│           │                   └── UpdateChecker.kt
-│           └── res
-│               ├── drawable
-│               │   ├── ic_launcher_bg.xml
-│               │   └── ic_launcher_fg.xml
-│               ├── mipmap-anydpi-v26
-│               │   └── ic_launcher.xml
-│               ├── values
-│               │   ├── strings.xml
-│               │   └── themes.xml
-│               └── xml
-│                   └── file_paths.xml
+│   ├── build.gradle.kts
+│   ├── proguard-rules.pro
+│   └── src
+│       └── main
+│           ├── AndroidManifest.xml
+│           ├── java
+│           │   └── com
+│           │       └── muzrc
+│           │           └── unscripted
+│           │               ├── MainActivity.kt
+│           │               ├── audio
+│           │               │   └── SoundEngine.kt
+│           │               ├── data
+│           │               │   ├── AppPreferences.kt
+│           │               │   └── SaveManager.kt
+│           │               ├── engine
+│           │               │   ├── ChronicleEngine.kt
+│           │               │   ├── CraftRules.kt
+│           │               │   ├── Entities.kt
+│           │               │   ├── NativeSimBridge.kt
+│           │               │   ├── SettlerBrain.kt
+│           │               │   ├── SocialGenetics.kt
+│           │               │   ├── WorldConfig.kt
+│           │               │   └── WorldEngine.kt
+│           │               ├── ui
+│           │               │   ├── HistoryTab.kt
+│           │               │   ├── ObserverHud.kt
+│           │               │   ├── ResourceOverview.kt
+│           │               │   ├── SettingsTab.kt
+│           │               │   ├── SetupScreen.kt
+│           │               │   └── WorldCanvas.kt
+│           │               └── update
+│           │                   ├── UpdateChecker.kt
+│           │                   ├── UpdateDownloadService.kt
+│           │                   └── UpdateInstallReceiver.kt
+│           └── res
+│               ├── drawable
+│               │   ├── ic_launcher_bg.xml
+│               │   └── ic_launcher_fg.xml
+│               ├── mipmap-anydpi-v26
+│               │   └── ic_launcher.xml
+│               ├── values
+│               │   ├── strings.xml
+│               │   └── themes.xml
+│               └── xml
+│                   └── file_paths.xml
 ├── build.gradle.kts
 ├── gradle.properties
 ├── rust_core
-│   ├── Cargo.toml
-│   └── src
-│       └── lib.rs
+│   ├── Cargo.toml
+│   └── src
+│       ├── legacy_bridge.rs
+│       ├── lib.rs
+│       ├── spatial.rs
+│       ├── types.rs
+│       └── world.rs
 ├── settings.gradle.kts
 └── version.json
 
-20 directories, 37 files
+20 directories, 43 files
 
 --- TAMAT STRUKTUR FAIL ---
 
@@ -77,6 +83,7 @@ ARAHAN TETAP UNTUK AI (ARAHAN INI DILARANG DIPADAM)
 5. Sentiasa semak fail yang diperlukan dan minta pengguna bagi fail jika tiada dengan memberikan arahan termux salin fail ke folder download telefon.
 6. Jika kerja jana fail terlalu panjang sentiasa guna cara jana berfasa dan maklumkan kepada pengguna, semasa kerja berfasa jangan jana fail dari fasa sebelumnya kecuali jika ada fail perlu diubah.
 7. Sentiasa rekod senarai kerja yang sdh dilaksanakan, yang sedang dilaksanakan dan yang dalam perancangan untuk dilaksanakan.
+8. Semak jika app aq ada butang update manual dalam app yang download update terus menerus walau skrin off dan auto install update selepas download dan elakkan install freeze.
 
 ==================================================
 REKOD STATUS KERJA
@@ -88,9 +95,17 @@ REKOD STATUS KERJA
 - [Fasa 2] Kemaskini rekod & paparan audit Makro + Mikro (macroDaysExecuted & microTicksExecuted, serasi penuh fail .sav lama) dalam ChronicleEngine.kt, HistoryTab.kt, dan MainActivity.kt, serta tambah kunci penyelarasan (Mutex) dalam SaveManager.kt untuk elak pertembungan auto-save.
 - [Buang NPC] Mengalih keluar keseluruhan sistem NPC Warga Kampung (tatasusunan kolam 10,000 NPC, AI/sync, jambatan JNI & teras Rust nativeStepAmbientNpcs, lukisan NPC di WorldCanvas, serta paparan bilangan NPC di ObserverHud dan HistoryTab) merentas WorldEngine.kt, NativeSimBridge.kt, rust_core/src/lib.rs, WorldCanvas.kt, ObserverHud.kt, dan HistoryTab.kt.
 - [Imbangan Populasi Dinamik] Menetapkan siling Settler dinamik mengikut saiz peta (Sederhana 200, Luas 350, Raksasa 480, Benua 600), menskalakan syarat populasi tahap tamadun (CivStage) supaya semua zaman sehingga Era Dinasti Agung boleh dicapai pada setiap saiz peta, serta menambah imbangan kesuburan mengikut nisbah kapasiti & kepadatan kampung (kadar penggantian semula jadi tanpa membeku) dalam WorldConfig.kt, WorldEngine.kt, SocialGenetics.kt, dan HistoryTab.kt.
+- [Sistem Update Tahan Skrin Off & Anti-Freeze] Naik taraf sistem kemas kini manual dalam app menggunakan Foreground Service (UpdateDownloadService jenis dataSync + PARTIAL_WAKE_LOCK + notifikasi kemajuan + kawalan batal), muat turun selamat (.part + fd.sync + semak lencongan GitHub + pengesahan integriti pakej APK + simpanan kekal filesDir/updates), auto-install menggunakan PackageInstaller Session API (UpdateInstallReceiver + bersih sesi lama + fallback FileProvider + auto-lancar semula bila balik dari skrin off), semakan kebenaran pasang APK & notifikasi Android 13+, serta jeda simulasi + elak pertembungan auto-save semasa pemasangan merentas AndroidManifest.xml, file_paths.xml, UpdateChecker.kt, UpdateDownloadService.kt, UpdateInstallReceiver.kt, MainActivity.kt, dan SettingsTab.kt.
+- [Migrasi Enjin Rust Penuh - Fasa R1] Memecahkan teras Rust kepada modul kemas (types.rs, spatial.rs, world.rs, legacy_bridge.rs, lib.rs) dengan struktur memori padat (inventori [u16; 29], bitmask sifat/ilmu u32, SpatialGrid 16x16 untuk semua entiti, barisan peristiwa bernombor sifar-String), enjin jam/musim/cuaca/kebakaran/peristiwa organik tanpa kunci tahun tetap, serta mengekalkan 100% keserasian 5 fungsi JNI sedia ada dan menambah sambungan JNI R1 dalam NativeSimBridge.kt.
 
 [SEDANG DILAKSANAKAN]
-- [Imbangan Populasi Dinamik] Semakan kompilasi APK dan ujian keseimbangan populasi serta kelancaran FPS oleh pengguna.
+- [Migrasi Enjin Rust Penuh - Fasa R1] Semakan kompilasi Rust (arm64-v8a & armeabi-v7a) + APK di GitHub Actions oleh pengguna.
+- [Sistem Update Tahan Skrin Off & Anti-Freeze] Semakan ujian muat turun skrin off serta auto-install pada peranti oleh pengguna.
 
 [DALAM PERANCANGAN]
+- [Migrasi Enjin Rust Penuh - Fasa R2] Ekonomi alam, sistem kraf berasaskan MaterialTag, binaan organik tanpa kunci minStage & tanpa sihir bahan dalam rust_core/src/craft.rs & economy.rs.
+- [Migrasi Enjin Rust Penuh - Fasa R3] Otak penduduk (SettlerBrain), 7 meter badan, naluri ibu bapa, pertempuran pemangsa, serta penerokaan tanpa GPS ghaib dalam rust_core/src/brain.rs.
+- [Migrasi Enjin Rust Penuh - Fasa R4] Sosial, genetik IQ, perkahwinan tanpa teleport rentas sungai, Tetua, barter subjektif, karavan, serbuan, wabak, kerajaan & CivStage dua hala (boleh naik dan runtuh) dalam rust_core/src/social.rs.
+- [Migrasi Enjin Rust Penuh - Fasa R5] Suis utama Live & Offline Catch-Up 100% Pure Micro dalam 1 panggilan JNI ke Rust (buang mod Makro) serta keserasian penuh SaveManager.
+- [Migrasi Enjin Rust Penuh - Fasa R6] Kabus penerokaan pada WorldCanvas.kt (sorok tapak misteri & sarang belum ditemui), pembersihan kod pendua Kotlin & talaan prestasi akhir.
 - [Fasa 3 - Pilihan] Optimumkan lukisan entiti dalam WorldCanvas.kt sekiranya pengguna mahu penambahbaikan FPS tambahan.

@@ -50,23 +50,89 @@ class FastRng(seed: Long = SecureRandom().nextLong()) {
     }
 }
 
+data class RustWorldSummary(
+    val currentYear: Int,
+    val currentDay: Int,
+    val currentSeasonOrdinal: Int,
+    val currentWeatherOrdinal: Int,
+    val temperatureC: Int,
+    val civStageOrdinal: Int,
+    val dynastyNumber: Int,
+    val settlerCount: Int,
+    val resourceCount: Int,
+    val structureCount: Int,
+    val wildlifeCount: Int,
+    val villageCount: Int,
+    val wildfireCount: Int,
+    val activeEventOrdinal: Int,
+    val queuedEventsCount: Int,
+    val gridCols: Int,
+    val timeOfDay: Float,
+    val activeEventRemainingSec: Float,
+    val activeEventX: Float,
+    val activeEventY: Float
+)
+
+data class RustSimEvent(
+    val year: Int,
+    val day: Int,
+    val code: Int,
+    val importance: Int,
+    val actorId: Int,
+    val targetId: Int,
+    val extra1: Int,
+    val extra2: Int,
+    val x: Float,
+    val y: Float
+)
+
+object RustEventCode {
+    const val NEW_YEAR = 1
+    const val WILDFIRE_STARTED = 2
+    const val WILDFIRE_EXTINGUISHED = 3
+    const val WORLD_EVENT_STARTED = 4
+    const val WORLD_EVENT_ENDED = 5
+    const val SEASON_DROUGHT_ENDED = 6
+    const val CRAFT_DISCOVERED = 7
+    const val STRUCT_BUILT = 8
+    const val SETTLER_BORN = 9
+    const val SETTLER_DIED = 10
+    const val STAGE_CHANGED = 11
+}
+
 /**
  * Jambatan JNI ke teras natif Rust (libunscripted_native.so).
  * Jika pustaka .so belum dibina secara tempatan, enjin jatuh balik secara automatik ke Kotlin tanpa crash.
  */
 object NativeSimBridge {
+    private const val ITEM_COUNT = 29
+    private const val SETTLER_INT_STRIDE = 20
+    private const val SETTLER_FLOAT_STRIDE = 17
+    private const val EVENT_INT_STRIDE = 8
+    private const val EVENT_FLOAT_STRIDE = 2
+
     @Volatile
     var isAvailable: Boolean = false
+        private set
+
+    @Volatile
+    var rustEngineVersion: Int = 0
         private set
 
     init {
         isAvailable = try {
             System.loadLibrary("unscripted_native")
-            nativePing() == 1
+            val ok = nativePing() == 1
+            if (ok) {
+                rustEngineVersion = runCatching { nativeEngineVersion() }.getOrDefault(0)
+            }
+            ok
         } catch (_: Throwable) {
             false
         }
     }
+
+    // --- Fungsi JNI sedia ada (Fasa terdahulu — kekal 100% serasi) ---
 
     @JvmStatic
     external fun nativePing(): Int
@@ -125,6 +191,63 @@ object NativeSimBridge {
         defY: FloatArray,
         defR2: FloatArray
     ): Boolean
+
+    // --- Fungsi JNI baharu (Fasa R1: Asas Memori Padat & WorldState Rust) ---
+
+    @JvmStatic
+    external fun nativeEngineVersion(): Int
+
+    @JvmStatic
+    external fun nativeInitWorldState(
+        headerInts: IntArray,
+        seed: Long,
+        totalSimSeconds: Double,
+        terrain: ByteArray,
+        biomes: ByteArray,
+        footpaths: ByteArray
+    ): Boolean
+
+    @JvmStatic
+    external fun nativeSyncSettlers(
+        count: Int,
+        ints: IntArray,
+        floats: FloatArray,
+        inventories: IntArray
+    ): Boolean
+
+    @JvmStatic
+    external fun nativeSyncWorldEntities(
+        resCount: Int,
+        resInts: IntArray,
+        resFloats: FloatArray,
+        stCount: Int,
+        stInts: IntArray,
+        stFloats: FloatArray,
+        wlCount: Int,
+        wlInts: IntArray,
+        wlFloats: FloatArray,
+        vilCount: Int,
+        vilInts: IntArray,
+        vilFloats: FloatArray,
+        fireCount: Int,
+        fireInts: IntArray,
+        fireFloats: FloatArray
+    ): Boolean
+
+    @JvmStatic
+    external fun nativeStepEnvironment(dt: Float, steps: Int): Boolean
+
+    @JvmStatic
+    external fun nativeGetWorldSummary(outInts: IntArray, outFloats: FloatArray): Boolean
+
+    @JvmStatic
+    external fun nativeDrainEvents(
+        maxEvents: Int,
+        outInts: IntArray,
+        outFloats: FloatArray
+    ): Int
+
+    // --- Pembungkus selamat sedia ada ---
 
     fun setTerrain(gridSize: Int, terrain: ByteArray) {
         if (!isAvailable) return
@@ -217,4 +340,273 @@ object NativeSimBridge {
         }
     }
 
+    // --- Pembungkus Fasa R1 (Segerak Penuh Dunia -> Memori Padat Rust) ---
+
+    fun syncFullWorldToRust(engine: WorldEngine): Boolean {
+        if (!isAvailable || rustEngineVersion < 1) return false
+        return try {
+            val headerInts = intArrayOf(
+                engine.gridSize,
+                engine.maxSettlerCap,
+                engine.config.terrainPreset.ordinal,
+                engine.config.weatherPreset.ordinal,
+                engine.config.wildlifePreset.ordinal,
+                engine.config.daysPerYear,
+                engine.config.adultAge,
+                engine.currentYear,
+                engine.currentDay,
+                engine.currentSeason.ordinal,
+                engine.currentWeather.ordinal,
+                engine.temperatureC,
+                engine.civStage.ordinal,
+                engine.dynastyNumber,
+                engine.dynastyStartYear,
+                5,
+                engine.allocateId()
+            )
+            val initOk = nativeInitWorldState(
+                headerInts = headerInts,
+                seed = engine.config.seedToLong(),
+                totalSimSeconds = engine.totalSimSeconds,
+                terrain = engine.terrain,
+                biomes = engine.biomes,
+                footpaths = engine.footpaths
+            )
+            if (!initOk) return false
+
+            val settlers = engine.settlers
+            val sCount = settlers.size
+            val sInts = IntArray(sCount * SETTLER_INT_STRIDE)
+            val sFloats = FloatArray(sCount * SETTLER_FLOAT_STRIDE)
+            val sInvs = IntArray(sCount * ITEM_COUNT)
+
+            for (i in 0 until sCount) {
+                val s = settlers[i]
+                val io = i * SETTLER_INT_STRIDE
+                val fo = i * SETTLER_FLOAT_STRIDE
+                val vo = i * ITEM_COUNT
+
+                var traitsMask = 0
+                for (t in s.traits) traitsMask = traitsMask or (1 shl t.ordinal)
+                var craftsMask = 0
+                for (c in s.knownCrafts) if (c.ordinal < 32) craftsMask = craftsMask or (1 shl c.ordinal)
+                var structsMask = 0
+                for (st in s.knownStructures) if (st.ordinal < 32) structsMask = structsMask or (1 shl st.ordinal)
+
+                var flags = 0
+                if (s.isAlive) flags = flags or 1
+                if (s.traitsLocked) flags = flags or 2
+                if (s.isChief) flags = flags or 4
+
+                val packedStats = (s.huntsCompleted.coerceIn(0, 1023)) or
+                    (s.craftsCreated.coerceIn(0, 1023) shl 10) or
+                    (s.healsGiven.coerceIn(0, 1023) shl 20)
+
+                sInts[io] = s.id
+                sInts[io + 1] = s.gender.ordinal
+                sInts[io + 2] = s.generation
+                sInts[io + 3] = s.iq
+                sInts[io + 4] = traitsMask
+                sInts[io + 5] = craftsMask
+                sInts[io + 6] = structsMask
+                sInts[io + 7] = s.equippedTool?.ordinal ?: -1
+                sInts[io + 8] = s.ailment.ordinal
+                sInts[io + 9] = flags
+                sInts[io + 10] = s.currentAction.ordinal
+                sInts[io + 11] = s.villageId
+                sInts[io + 12] = s.spouseId ?: -1
+                sInts[io + 13] = s.parentIds.getOrNull(0) ?: -1
+                sInts[io + 14] = s.parentIds.getOrNull(1) ?: -1
+                sInts[io + 15] = s.targetNodeId ?: -1
+                sInts[io + 16] = s.targetStructureId ?: -1
+                sInts[io + 17] = s.targetWildlifeId ?: -1
+                sInts[io + 18] = s.targetSettlerId ?: -1
+                sInts[io + 19] = packedStats
+
+                sFloats[fo] = s.ageYears
+                sFloats[fo + 1] = s.x
+                sFloats[fo + 2] = s.y
+                sFloats[fo + 3] = s.targetX
+                sFloats[fo + 4] = s.targetY
+                sFloats[fo + 5] = s.animPhase
+                sFloats[fo + 6] = s.thirst
+                sFloats[fo + 7] = s.hunger
+                sFloats[fo + 8] = s.energy
+                sFloats[fo + 9] = s.bodyTemp
+                sFloats[fo + 10] = s.health
+                sFloats[fo + 11] = s.morale
+                sFloats[fo + 12] = s.curiosity
+                sFloats[fo + 13] = s.ailmentSeverity
+                sFloats[fo + 14] = s.pregnancyTimer
+                sFloats[fo + 15] = s.childhoodUpbringingScore
+                sFloats[fo + 16] = s.decisionCooldown
+
+                for ((item, qty) in s.inventory) {
+                    val idx = item.ordinal
+                    if (idx in 0 until ITEM_COUNT && qty > 0) {
+                        sInvs[vo + idx] = qty
+                    }
+                }
+            }
+
+            if (!nativeSyncSettlers(sCount, sInts, sFloats, sInvs)) return false
+
+            val res = engine.resources
+            val rInts = IntArray(res.size * 4)
+            val rFloats = FloatArray(res.size * 3)
+            for (i in res.indices) {
+                val r = res[i]
+                rInts[i * 4] = r.id
+                rInts[i * 4 + 1] = r.type.ordinal
+                rInts[i * 4 + 2] = r.amount
+                rInts[i * 4 + 3] = r.maxAmount
+                rFloats[i * 3] = r.x
+                rFloats[i * 3 + 1] = r.y
+                rFloats[i * 3 + 2] = r.regrowTimer
+            }
+
+            val structs = engine.structures
+            val stInts = IntArray(structs.size * 5)
+            val stFloats = FloatArray(structs.size * 5)
+            for (i in structs.indices) {
+                val st = structs[i]
+                stInts[i * 5] = st.id
+                stInts[i * 5 + 1] = st.type.ordinal
+                stInts[i * 5 + 2] = st.storedFood
+                stInts[i * 5 + 3] = st.ownerId ?: -1
+                stInts[i * 5 + 4] = st.villageId
+                stFloats[i * 5] = st.x
+                stFloats[i * 5 + 1] = st.y
+                stFloats[i * 5 + 2] = st.durability
+                stFloats[i * 5 + 3] = st.fuel
+                stFloats[i * 5 + 4] = st.cropProgress
+            }
+
+            val wl = engine.wildlife
+            val wInts = IntArray(wl.size * 2)
+            val wFloats = FloatArray(wl.size * 7)
+            for (i in wl.indices) {
+                val w = wl[i]
+                wInts[i * 2] = w.id
+                wInts[i * 2 + 1] = w.kind.ordinal
+                wFloats[i * 7] = w.x
+                wFloats[i * 7 + 1] = w.y
+                wFloats[i * 7 + 2] = w.targetX
+                wFloats[i * 7 + 3] = w.targetY
+                wFloats[i * 7 + 4] = w.health
+                wFloats[i * 7 + 5] = w.hunger
+                wFloats[i * 7 + 6] = w.aiTimer
+            }
+
+            val vils = engine.villages
+            val vInts = IntArray(vils.size * 4)
+            val vFloats = FloatArray(vils.size * 3)
+            for (i in vils.indices) {
+                val v = vils[i]
+                vInts[i * 4] = v.id
+                vInts[i * 4 + 1] = v.foundedYear
+                vInts[i * 4 + 2] = v.chiefId ?: -1
+                vInts[i * 4 + 3] = v.kingdomId ?: -1
+                vFloats[i * 3] = v.centerX
+                vFloats[i * 3 + 1] = v.centerY
+                vFloats[i * 3 + 2] = v.festivalTimer
+            }
+
+            val fires = engine.wildfires
+            val fInts = IntArray(fires.size)
+            val fFloats = FloatArray(fires.size * 4)
+            for (i in fires.indices) {
+                val f = fires[i]
+                fInts[i] = f.id
+                fFloats[i * 4] = f.x
+                fFloats[i * 4 + 1] = f.y
+                fFloats[i * 4 + 2] = f.intensity
+                fFloats[i * 4 + 3] = f.lifeSec
+            }
+
+            nativeSyncWorldEntities(
+                res.size, rInts, rFloats,
+                structs.size, stInts, stFloats,
+                wl.size, wInts, wFloats,
+                vils.size, vInts, vFloats,
+                fires.size, fInts, fFloats
+            )
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun stepRustEnvironment(dt: Float, steps: Int = 1): Boolean {
+        if (!isAvailable || rustEngineVersion < 1) return false
+        return try {
+            nativeStepEnvironment(dt, steps)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun getRustWorldSummary(): RustWorldSummary? {
+        if (!isAvailable || rustEngineVersion < 1) return null
+        return try {
+            val ints = IntArray(16)
+            val floats = FloatArray(4)
+            if (!nativeGetWorldSummary(ints, floats)) return null
+            RustWorldSummary(
+                currentYear = ints[0],
+                currentDay = ints[1],
+                currentSeasonOrdinal = ints[2],
+                currentWeatherOrdinal = ints[3],
+                temperatureC = ints[4],
+                civStageOrdinal = ints[5],
+                dynastyNumber = ints[6],
+                settlerCount = ints[7],
+                resourceCount = ints[8],
+                structureCount = ints[9],
+                wildlifeCount = ints[10],
+                villageCount = ints[11],
+                wildfireCount = ints[12],
+                activeEventOrdinal = ints[13],
+                queuedEventsCount = ints[14],
+                gridCols = ints[15],
+                timeOfDay = floats[0],
+                activeEventRemainingSec = floats[1],
+                activeEventX = floats[2],
+                activeEventY = floats[3]
+            )
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun drainRustEvents(maxEvents: Int = 256): List<RustSimEvent> {
+        if (!isAvailable || rustEngineVersion < 1 || maxEvents <= 0) return emptyList()
+        return try {
+            val ints = IntArray(maxEvents * EVENT_INT_STRIDE)
+            val floats = FloatArray(maxEvents * EVENT_FLOAT_STRIDE)
+            val count = nativeDrainEvents(maxEvents, ints, floats)
+            if (count <= 0) return emptyList()
+            val out = ArrayList<RustSimEvent>(count)
+            for (i in 0 until count) {
+                val io = i * EVENT_INT_STRIDE
+                val fo = i * EVENT_FLOAT_STRIDE
+                out.add(
+                    RustSimEvent(
+                        year = ints[io],
+                        day = ints[io + 1],
+                        code = ints[io + 2],
+                        importance = ints[io + 3],
+                        actorId = ints[io + 4],
+                        targetId = ints[io + 5],
+                        extra1 = ints[io + 6],
+                        extra2 = ints[io + 7],
+                        x = floats[fo],
+                        y = floats[fo + 1]
+                    )
+                )
+            }
+            out
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
 }

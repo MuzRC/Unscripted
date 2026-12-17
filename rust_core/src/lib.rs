@@ -1,773 +1,540 @@
+pub mod legacy_bridge;
+pub mod spatial;
+pub mod types;
+pub mod world;
+
+pub use legacy_bridge::*;
+
 use jni::objects::{JByteArray, JClass, JFloatArray, JIntArray};
-use jni::sys::{jboolean, jbyte, jfloat, jint};
+use jni::sys::{jboolean, jdouble, jfloat, jint, jlong};
 use jni::JNIEnv;
-use std::cell::RefCell;
 use std::sync::Mutex;
 
-const CELL_SHIFT: usize = 4; // 16x16 petak setiap sel Spatial Hash Grid
+use crate::types::*;
+use crate::world::WorldState;
 
-struct TerrainCache {
-    grid_size: usize,
-    tiles: Vec<jbyte>,
-    river_min_y: Vec<i32>,
-    river_max_y: Vec<i32>,
-}
+pub static WORLD_STATE: Mutex<Option<WorldState>> = Mutex::new(None);
 
-static TERRAIN: Mutex<Option<TerrainCache>> = Mutex::new(None);
-
-struct ScratchBuffers {
-    grid_heads: Vec<i32>,
-    grid_next: Vec<i32>,
-
-    sx: Vec<f32>,
-    sy: Vec<f32>,
-    st_x: Vec<f32>,
-    st_y: Vec<f32>,
-    st_type: Vec<i32>,
-    st_fuel: Vec<f32>,
-    out_flags: Vec<i32>,
-
-    br_x: Vec<f32>,
-    br_y: Vec<f32>,
-    cr_x: Vec<f32>,
-    cr_ny: Vec<f32>,
-    cr_sy: Vec<f32>,
-
-    s_tx: Vec<f32>,
-    s_ty: Vec<f32>,
-    s_spd: Vec<f32>,
-    s_arr: Vec<f32>,
-    s_flags: Vec<i32>,
-    s_anim: Vec<f32>,
-    s_status: Vec<jbyte>,
-
-    wl_x: Vec<f32>,
-    wl_y: Vec<f32>,
-    wl_tx: Vec<f32>,
-    wl_ty: Vec<f32>,
-    wl_pred: Vec<jbyte>,
-    def_x: Vec<f32>,
-    def_y: Vec<f32>,
-    def_r2: Vec<f32>,
-}
-
-impl ScratchBuffers {
-    fn new() -> Self {
-        Self {
-            grid_heads: vec![-1; 4096],
-            grid_next: Vec::with_capacity(2048),
-
-            sx: Vec::with_capacity(1024),
-            sy: Vec::with_capacity(1024),
-            st_x: Vec::with_capacity(2048),
-            st_y: Vec::with_capacity(2048),
-            st_type: Vec::with_capacity(2048),
-            st_fuel: Vec::with_capacity(2048),
-            out_flags: Vec::with_capacity(1024),
-
-            br_x: Vec::with_capacity(128),
-            br_y: Vec::with_capacity(128),
-            cr_x: Vec::with_capacity(16),
-            cr_ny: Vec::with_capacity(16),
-            cr_sy: Vec::with_capacity(16),
-
-            s_tx: Vec::with_capacity(1024),
-            s_ty: Vec::with_capacity(1024),
-            s_spd: Vec::with_capacity(1024),
-            s_arr: Vec::with_capacity(1024),
-            s_flags: Vec::with_capacity(1024),
-            s_anim: Vec::with_capacity(1024),
-            s_status: Vec::with_capacity(1024),
-
-            wl_x: Vec::with_capacity(128),
-            wl_y: Vec::with_capacity(128),
-            wl_tx: Vec::with_capacity(128),
-            wl_ty: Vec::with_capacity(128),
-            wl_pred: Vec::with_capacity(128),
-            def_x: Vec::with_capacity(1024),
-            def_y: Vec::with_capacity(1024),
-            def_r2: Vec::with_capacity(1024),
-        }
-    }
-}
-
-thread_local! {
-    static SCRATCH: RefCell<ScratchBuffers> = RefCell::new(ScratchBuffers::new());
-}
-
-#[inline]
-fn is_water(grid_size: usize, tiles: &[jbyte], x: f32, y: f32) -> bool {
-    if grid_size == 0 || tiles.is_empty() {
-        return false;
-    }
-    let max_idx = (grid_size - 1) as i32;
-    let gx = (x as i32).clamp(0, max_idx) as usize;
-    let gy = (y as i32).clamp(0, max_idx) as usize;
-    let idx = gy * grid_size + gx;
-    idx < tiles.len() && tiles[idx] == 1
-}
-
-#[inline]
-fn get_river_side(terrain: &TerrainCache, x: f32, y: f32) -> i32 {
-    let n = terrain.grid_size;
-    if n == 0 || terrain.tiles.is_empty() {
-        return 0;
-    }
-    let gx = (x as i32).clamp(0, (n - 1) as i32) as usize;
-    if gx >= terrain.river_min_y.len() {
-        return 0;
-    }
-    if is_water(n, &terrain.tiles, x, y) {
-        return 0;
-    }
-    if y < terrain.river_min_y[gx] as f32 {
-        -1
-    } else if y > terrain.river_max_y[gx] as f32 {
-        1
-    } else {
-        0
-    }
-}
-
-#[inline]
-fn is_on_bridge(x: f32, y: f32, br_x: &[f32], br_y: &[f32]) -> bool {
-    const BRIDGE_R2: f32 = 2.15 * 2.15;
-    for i in 0..br_x.len() {
-        let dx = br_x[i] - x;
-        let dy = br_y[i] - y;
-        if dx * dx + dy * dy <= BRIDGE_R2 {
-            return true;
-        }
-    }
-    false
-}
-
-#[inline]
-fn build_spatial_grid(
-    grid_heads: &mut Vec<i32>,
-    grid_next: &mut Vec<i32>,
-    cols: usize,
-    px: &[f32],
-    py: &[f32],
-    count: usize,
-) {
-    let total_cells = cols * cols;
-    if grid_heads.len() < total_cells {
-        grid_heads.resize(total_cells, -1);
-    }
-    for h in &mut grid_heads[..total_cells] {
-        *h = -1;
-    }
-    grid_next.resize(count, -1);
-    let max_c = (cols - 1) as i32;
-    for j in 0..count {
-        let cx = ((px[j] as i32) >> CELL_SHIFT).clamp(0, max_c) as usize;
-        let cy = ((py[j] as i32) >> CELL_SHIFT).clamp(0, max_c) as usize;
-        let cell = cy * cols + cx;
-        grid_next[j] = grid_heads[cell];
-        grid_heads[cell] = j as i32;
-    }
-}
+const SETTLER_INT_STRIDE: usize = 20;
+const SETTLER_FLOAT_STRIDE: usize = 17;
+const EVENT_INT_STRIDE: usize = 8;
+const EVENT_FLOAT_STRIDE: usize = 2;
 
 #[no_mangle]
-pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativePing(
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeEngineVersion(
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jint {
     1
 }
 
+/// Inisialisasi penuh WorldState (Fasa R1) daripada konfigurasi, jam dunia, terrain, bioma & denai.
+/// headerInts (min 15 elemen):
+///   [0]=gridSize, [1]=maxSettlers, [2]=terrainPreset, [3]=weatherPreset, [4]=wildlifePreset,
+///   [5]=daysPerYear, [6]=adultAge, [7]=currentYear, [8]=currentDay, [9]=currentSeason,
+///   [10]=currentWeather, [11]=temperatureC, [12]=civStage, [13]=dynastyNumber, [14]=dynastyStartYear,
+///   [15]=eventCooldownDays, [16]=nextEntityId
 #[no_mangle]
-pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeSetTerrain(
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeInitWorldState(
     env: JNIEnv<'_>,
     _class: JClass<'_>,
-    grid_size: jint,
+    header_ints_arr: JIntArray<'_>,
+    seed: jlong,
+    total_sim_seconds: jdouble,
     terrain_arr: JByteArray<'_>,
+    biomes_arr: JByteArray<'_>,
+    footpaths_arr: JByteArray<'_>,
 ) -> jboolean {
-    if grid_size <= 0 {
-        return 0;
-    }
-    let len = match env.get_array_length(&terrain_arr) {
-        Ok(l) if l > 0 => l as usize,
+    let h_len = match env.get_array_length(&header_ints_arr) {
+        Ok(l) if l >= 17 => l as usize,
         _ => return 0,
     };
-    let mut tiles = vec![0i8; len];
-    if env.get_byte_array_region(&terrain_arr, 0, &mut tiles).is_err() {
+    let mut h = vec![0i32; h_len];
+    if env.get_int_array_region(&header_ints_arr, 0, &mut h).is_err() {
         return 0;
     }
-    let n = grid_size as usize;
-    let half = (n / 2) as i32;
-    let mut river_min_y = vec![half; n];
-    let mut river_max_y = vec![half; n];
-    if len >= n * n {
-        for gx in 0..n {
-            let mut min_y = n as i32;
-            let mut max_y = -1i32;
-            for gy in 0..n {
-                if tiles[gy * n + gx] == 1 {
-                    let y_i = gy as i32;
-                    if y_i < min_y {
-                        min_y = y_i;
-                    }
-                    if y_i > max_y {
-                        max_y = y_i;
-                    }
-                }
-            }
-            if max_y >= min_y {
-                river_min_y[gx] = min_y;
-                river_max_y[gx] = max_y;
-            }
+    let grid_size = if h[0] > 0 { h[0] as usize } else { return 0 };
+    let expected_tiles = grid_size * grid_size;
+
+    let t_len = match env.get_array_length(&terrain_arr) {
+        Ok(l) if (l as usize) >= expected_tiles => l as usize,
+        _ => return 0,
+    };
+    let mut terrain = vec![0i8; t_len];
+    if env.get_byte_array_region(&terrain_arr, 0, &mut terrain).is_err() {
+        return 0;
+    }
+
+    let b_len = env.get_array_length(&biomes_arr).unwrap_or(0).max(0) as usize;
+    let mut biomes = vec![0i8; b_len.max(expected_tiles)];
+    if b_len > 0 && env.get_byte_array_region(&biomes_arr, 0, &mut biomes[..b_len]).is_err() {
+        return 0;
+    }
+
+    let f_len = env.get_array_length(&footpaths_arr).unwrap_or(0).max(0) as usize;
+    let mut footpaths = vec![0i8; f_len.max(expected_tiles)];
+    if f_len > 0
+        && env
+            .get_byte_array_region(&footpaths_arr, 0, &mut footpaths[..f_len])
+            .is_err()
+    {
+        return 0;
+    }
+
+    let cfg = SimConfig {
+        seed: seed as u64,
+        grid_size,
+        max_settlers: h[1].max(16) as usize,
+        terrain_preset: h[2].clamp(0, 10) as u8,
+        weather_preset: h[3].clamp(0, 10) as u8,
+        wildlife_preset: h[4].clamp(0, 10) as u8,
+        days_per_year: h[5].max(1),
+        adult_age: h[6].max(8),
+    };
+
+    let ws = WorldState::new(
+        cfg,
+        total_sim_seconds,
+        h[7],
+        h[8],
+        h[9].clamp(0, 3) as u8,
+        h[10].clamp(0, 4) as u8,
+        h[11],
+        h[12].clamp(0, 9) as u8,
+        h[13],
+        h[14],
+        h[15],
+        h[16],
+        terrain,
+        biomes,
+        footpaths,
+    );
+
+    if let Ok(mut guard) = WORLD_STATE.lock() {
+        *guard = Some(ws);
+        1
+    } else {
+        0
+    }
+}
+
+/// Segerak senarai penuh Settler padat ke WorldState Rust + bina semula SpatialGrid & indeks ID.
+/// ints stride = 20:
+///   [0]=id, [1]=gender, [2]=generation, [3]=iq, [4]=traitsMask, [5]=knownCraftsMask,
+///   [6]=knownStructsMask, [7]=equippedTool, [8]=ailment, [9]=flags(bit0=isAlive,bit1=traitsLocked,bit2=isChief),
+///   [10]=currentAction, [11]=villageId, [12]=spouseId, [13]=parent0, [14]=parent1,
+///   [15]=targetNodeId, [16]=targetStructId, [17]=targetWildlifeId, [18]=targetSettlerId,
+///   [19]=packedStats (hunts | (crafts<<10) | (heals<<20))
+/// floats stride = 17:
+///   [0]=ageYears, [1]=x, [2]=y, [3]=targetX, [4]=targetY, [5]=animPhase,
+///   [6]=thirst, [7]=hunger, [8]=energy, [9]=bodyTemp, [10]=health, [11]=morale,
+///   [12]=curiosity, [13]=ailmentSeverity, [14]=pregnancyTimer, [15]=childhoodScore, [16]=decisionCooldown
+/// invInts stride = 29 (bilangan setiap ItemType 0..28)
+#[no_mangle]
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeSyncSettlers(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    count: jint,
+    ints_arr: JIntArray<'_>,
+    floats_arr: JFloatArray<'_>,
+    inv_arr: JIntArray<'_>,
+) -> jboolean {
+    if count < 0 {
+        return 0;
+    }
+    let n = count as usize;
+    let mut ints = vec![0i32; n * SETTLER_INT_STRIDE];
+    let mut floats = vec![0f32; n * SETTLER_FLOAT_STRIDE];
+    let mut invs = vec![0i32; n * ITEM_COUNT];
+
+    if n > 0 {
+        if env.get_int_array_region(&ints_arr, 0, &mut ints).is_err()
+            || env.get_float_array_region(&floats_arr, 0, &mut floats).is_err()
+            || env.get_int_array_region(&inv_arr, 0, &mut invs).is_err()
+        {
+            return 0;
         }
     }
-    if let Ok(mut guard) = TERRAIN.lock() {
-        *guard = Some(TerrainCache {
-            grid_size: n,
-            tiles,
-            river_min_y,
-            river_max_y,
+
+    let mut guard = match WORLD_STATE.lock() {
+        Ok(g) => g,
+        Err(_) => return 0,
+    };
+    let ws = match guard.as_mut() {
+        Some(w) => w,
+        None => return 0,
+    };
+
+    ws.settlers.clear();
+    ws.settlers.reserve(n);
+
+    for i in 0..n {
+        let io = i * SETTLER_INT_STRIDE;
+        let fo = i * SETTLER_FLOAT_STRIDE;
+        let vo = i * ITEM_COUNT;
+
+        let mut inventory = [0u16; ITEM_COUNT];
+        for k in 0..ITEM_COUNT {
+            inventory[k] = invs[vo + k].clamp(0, u16::MAX as i32) as u16;
+        }
+        let flags = ints[io + 9];
+        let packed_stats = ints[io + 19] as u32;
+
+        ws.settlers.push(SettlerState {
+            id: ints[io],
+            gender: ints[io + 1].clamp(0, 1) as u8,
+            generation: ints[io + 2].clamp(1, u16::MAX as i32) as u16,
+            age_years: floats[fo],
+            iq: ints[io + 3].clamp(1, 100) as u8,
+            traits_mask: ints[io + 4] as u32,
+            known_crafts_mask: ints[io + 5] as u32,
+            known_structs_mask: ints[io + 6] as u32,
+            inventory,
+            equipped_tool: ints[io + 7].clamp(-1, 127) as i8,
+            x: floats[fo + 1],
+            y: floats[fo + 2],
+            target_x: floats[fo + 3],
+            target_y: floats[fo + 4],
+            anim_phase: floats[fo + 5],
+            thirst: floats[fo + 6],
+            hunger: floats[fo + 7],
+            energy: floats[fo + 8],
+            body_temp: floats[fo + 9],
+            health: floats[fo + 10],
+            morale: floats[fo + 11],
+            curiosity: floats[fo + 12],
+            ailment: ints[io + 8].clamp(0, 3) as u8,
+            ailment_severity: floats[fo + 13],
+            pregnancy_timer: floats[fo + 14],
+            traits_locked: (flags & 2) != 0,
+            childhood_upbringing_score: floats[fo + 15],
+            is_chief: (flags & 4) != 0,
+            migration_target_x: -1.0,
+            migration_target_y: -1.0,
+            caravan_target_village_id: -1,
+            expedition_site_id: -1,
+            target_den_id: -1,
+            current_action: ints[io + 10].clamp(0, 25) as u8,
+            decision_cooldown: floats[fo + 16],
+            fail_counter: 0,
+            target_node_id: ints[io + 15],
+            target_struct_id: ints[io + 16],
+            target_wildlife_id: ints[io + 17],
+            target_settler_id: ints[io + 18],
+            village_id: ints[io + 11],
+            is_alive: (flags & 1) != 0,
+            cause_of_death_code: DEATH_UNKNOWN,
+            spouse_id: ints[io + 12],
+            parent_ids: [ints[io + 13], ints[io + 14]],
+            children_ids: Vec::new(),
+            respect: Vec::new(),
+            affinity: Vec::new(),
+            hunts_completed: (packed_stats & 0x3FF) as u16,
+            crafts_created: ((packed_stats >> 10) & 0x3FF) as u16,
+            heals_given: ((packed_stats >> 20) & 0x3FF) as u16,
         });
-        1
-    } else {
-        0
     }
+
+    ws.rebuild_settler_index();
+    ws.rebuild_settler_grid();
+    1
 }
 
+/// Segerak entiti dunia (sumber, struktur, haiwan, kampung, kebakaran) ke WorldState Rust + bina SpatialGrid.
+/// resInts stride 4: [id, resType, amount, maxAmount], resFloats stride 3: [x, y, regrowTimer]
+/// stInts stride 5: [id, structType, storedFood, ownerId, villageId], stFloats stride 5: [x, y, durability, fuel, cropProgress]
+/// wlInts stride 2: [id, kind], wlFloats stride 7: [x, y, targetX, targetY, health, hunger, aiTimer]
+/// vilInts stride 4: [id, foundedYear, chiefId, kingdomId], vilFloats stride 3: [centerX, centerY, festivalTimer]
+/// fireInts stride 1: [id], fireFloats stride 4: [x, y, intensity, lifeSec]
 #[no_mangle]
-pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeComputeSettlerAuras(
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeSyncWorldEntities(
     env: JNIEnv<'_>,
     _class: JClass<'_>,
-    settler_count: jint,
-    sx_arr: JFloatArray<'_>,
-    sy_arr: JFloatArray<'_>,
-    struct_count: jint,
-    st_x_arr: JFloatArray<'_>,
-    st_y_arr: JFloatArray<'_>,
-    st_type_arr: JIntArray<'_>,
-    st_fuel_arr: JFloatArray<'_>,
-    out_flags_arr: JIntArray<'_>,
+    res_count: jint,
+    res_ints_arr: JIntArray<'_>,
+    res_floats_arr: JFloatArray<'_>,
+    st_count: jint,
+    st_ints_arr: JIntArray<'_>,
+    st_floats_arr: JFloatArray<'_>,
+    wl_count: jint,
+    wl_ints_arr: JIntArray<'_>,
+    wl_floats_arr: JFloatArray<'_>,
+    vil_count: jint,
+    vil_ints_arr: JIntArray<'_>,
+    vil_floats_arr: JFloatArray<'_>,
+    fire_count: jint,
+    fire_ints_arr: JIntArray<'_>,
+    fire_floats_arr: JFloatArray<'_>,
 ) -> jboolean {
-    if settler_count <= 0 {
-        return 1;
+    let rc = res_count.max(0) as usize;
+    let sc = st_count.max(0) as usize;
+    let wc = wl_count.max(0) as usize;
+    let vc = vil_count.max(0) as usize;
+    let fc = fire_count.max(0) as usize;
+
+    let mut r_i = vec![0i32; rc * 4];
+    let mut r_f = vec![0f32; rc * 3];
+    if rc > 0
+        && (env.get_int_array_region(&res_ints_arr, 0, &mut r_i).is_err()
+            || env.get_float_array_region(&res_floats_arr, 0, &mut r_f).is_err())
+    {
+        return 0;
     }
-    let sc = settler_count as usize;
-    let stc = if struct_count > 0 {
-        struct_count as usize
-    } else {
-        0
-    };
 
-    let grid_dim = TERRAIN
-        .lock()
-        .ok()
-        .and_then(|g| g.as_ref().map(|t| t.grid_size))
-        .unwrap_or(512);
-    let cols = ((grid_dim + 15) >> CELL_SHIFT).max(16);
-
-    SCRATCH.with(|cell| {
-        let mut buf = cell.borrow_mut();
-        buf.sx.resize(sc, 0.0);
-        buf.sy.resize(sc, 0.0);
-        buf.out_flags.resize(sc, 0);
-
-        if env.get_float_array_region(&sx_arr, 0, &mut buf.sx).is_err()
-            || env.get_float_array_region(&sy_arr, 0, &mut buf.sy).is_err()
-        {
-            return 0;
-        }
-
-        if stc == 0 {
-            for f in &mut buf.out_flags {
-                *f = 0;
-            }
-            return if env
-                .set_int_array_region(&out_flags_arr, 0, &buf.out_flags)
-                .is_ok()
-            {
-                1
-            } else {
-                0
-            };
-        }
-
-        buf.st_x.resize(stc, 0.0);
-        buf.st_y.resize(stc, 0.0);
-        buf.st_type.resize(stc, 0);
-        buf.st_fuel.resize(stc, 0.0);
-
-        if env.get_float_array_region(&st_x_arr, 0, &mut buf.st_x).is_err()
-            || env.get_float_array_region(&st_y_arr, 0, &mut buf.st_y).is_err()
-            || env
-                .get_int_array_region(&st_type_arr, 0, &mut buf.st_type)
-                .is_err()
-            || env
-                .get_float_array_region(&st_fuel_arr, 0, &mut buf.st_fuel)
-                .is_err()
-        {
-            return 0;
-        }
-
-        let ScratchBuffers {
-            grid_heads,
-            grid_next,
-            sx,
-            sy,
-            st_x,
-            st_y,
-            st_type,
-            st_fuel,
-            out_flags,
-            ..
-        } = &mut *buf;
-
-        build_spatial_grid(grid_heads, grid_next, cols, st_x, st_y, stc);
-
-        const R2_LUXURY: f32 = 6.5 * 6.5;
-        const R2_STONE: f32 = 5.5 * 5.5;
-        const R2_SHELTER: f32 = 5.0 * 5.0;
-        const R2_FIRE: f32 = 8.0 * 8.0;
-        const R2_HALL: f32 = 24.0 * 24.0;
-        const R2_CLINIC: f32 = 5.5 * 5.5;
-        let max_c = (cols - 1) as i32;
-
-        for i in 0..sc {
-            let x = sx[i];
-            let y = sy[i];
-            let cx = ((x as i32) >> CELL_SHIFT).clamp(0, max_c);
-            let cy = ((y as i32) >> CELL_SHIFT).clamp(0, max_c);
-            let min_cx = (cx - 2).max(0) as usize;
-            let max_cx = (cx + 2).min(max_c) as usize;
-            let min_cy = (cy - 2).max(0) as usize;
-            let max_cy = (cy + 2).min(max_c) as usize;
-            let mut flags: i32 = 0;
-
-            for gy in min_cy..=max_cy {
-                let row_off = gy * cols;
-                for gx in min_cx..=max_cx {
-                    let mut j = grid_heads[row_off + gx];
-                    while j >= 0 {
-                        let ju = j as usize;
-                        let dx = st_x[ju] - x;
-                        let dy = st_y[ju] - y;
-                        let d2 = dx * dx + dy * dy;
-                        if d2 <= R2_HALL {
-                            match st_type[ju] {
-                                1 => {
-                                    if d2 <= R2_LUXURY {
-                                        flags |= 1 | 2 | 4;
-                                    }
-                                }
-                                2 => {
-                                    if d2 <= R2_STONE {
-                                        flags |= 2 | 4;
-                                    }
-                                }
-                                3 => {
-                                    if d2 <= R2_SHELTER {
-                                        flags |= 4;
-                                    }
-                                }
-                                4 => {
-                                    if st_fuel[ju] > 5.0 && d2 <= R2_FIRE {
-                                        flags |= 8;
-                                    }
-                                }
-                                5 => {
-                                    flags |= 16;
-                                }
-                                6 => {
-                                    if d2 <= R2_CLINIC {
-                                        flags |= 32;
-                                    }
-                                }
-                                _ => {}
-                            }
-                        }
-                        j = grid_next[ju];
-                    }
-                }
-            }
-            out_flags[i] = flags;
-        }
-
-        if env
-            .set_int_array_region(&out_flags_arr, 0, out_flags)
-            .is_ok()
-        {
-            1
-        } else {
-            0
-        }
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeStepSettlersMove(
-    env: JNIEnv<'_>,
-    _class: JClass<'_>,
-    count: jint,
-    dt: jfloat,
-    grid_size: jint,
-    bridge_count: jint,
-    br_x_arr: JFloatArray<'_>,
-    br_y_arr: JFloatArray<'_>,
-    crossing_count: jint,
-    cr_x_arr: JFloatArray<'_>,
-    cr_ny_arr: JFloatArray<'_>,
-    cr_sy_arr: JFloatArray<'_>,
-    sx_arr: JFloatArray<'_>,
-    sy_arr: JFloatArray<'_>,
-    tx_arr: JFloatArray<'_>,
-    ty_arr: JFloatArray<'_>,
-    speed_arr: JFloatArray<'_>,
-    arrive_arr: JFloatArray<'_>,
-    flags_arr: JIntArray<'_>,
-    anim_arr: JFloatArray<'_>,
-    out_status_arr: JByteArray<'_>,
-) -> jboolean {
-    if count <= 0 {
-        return 1;
+    let mut s_i = vec![0i32; sc * 5];
+    let mut s_f = vec![0f32; sc * 5];
+    if sc > 0
+        && (env.get_int_array_region(&st_ints_arr, 0, &mut s_i).is_err()
+            || env.get_float_array_region(&st_floats_arr, 0, &mut s_f).is_err())
+    {
+        return 0;
     }
-    let n = count as usize;
-    let bc = if bridge_count > 0 {
-        bridge_count as usize
-    } else {
-        0
-    };
-    let cc = if crossing_count > 0 {
-        crossing_count as usize
-    } else {
-        0
-    };
 
-    let terrain_guard = match TERRAIN.lock() {
+    let mut w_i = vec![0i32; wc * 2];
+    let mut w_f = vec![0f32; wc * 7];
+    if wc > 0
+        && (env.get_int_array_region(&wl_ints_arr, 0, &mut w_i).is_err()
+            || env.get_float_array_region(&wl_floats_arr, 0, &mut w_f).is_err())
+    {
+        return 0;
+    }
+
+    let mut v_i = vec![0i32; vc * 4];
+    let mut v_f = vec![0f32; vc * 3];
+    if vc > 0
+        && (env.get_int_array_region(&vil_ints_arr, 0, &mut v_i).is_err()
+            || env.get_float_array_region(&vil_floats_arr, 0, &mut v_f).is_err())
+    {
+        return 0;
+    }
+
+    let mut f_i = vec![0i32; fc];
+    let mut f_f = vec![0f32; fc * 4];
+    if fc > 0
+        && (env.get_int_array_region(&fire_ints_arr, 0, &mut f_i).is_err()
+            || env.get_float_array_region(&fire_floats_arr, 0, &mut f_f).is_err())
+    {
+        return 0;
+    }
+
+    let mut guard = match WORLD_STATE.lock() {
         Ok(g) => g,
         Err(_) => return 0,
     };
-    let terrain_ref = match terrain_guard.as_ref() {
-        Some(t) if t.grid_size == (grid_size as usize) => t,
-        _ => return 0,
+    let ws = match guard.as_mut() {
+        Some(w) => w,
+        None => return 0,
     };
 
-    SCRATCH.with(|cell| {
-        let mut buf = cell.borrow_mut();
-        buf.br_x.resize(bc, 0.0);
-        buf.br_y.resize(bc, 0.0);
-        buf.cr_x.resize(cc, 0.0);
-        buf.cr_ny.resize(cc, 0.0);
-        buf.cr_sy.resize(cc, 0.0);
-        buf.sx.resize(n, 0.0);
-        buf.sy.resize(n, 0.0);
-        buf.s_tx.resize(n, 0.0);
-        buf.s_ty.resize(n, 0.0);
-        buf.s_spd.resize(n, 0.0);
-        buf.s_arr.resize(n, 0.0);
-        buf.s_flags.resize(n, 0);
-        buf.s_anim.resize(n, 0.0);
-        buf.s_status.resize(n, 0);
+    ws.resources.clear();
+    ws.resources.reserve(rc);
+    for i in 0..rc {
+        ws.resources.push(ResourceState {
+            id: r_i[i * 4],
+            res_type: r_i[i * 4 + 1].clamp(0, 9) as u8,
+            amount: r_i[i * 4 + 2].clamp(0, i16::MAX as i32) as i16,
+            max_amount: r_i[i * 4 + 3].clamp(1, i16::MAX as i32) as i16,
+            x: r_f[i * 3],
+            y: r_f[i * 3 + 1],
+            regrow_timer: r_f[i * 3 + 2],
+        });
+    }
 
-        if bc > 0
-            && (env.get_float_array_region(&br_x_arr, 0, &mut buf.br_x).is_err()
-                || env.get_float_array_region(&br_y_arr, 0, &mut buf.br_y).is_err())
-        {
-            return 0;
-        }
-        if cc > 0
-            && (env.get_float_array_region(&cr_x_arr, 0, &mut buf.cr_x).is_err()
-                || env.get_float_array_region(&cr_ny_arr, 0, &mut buf.cr_ny).is_err()
-                || env.get_float_array_region(&cr_sy_arr, 0, &mut buf.cr_sy).is_err())
-        {
-            return 0;
-        }
-        if env.get_float_array_region(&sx_arr, 0, &mut buf.sx).is_err()
-            || env.get_float_array_region(&sy_arr, 0, &mut buf.sy).is_err()
-            || env.get_float_array_region(&tx_arr, 0, &mut buf.s_tx).is_err()
-            || env.get_float_array_region(&ty_arr, 0, &mut buf.s_ty).is_err()
-            || env.get_float_array_region(&speed_arr, 0, &mut buf.s_spd).is_err()
-            || env.get_float_array_region(&arrive_arr, 0, &mut buf.s_arr).is_err()
-            || env.get_int_array_region(&flags_arr, 0, &mut buf.s_flags).is_err()
-            || env.get_float_array_region(&anim_arr, 0, &mut buf.s_anim).is_err()
-        {
-            return 0;
-        }
+    ws.structures.clear();
+    ws.structures.reserve(sc);
+    for i in 0..sc {
+        ws.structures.push(StructureState {
+            id: s_i[i * 5],
+            struct_type: s_i[i * 5 + 1].clamp(0, 24) as u8,
+            stored_food: s_i[i * 5 + 2],
+            owner_id: s_i[i * 5 + 3],
+            village_id: s_i[i * 5 + 4],
+            x: s_f[i * 5],
+            y: s_f[i * 5 + 1],
+            durability: s_f[i * 5 + 2],
+            fuel: s_f[i * 5 + 3],
+            crop_progress: s_f[i * 5 + 4],
+        });
+    }
 
-        let ScratchBuffers {
-            br_x,
-            br_y,
-            cr_x,
-            cr_ny,
-            cr_sy,
-            sx,
-            sy,
-            s_tx,
-            s_ty,
-            s_spd,
-            s_arr,
-            s_flags,
-            s_anim,
-            s_status,
-            ..
-        } = &mut *buf;
+    ws.wildlife.clear();
+    ws.wildlife.reserve(wc);
+    for i in 0..wc {
+        ws.wildlife.push(WildlifeState {
+            id: w_i[i * 2],
+            kind: w_i[i * 2 + 1].clamp(0, 3) as u8,
+            x: w_f[i * 7],
+            y: w_f[i * 7 + 1],
+            target_x: w_f[i * 7 + 2],
+            target_y: w_f[i * 7 + 3],
+            health: w_f[i * 7 + 4],
+            hunger: w_f[i * 7 + 5],
+            ai_timer: w_f[i * 7 + 6],
+        });
+    }
 
-        let gsize = terrain_ref.grid_size;
-        let tiles = &terrain_ref.tiles;
-        let max_coord = (grid_size as f32) - 3.0;
-        let max_idx = (gsize - 1) as i32;
+    ws.villages.clear();
+    ws.villages.reserve(vc);
+    for i in 0..vc {
+        ws.villages.push(VillageState {
+            id: v_i[i * 4],
+            founded_year: v_i[i * 4 + 1],
+            chief_id: v_i[i * 4 + 2],
+            kingdom_id: v_i[i * 4 + 3],
+            center_x: v_f[i * 3],
+            center_y: v_f[i * 3 + 1],
+            festival_timer: v_f[i * 3 + 2],
+        });
+    }
 
-        for i in 0..n {
-            let fl = s_flags[i];
-            if (fl & 8) == 0 {
-                s_status[i] = 0;
-                continue;
-            }
-            let has_boat = (fl & 1) != 0;
-            let is_sleeping = (fl & 2) != 0;
-            let is_cari_air = (fl & 4) != 0;
+    ws.wildfires.clear();
+    ws.wildfires.reserve(fc);
+    for i in 0..fc {
+        ws.wildfires.push(FireSpotState {
+            id: f_i[i],
+            x: f_f[i * 4],
+            y: f_f[i * 4 + 1],
+            intensity: f_f[i * 4 + 2],
+            life_sec: f_f[i * 4 + 3],
+        });
+    }
 
-            let x = sx[i];
-            let y = sy[i];
-            let tx = s_tx[i];
-            let ty = s_ty[i];
-
-            let my_side = get_river_side(terrain_ref, x, y);
-            let tgt_side = get_river_side(terrain_ref, tx, ty);
-            let mut nav_x = tx;
-            let mut nav_y = ty;
-            let mut blocked_by_river = false;
-
-            if my_side != 0 && tgt_side != 0 && my_side != tgt_side && !has_boat {
-                if cc > 0 {
-                    let mut best_idx = 0usize;
-                    let mut best_score = f32::MAX;
-                    for k in 0..cc {
-                        let score = (cr_x[k] - x).abs() + (cr_x[k] - tx).abs();
-                        if score < best_score {
-                            best_score = score;
-                            best_idx = k;
-                        }
-                    }
-                    let bx = cr_x[best_idx];
-                    let entry_y = if my_side < 0 { cr_ny[best_idx] } else { cr_sy[best_idx] };
-                    let exit_y = if my_side < 0 { cr_sy[best_idx] } else { cr_ny[best_idx] };
-                    nav_x = bx;
-                    nav_y = if (x - bx).abs() > 1.8 { entry_y } else { exit_y };
-                } else {
-                    blocked_by_river = true;
-                }
-            }
-
-            if blocked_by_river {
-                s_status[i] = 2;
-                continue;
-            }
-
-            let dx = nav_x - x;
-            let dy = nav_y - y;
-            let nav_dist = (dx * dx + dy * dy).sqrt();
-            let fdx = tx - x;
-            let fdy = ty - y;
-            let final_dist = (fdx * fdx + fdy * fdy).sqrt();
-
-            if final_dist > s_arr[i] && nav_dist > 0.25 && !is_sleeping {
-                let on_water = is_water(gsize, tiles, x, y);
-                let on_bridge = on_water && is_on_bridge(x, y, br_x, br_y);
-                let move_speed = if on_water && !on_bridge && has_boat {
-                    6.4
-                } else if on_bridge {
-                    4.6
-                } else if on_water {
-                    1.8
-                } else {
-                    s_spd[i]
-                };
-
-                let step_dist = nav_dist.min(move_speed * dt);
-                let nx = (x + (dx / nav_dist) * step_dist).clamp(2.0, max_coord);
-                let ny = (y + (dy / nav_dist) * step_dist).clamp(2.0, max_coord);
-                let can_step = !is_water(gsize, tiles, nx, ny)
-                    || is_on_bridge(nx, ny, br_x, br_y)
-                    || has_boat;
-
-                if can_step {
-                    sx[i] = nx;
-                    sy[i] = ny;
-                    s_anim[i] += dt * 7.0;
-                    let gx = (nx as i32).clamp(0, max_idx) as usize;
-                    let gy = (ny as i32).clamp(0, max_idx) as usize;
-                    let idx = gy * gsize + gx;
-                    s_status[i] = if idx < tiles.len() && tiles[idx] == 0 { 4 } else { 0 };
-                } else if !is_water(gsize, tiles, nx, y) {
-                    sx[i] = nx;
-                    s_anim[i] += dt * 5.0;
-                    s_status[i] = 0;
-                } else if !is_water(gsize, tiles, x, ny) {
-                    sy[i] = ny;
-                    s_anim[i] += dt * 5.0;
-                    s_status[i] = 0;
-                } else if is_cari_air {
-                    s_status[i] = 1;
-                } else {
-                    s_status[i] = 3;
-                }
-            } else {
-                s_status[i] = 1;
-            }
-        }
-
-        if env.set_float_array_region(&sx_arr, 0, sx).is_err()
-            || env.set_float_array_region(&sy_arr, 0, sy).is_err()
-            || env.set_float_array_region(&anim_arr, 0, s_anim).is_err()
-            || env
-                .set_byte_array_region(&out_status_arr, 0, s_status)
-                .is_err()
-        {
-            return 0;
-        }
-        1
-    })
+    ws.rebuild_resource_grid();
+    ws.rebuild_structure_grid();
+    ws.rebuild_wildlife_grid();
+    1
 }
 
+/// Jalankan N langkah persekitaran Rust dalam 1 panggilan JNI (jam, musim, cuaca, kebakaran & peristiwa organik).
 #[no_mangle]
-pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeStepWildlife(
-    env: JNIEnv<'_>,
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeStepEnvironment(
+    _env: JNIEnv<'_>,
     _class: JClass<'_>,
-    count: jint,
     dt: jfloat,
-    grid_size: jint,
-    wx_arr: JFloatArray<'_>,
-    wy_arr: JFloatArray<'_>,
-    wtx_arr: JFloatArray<'_>,
-    wty_arr: JFloatArray<'_>,
-    w_pred_arr: JByteArray<'_>,
-    def_count: jint,
-    def_x_arr: JFloatArray<'_>,
-    def_y_arr: JFloatArray<'_>,
-    def_r2_arr: JFloatArray<'_>,
+    steps: jint,
 ) -> jboolean {
-    if count <= 0 {
-        return 1;
+    if dt <= 0.0 || steps <= 0 {
+        return 0;
     }
-    let n = count as usize;
-    let dc = if def_count > 0 { def_count as usize } else { 0 };
-
-    let terrain_guard = match TERRAIN.lock() {
+    let mut guard = match WORLD_STATE.lock() {
         Ok(g) => g,
         Err(_) => return 0,
     };
-    let terrain_ref = match terrain_guard.as_ref() {
-        Some(t) if t.grid_size == (grid_size as usize) => t,
-        _ => return 0,
+    let ws = match guard.as_mut() {
+        Some(w) => w,
+        None => return 0,
     };
-    let gsize = terrain_ref.grid_size;
-    let cols = ((gsize + 15) >> CELL_SHIFT).max(16);
+    for _ in 0..steps {
+        ws.step_environment(dt);
+    }
+    1
+}
 
-    SCRATCH.with(|cell| {
-        let mut buf = cell.borrow_mut();
-        buf.wl_x.resize(n, 0.0);
-        buf.wl_y.resize(n, 0.0);
-        buf.wl_tx.resize(n, 0.0);
-        buf.wl_ty.resize(n, 0.0);
-        buf.wl_pred.resize(n, 0);
-        buf.def_x.resize(dc, 0.0);
-        buf.def_y.resize(dc, 0.0);
-        buf.def_r2.resize(dc, 0.0);
+/// Baca ringkasan keadaan WorldState dalam Rust untuk audit & pengesahan Fasa R1.
+/// outInts (min 16):
+///   [0]=currentYear, [1]=currentDay, [2]=currentSeason, [3]=currentWeather, [4]=temperatureC,
+///   [5]=civStage, [6]=dynastyNumber, [7]=settlerCount, [8]=resourceCount, [9]=structureCount,
+///   [10]=wildlifeCount, [11]=villageCount, [12]=wildfireCount, [13]=activeEventType(-1 tiada),
+///   [14]=queuedEventsCount, [15]=gridCols
+/// outFloats (min 4):
+///   [0]=timeOfDay, [1]=activeEventRemainingSec, [2]=activeEventX, [3]=activeEventY
+#[no_mangle]
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeGetWorldSummary(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    out_ints_arr: JIntArray<'_>,
+    out_floats_arr: JFloatArray<'_>,
+) -> jboolean {
+    let guard = match WORLD_STATE.lock() {
+        Ok(g) => g,
+        Err(_) => return 0,
+    };
+    let ws = match guard.as_ref() {
+        Some(w) => w,
+        None => return 0,
+    };
 
-        if env.get_float_array_region(&wx_arr, 0, &mut buf.wl_x).is_err()
-            || env.get_float_array_region(&wy_arr, 0, &mut buf.wl_y).is_err()
-            || env.get_float_array_region(&wtx_arr, 0, &mut buf.wl_tx).is_err()
-            || env.get_float_array_region(&wty_arr, 0, &mut buf.wl_ty).is_err()
-            || env
-                .get_byte_array_region(&w_pred_arr, 0, &mut buf.wl_pred)
-                .is_err()
-        {
-            return 0;
-        }
-        if dc > 0
-            && (env.get_float_array_region(&def_x_arr, 0, &mut buf.def_x).is_err()
-                || env.get_float_array_region(&def_y_arr, 0, &mut buf.def_y).is_err()
-                || env
-                    .get_float_array_region(&def_r2_arr, 0, &mut buf.def_r2)
-                    .is_err())
-        {
-            return 0;
-        }
+    let (ev_type, ev_rem, ev_x, ev_y) = match &ws.active_event {
+        Some(ev) => (ev.event_type as i32, ev.remaining_sec, ev.epicentre_x, ev.epicentre_y),
+        None => (-1, 0.0, -1.0, -1.0),
+    };
 
-        let ScratchBuffers {
-            grid_heads,
-            grid_next,
-            wl_x,
-            wl_y,
-            wl_tx,
-            wl_ty,
-            wl_pred,
-            def_x,
-            def_y,
-            def_r2,
-            ..
-        } = &mut *buf;
+    let ints: [i32; 16] = [
+        ws.current_year,
+        ws.current_day,
+        ws.current_season as i32,
+        ws.current_weather as i32,
+        ws.temperature_c,
+        ws.civ_stage as i32,
+        ws.dynasty_number,
+        ws.settlers.len() as i32,
+        ws.resources.len() as i32,
+        ws.structures.len() as i32,
+        ws.wildlife.len() as i32,
+        ws.villages.len() as i32,
+        ws.wildfires.len() as i32,
+        ev_type,
+        ws.events.len() as i32,
+        ws.settler_grid.cols() as i32,
+    ];
+    let floats: [f32; 4] = [ws.time_of_day, ev_rem, ev_x, ev_y];
 
-        if dc > 0 {
-            build_spatial_grid(grid_heads, grid_next, cols, def_x, def_y, dc);
-        }
+    if env.set_int_array_region(&out_ints_arr, 0, &ints).is_err()
+        || env.set_float_array_region(&out_floats_arr, 0, &floats).is_err()
+    {
+        return 0;
+    }
+    1
+}
 
-        let tiles = &terrain_ref.tiles;
-        let max_coord = (grid_size as f32) - 3.0;
-        let max_c = (cols - 1) as i32;
+/// Keluarkan rekod peristiwa bernombor daripada Rust ke Kotlin (sifar alokasi String semasa simulasi).
+/// Setiap peristiwa: 8 int [year, day, code, importance, actorId, targetId, extra1, extra2] + 2 float [x, y].
+#[no_mangle]
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeDrainEvents(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    max_events: jint,
+    out_ints_arr: JIntArray<'_>,
+    out_floats_arr: JFloatArray<'_>,
+) -> jint {
+    if max_events <= 0 {
+        return 0;
+    }
+    let mut guard = match WORLD_STATE.lock() {
+        Ok(g) => g,
+        Err(_) => return -1,
+    };
+    let ws = match guard.as_mut() {
+        Some(w) => w,
+        None => return -1,
+    };
 
-        for i in 0..n {
-            let dx = wl_tx[i] - wl_x[i];
-            let dy = wl_ty[i] - wl_y[i];
-            let dist = (dx * dx + dy * dy).sqrt();
-            if dist <= 0.5 {
-                continue;
-            }
-            let is_pred = wl_pred[i] != 0;
-            let spd = if is_pred { 3.8 } else { 2.6 };
-            let step = dist.min(spd * dt);
-            let nx = (wl_x[i] + (dx / dist) * step).clamp(2.0, max_coord);
-            let ny = (wl_y[i] + (dy / dist) * step).clamp(2.0, max_coord);
+    let take = ws.events.len().min(max_events as usize);
+    if take == 0 {
+        return 0;
+    }
 
-            if is_water(gsize, tiles, nx, ny) {
-                continue;
-            }
+    let mut ints = vec![0i32; take * EVENT_INT_STRIDE];
+    let mut floats = vec![0f32; take * EVENT_FLOAT_STRIDE];
+    for (i, ev) in ws.events.drain(..take).enumerate() {
+        let io = i * EVENT_INT_STRIDE;
+        let fo = i * EVENT_FLOAT_STRIDE;
+        ints[io] = ev.year;
+        ints[io + 1] = ev.day;
+        ints[io + 2] = ev.code;
+        ints[io + 3] = ev.importance;
+        ints[io + 4] = ev.actor_id;
+        ints[io + 5] = ev.target_id;
+        ints[io + 6] = ev.extra1;
+        ints[io + 7] = ev.extra2;
+        floats[fo] = ev.x;
+        floats[fo + 1] = ev.y;
+    }
 
-            let mut blocked = false;
-            if is_pred && dc > 0 {
-                let cx = ((nx as i32) >> CELL_SHIFT).clamp(0, max_c);
-                let cy = ((ny as i32) >> CELL_SHIFT).clamp(0, max_c);
-                let min_cx = (cx - 1).max(0) as usize;
-                let max_cx = (cx + 1).min(max_c) as usize;
-                let min_cy = (cy - 1).max(0) as usize;
-                let max_cy = (cy + 1).min(max_c) as usize;
-                'outer: for gy in min_cy..=max_cy {
-                    let row_off = gy * cols;
-                    for gx in min_cx..=max_cx {
-                        let mut j = grid_heads[row_off + gx];
-                        while j >= 0 {
-                            let ju = j as usize;
-                            let ddx = def_x[ju] - nx;
-                            let ddy = def_y[ju] - ny;
-                            if ddx * ddx + ddy * ddy <= def_r2[ju] {
-                                blocked = true;
-                                break 'outer;
-                            }
-                            j = grid_next[ju];
-                        }
-                    }
-                }
-            }
-
-            if !blocked {
-                wl_x[i] = nx;
-                wl_y[i] = ny;
-            }
-        }
-
-        if env.set_float_array_region(&wx_arr, 0, wl_x).is_err()
-            || env.set_float_array_region(&wy_arr, 0, wl_y).is_err()
-        {
-            return 0;
-        }
-        1
-    })
+    if env.set_int_array_region(&out_ints_arr, 0, &ints).is_err()
+        || env.set_float_array_region(&out_floats_arr, 0, &floats).is_err()
+    {
+        return -1;
+    }
+    take as jint
 }
