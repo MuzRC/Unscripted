@@ -1,10 +1,10 @@
 {
-  "versionCode": 101,
-  "versionName": "1.0.1",
-  "latestVersion": "1.0.1",
-  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.1/Unscripted-v1.0.1-signed.apk",
-  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.1/Unscripted-v1.0.1-signed.apk",
-  "size": 2042230,
-  "releaseNotes": "- Sokongan penuh bahasa Melayu kini telah diintegrasikan untuk naratif enjin permainan, jalan fikiran penduduk, dan sistem Tawarikh.\n- Sistem Tawarikh dan sejarah tamadun kini lebih lancar dan menyeluruh dalam merekodkan perjalanan dunia anda.\n- Pen",
+  "versionCode": 103,
+  "versionName": "1.0.3",
+  "latestVersion": "1.0.3",
+  "apkUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.3/Unscripted-v1.0.3-signed.apk",
+  "downloadUrl": "https://github.com/MuzRC/Unscripted/releases/download/v1.0.3/Unscripted-v1.0.3-signed.apk",
+  "size": 2107766,
+  "releaseNotes": "- Migrasi teras Rust penuh Fasa R2: ekonomi alam, kraf MaterialTag & binaan organik",
   "updatedAt": "2026-12-17"
 }
