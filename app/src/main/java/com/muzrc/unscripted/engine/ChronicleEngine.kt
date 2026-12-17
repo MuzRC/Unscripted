@@ -211,6 +211,9 @@ class ChronicleEngine {
     val yearlyHistory = mutableListOf<YearlySnapshot>()
     val offlineSessions = mutableListOf<OfflineSessionRecord>()
     var currentEraTitle: String = trBg("Chapter I: Age of Pioneers", "Bab I: Zaman Perintis")
+    var chapterNumber: Int = 1
+    var lastEraThemeKey: String = "PIONEER"
+    var peakStageSeen: Int = 1
     var totalBirths: Int = 0
     var totalDeaths: Int = 0
 
@@ -222,6 +225,9 @@ class ChronicleEngine {
         yearlyHistory.clear()
         offlineSessions.clear()
         currentEraTitle = trBg("Chapter I: Age of Pioneers", "Bab I: Zaman Perintis")
+        chapterNumber = 1
+        lastEraThemeKey = "PIONEER"
+        peakStageSeen = 1
         totalBirths = 0
         totalDeaths = 0
     }
@@ -292,23 +298,48 @@ class ChronicleEngine {
         }
     }
 
+    private fun toChapterRoman(num: Int): String {
+        var n = num.coerceAtLeast(1)
+        val pairs = listOf(
+            100 to "C", 90 to "XC", 50 to "L", 40 to "XL",
+            10 to "X", 9 to "IX", 5 to "V", 4 to "IV", 1 to "I"
+        )
+        val sb = StringBuilder()
+        for ((v, sym) in pairs) {
+            while (n >= v) {
+                sb.append(sym)
+                n -= v
+            }
+        }
+        return sb.toString()
+    }
+
+    /**
+     * Bab sejarah organik (TIADA jadual tahun tetap <=3/<=10/<=20/<=35!):
+     * Bab baharu hanya dibuka apabila keadaan sebenar tamadun berubah (kemakmuran, zaman baharu, atau kejatuhan Zaman Gelap).
+     */
     fun evaluateEraName(year: Int, population: Int, deathsRecent: Int, totalDiscoveries: Int, civStage: CivStage) {
-        val roman = when {
-            year <= 3 -> trBg("Chapter I", "Bab I")
-            year <= 10 -> trBg("Chapter II", "Bab II")
-            year <= 20 -> trBg("Chapter III", "Bab III")
-            year <= 35 -> trBg("Chapter IV", "Bab IV")
-            else -> trBg("Chapter V", "Bab V")
+        val collapsedFromPeak = civStage.stageNumber < peakStageSeen
+        if (civStage.stageNumber > peakStageSeen) {
+            peakStageSeen = civStage.stageNumber
         }
-        val subtitle = when {
-            deathsRecent >= 4 -> trBg("Dark Years & Trials", "Tahun-Tahun Kelam & Ujian")
-            civStage.stageNumber >= 4 -> trBg("Age of Towns & Federation", "Era Pekan & Persekutuan")
-            totalDiscoveries >= 5 -> trBg("Rise of Artisans & Fire", "Kebangkitan Tukang & Api")
-            population >= 15 -> trBg("Age of Prosperity & Births", "Era Kemakmuran & Kelahiran")
-            else -> trBg("Age of Pioneers", "Zaman Perintis")
+
+        val (themeKey, subtitle) = when {
+            collapsedFromPeak -> "DARK_COLLAPSE" to trBg("Dark Age & Decline", "Zaman Gelap & Kemerosotan")
+            deathsRecent >= 4 -> "TRIALS" to trBg("Dark Years & Trials", "Tahun-Tahun Kelam & Ujian")
+            civStage.stageNumber >= 9 -> "EMPIRE" to trBg("Age of Empire & Dynasty", "Era Empayar & Dinasti")
+            civStage.stageNumber >= 6 -> "METALS_REALMS" to trBg("Age of Metals & Kingdoms", "Era Logam & Kerajaan")
+            civStage.stageNumber >= 4 -> "TOWNS" to trBg("Age of Towns & Federation", "Era Pekan & Persekutuan")
+            totalDiscoveries >= 5 -> "ARTISANS" to trBg("Rise of Artisans & Fire", "Kebangkitan Tukang & Api")
+            population >= 15 -> "PROSPERITY" to trBg("Age of Prosperity & Births", "Era Kemakmuran & Kelahiran")
+            else -> "PIONEER" to trBg("Age of Pioneers", "Zaman Perintis")
         }
-        val nextTitle = "$roman: $subtitle"
-        if (nextTitle != currentEraTitle) {
+
+        if (themeKey != lastEraThemeKey) {
+            chapterNumber = (chapterNumber + 1).coerceAtLeast(1)
+            lastEraThemeKey = themeKey
+            val chapWord = trBg("Chapter", "Bab")
+            val nextTitle = "$chapWord ${toChapterRoman(chapterNumber)}: $subtitle"
             currentEraTitle = nextTitle
             permanentBook.add(
                 0,
@@ -316,13 +347,156 @@ class ChronicleEngine {
                     year = year,
                     day = 1,
                     eraTitle = currentEraTitle,
-                    narrative = trBg(
-                        "Entered $currentEraTitle with $population surviving souls.",
-                        "Memasuki $currentEraTitle dengan $population jiwa yang masih bertahan."
-                    ),
+                    narrative = if (collapsedFromPeak) {
+                        trBg(
+                            "Civilization entered $currentEraTitle as surviving population fell to $population souls.",
+                            "Tamadun memasuki $currentEraTitle apabila populasi yang bertahan merosot kepada $population jiwa."
+                        )
+                    } else {
+                        trBg(
+                            "Entered $currentEraTitle with $population surviving souls.",
+                            "Memasuki $currentEraTitle dengan $population jiwa yang masih bertahan."
+                        )
+                    },
                     importance = 8
                 )
             )
+            if (permanentBook.size > 500) {
+                permanentBook.removeAt(permanentBook.lastIndex)
+            }
+        }
+    }
+
+    /**
+     * Terjemahkan barisan peristiwa bernombor daripada teras Rust (RustSimEvent) kepada catatan Tawarikh dwibahasa.
+     */
+    fun recordRustEvent(ev: RustSimEvent, engine: WorldEngine) {
+        val actorName = engine.findSettlerById(ev.actorId)?.displayName
+            ?: trBg("A settler", "Seorang penduduk")
+        val targetName = engine.findSettlerById(ev.targetId)?.displayName
+            ?: trBg("another settler", "penduduk lain")
+        val text: String? = when (ev.code) {
+            RustEventCode.WILDFIRE_STARTED -> trBg(
+                "Scorching drought sparked a wildfire across dry terrain!",
+                "Bahang kemarau menyalakan kebakaran padang di kawasan kering!"
+            )
+            RustEventCode.WILDFIRE_EXTINGUISHED -> trBg(
+                "Heavy rain extinguished the wildfires.",
+                "Hujan lebat memadamkan kebakaran padang."
+            )
+            RustEventCode.WORLD_EVENT_STARTED -> {
+                val et = WorldEventType.entries.getOrNull(ev.extra1)
+                if (et != null) trBg("${et.icon} ${et.label} has begun!", "${et.icon} ${et.label} melanda dunia!") else null
+            }
+            RustEventCode.WORLD_EVENT_ENDED -> {
+                val et = WorldEventType.entries.getOrNull(ev.extra1)
+                if (et != null) trBg("${et.icon} ${et.label} has ended.", "${et.icon} ${et.label} telah berakhir.") else null
+            }
+            RustEventCode.CRAFT_DISCOVERED -> {
+                val item = ItemType.entries.getOrNull(ev.extra1)
+                if (item != null) {
+                    if (ev.extra2 != 0) trBg("Historic Discovery! $actorName crafted the first ${item.label}.", "Penemuan Bersejarah! $actorName mencipta ${item.label} pertama.")
+                    else trBg("$actorName crafted ${item.label}.", "$actorName menghasilkan ${item.label}.")
+                } else null
+            }
+            RustEventCode.STRUCT_BUILT -> {
+                val st = StructureType.entries.getOrNull(ev.extra1)
+                if (st != null) {
+                    if (ev.extra2 != 0) trBg("$actorName built the first ${st.label}!", "$actorName membina ${st.label} pertama!")
+                    else trBg("$actorName completed ${st.label}.", "$actorName menyiapkan ${st.label}.")
+                } else null
+            }
+            RustEventCode.STRUCT_UPGRADED -> {
+                val newSt = StructureType.entries.getOrNull(ev.extra1)
+                val oldSt = StructureType.entries.getOrNull(ev.extra2)
+                if (newSt != null && oldSt != null) trBg("$actorName upgraded ${oldSt.label} into ${newSt.label}.", "$actorName menaik taraf ${oldSt.label} menjadi ${newSt.label}.") else null
+            }
+            RustEventCode.BRIDGE_COMPLETED -> trBg(
+                "🌉 A Wooden Bridge now spans the river thanks to $actorName!",
+                "🌉 Jambatan Kayu merentas sungai kini bersambung penuh hasil usaha $actorName!"
+            )
+            RustEventCode.MYSTERY_SPOTTED -> {
+                val ms = MysterySiteType.entries.getOrNull(ev.extra1)
+                if (ms != null) trBg("🗺️ $actorName spotted an unexplored ${ms.label} while roaming!", "🗺️ $actorName ternampak ${ms.label} yang belum diteroka ketika merantau!") else null
+            }
+            RustEventCode.MYSTERY_DISCOVERED -> {
+                val ms = MysterySiteType.entries.getOrNull(ev.extra1)
+                if (ms != null) trBg("${ms.icon} Great Discovery! $actorName ${ms.loreNote}!", "${ms.icon} Penemuan Agung! $actorName ${ms.loreNote}!") else null
+            }
+            RustEventCode.DEN_SPOTTED -> trBg(
+                "⚠️ $actorName discovered a hidden Predator Den in the forest!",
+                "⚠️ $actorName menemui lokasi Sarang Pemangsa tersembunyi di hutan!"
+            )
+            RustEventCode.DEN_DESTROYED -> trBg(
+                "🔥 $actorName destroyed a Predator Den to safeguard the settlement!",
+                "🔥 $actorName memusnahkan Sarang Pemangsa demi keselamatan kampung!"
+            )
+            RustEventCode.PREDATOR_SLAIN -> trBg(
+                "🛡️ Bravery! $actorName slayed a predator threatening the settlement!",
+                "🛡️ Keberanian! $actorName menumpaskan pemangsa yang mengancam penduduk!"
+            )
+            RustEventCode.MARRIAGE -> trBg(
+                "❤️ $actorName and $targetName bonded as life partners.",
+                "❤️ $actorName dan $targetName mengikat kasih sebagai pasangan hidup."
+            )
+            RustEventCode.CROSS_VILLAGE_MARRIAGE -> trBg(
+                "❤️ Cross-village marriage! $actorName and $targetName united two settlements.",
+                "❤️ Perkahwinan rentas kampung! $actorName dan $targetName menyatukan dua penempatan."
+            )
+            RustEventCode.SETTLER_BORN -> when (ev.extra1) {
+                3 -> trBg("👶 Triplets born to $actorName!", "👶 Kelahiran Kembar Tiga buat $actorName!")
+                2 -> trBg("👶 Twins born to $actorName!", "👶 Kelahiran Kembar Dua buat $actorName!")
+                else -> trBg("👶 $actorName welcomed a newborn into the settlement.", "👶 $actorName melahirkan cahaya mata baharu di penempatan.")
+            }
+            RustEventCode.CHIEF_ELECTED -> trBg(
+                "👑 $actorName earned natural respect as Chief Elder of ${engine.getVillageName(ev.targetId)}.",
+                "👑 $actorName secara semula jadi dihormati sebagai Tetua Kampung ${engine.getVillageName(ev.targetId)}."
+            )
+            RustEventCode.BARTER -> {
+                val ia = ItemType.entries.getOrNull(ev.extra1)?.label ?: ""
+                val ib = ItemType.entries.getOrNull(ev.extra2)?.label ?: ""
+                trBg("🤝 $actorName bartered $ia for $ib with $targetName.", "🤝 $actorName berbarter $ia dengan $ib bersama $targetName.")
+            }
+            RustEventCode.MIGRATION_STARTED -> trBg(
+                "🏕️ $actorName led ${ev.extra1} pioneers to found a new settlement!",
+                "🏕️ $actorName mengetuai ${ev.extra1} perintis berangkat membuka penempatan baharu!"
+            )
+            RustEventCode.CONTAGION -> trBg(
+                "🦠 Local outbreak! $actorName caught a fever in crowded ${engine.getVillageName(ev.targetId)}.",
+                "🦠 Wabak kecil! $actorName terjangkit demam di kawasan sesak ${engine.getVillageName(ev.targetId)}."
+            )
+            RustEventCode.RAID_STARTED -> trBg(
+                "⚔️ Desperate famine drove $actorName to raid supplies in ${engine.getVillageName(ev.targetId)}!",
+                "⚔️ Krisis kelaparan memaksa $actorName bergerak merampas bekalan di ${engine.getVillageName(ev.targetId)}!"
+            )
+            RustEventCode.RAID_BATTLE -> trBg(
+                "⚔️ Skirmish erupted in ${engine.getVillageName(ev.extra1)}! $actorName fought off $targetName.",
+                "⚔️ Pertempuran meletus di ${engine.getVillageName(ev.extra1)}! $actorName menghalang $targetName."
+            )
+            RustEventCode.KINGDOM_FOUNDED -> trBg(
+                "👑 A new sovereign kingdom rose with ${engine.getVillageName(ev.targetId)} as its Capital!",
+                "👑 Sebuah kerajaan berdaulat baharu bangkit dengan ${engine.getVillageName(ev.targetId)} sebagai Ibu Kota!"
+            )
+            RustEventCode.STAGE_CHANGED -> {
+                val st = CivStage.entries.getOrNull(ev.extra1)
+                if (st != null) trBg("🏛️ Civilization advanced into a new era: ${st.label}!", "🏛️ Tamadun melangkah ke zaman baharu: ${st.label}!") else null
+            }
+            RustEventCode.STAGE_COLLAPSED -> {
+                val st = CivStage.entries.getOrNull(ev.extra1)
+                if (st != null) trBg("🌑 Decline! Civilization fell back into ${st.label}.", "🌑 Kemerosotan! Tamadun merosot kembali ke ${st.label}.") else null
+            }
+            RustEventCode.DYNASTY_CHANGED -> trBg(
+                "👑 A new ruling house ascended to establish Dynasty ${engine.toRoman(ev.extra1)}!",
+                "👑 Wangsa penguasa baharu menaiki takhta memulakan Dinasti ${engine.toRoman(ev.extra1)}!"
+            )
+            else -> null
+        }
+        if (text != null) {
+            if (ev.importance >= 6) {
+                recordHistoric(ev.year, ev.day, text, ev.x, ev.y, ev.importance)
+            } else {
+                recordLive(ev.year, ev.day, text, ev.x, ev.y, ev.importance)
+            }
         }
     }
 
@@ -648,6 +822,9 @@ class ChronicleEngine {
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("currentEraTitle", currentEraTitle)
+        put("chapterNumber", chapterNumber)
+        put("lastEraThemeKey", lastEraThemeKey)
+        put("peakStageSeen", peakStageSeen)
         put("totalBirths", totalBirths)
         put("totalDeaths", totalDeaths)
         put("firstDiscoveries", JSONArray(firstDiscoveries.toList()))
@@ -661,6 +838,9 @@ class ChronicleEngine {
     fun loadFromJson(obj: JSONObject) {
         reset()
         currentEraTitle = obj.optString("currentEraTitle", trBg("Chapter I: Age of Pioneers", "Bab I: Zaman Perintis"))
+        chapterNumber = obj.optInt("chapterNumber", 1).coerceAtLeast(1)
+        lastEraThemeKey = obj.optString("lastEraThemeKey", "PIONEER")
+        peakStageSeen = obj.optInt("peakStageSeen", 1).coerceAtLeast(1)
         totalBirths = obj.optInt("totalBirths", 0)
         totalDeaths = obj.optInt("totalDeaths", 0)
         obj.optJSONArray("firstDiscoveries")?.let { arr ->

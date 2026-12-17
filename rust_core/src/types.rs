@@ -232,6 +232,24 @@ pub const SIM_EV_SETTLER_HEALED: i32 = 24;
 pub const SIM_EV_SNAKE_BITE: i32 = 25;
 pub const SIM_EV_CROP_HARVESTED: i32 = 26;
 pub const SIM_EV_CRAFT_LEARNED: i32 = 27;
+pub const SIM_EV_MARRIAGE: i32 = 28;
+pub const SIM_EV_CROSS_VILLAGE_MARRIAGE: i32 = 29;
+pub const SIM_EV_CHIEF_ELECTED: i32 = 30;
+pub const SIM_EV_BARTER: i32 = 31;
+pub const SIM_EV_MIGRATION_STARTED: i32 = 32;
+pub const SIM_EV_CARAVAN_STARTED: i32 = 33;
+pub const SIM_EV_CARAVAN_ARRIVED: i32 = 34;
+pub const SIM_EV_INHERITANCE: i32 = 35;
+pub const SIM_EV_CONTAGION: i32 = 36;
+pub const SIM_EV_RAID_STARTED: i32 = 37;
+pub const SIM_EV_RAID_BATTLE: i32 = 38;
+pub const SIM_EV_RAID_STOLEN: i32 = 39;
+pub const SIM_EV_KINGDOM_FOUNDED: i32 = 40;
+pub const SIM_EV_KINGDOM_JOINED: i32 = 41;
+pub const SIM_EV_CAPITAL_SHIFTED: i32 = 42;
+pub const SIM_EV_FESTIVAL_STARTED: i32 = 43;
+pub const SIM_EV_DYNASTY_CHANGED: i32 = 44;
+pub const SIM_EV_STAGE_COLLAPSED: i32 = 45;
 
 #[inline]
 pub fn is_fireproof_structure(struct_type: u8) -> bool {
@@ -344,6 +362,7 @@ pub struct SimConfig {
 #[derive(Clone, Debug)]
 pub struct SettlerState {
     pub id: i32,
+    pub clan_id: i32,
     pub gender: u8,
     pub generation: u16,
     pub age_years: f32,

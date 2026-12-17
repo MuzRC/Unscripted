@@ -68,13 +68,14 @@ PANDUAN HANDOFF AI - PROJEK UNSCRIPTED
 │       ├── economy.rs
 │       ├── legacy_bridge.rs
 │       ├── lib.rs
+│       ├── social.rs
 │       ├── spatial.rs
 │       ├── types.rs
 │       └── world.rs
 ├── settings.gradle.kts
 └── version.json
 
-21 directories, 47 files
+21 directories, 48 files
 
 --- TAMAT STRUKTUR FAIL ---
 
@@ -107,12 +108,12 @@ REKOD STATUS KERJA
 - [Dwibahasa EN/BM - Fasa B3] Melengkapkan dwibahasa penuh (EN lalai + BM, selamat-thread melalui trBg) bagi semua nota penemuan kraf & binaan (CraftRules.kt), fikiran penduduk (SettlerBrain.kt), peristiwa sosial/perkahwinan/kelahiran/barter/karavan/serbuan/kerajaan/nama penempatan (SocialGenetics.kt), peristiwa dunia/Kuasa Langit/ekspedisi/punca kematian/gelaran/evolusi nama & dinasti (WorldEngine.kt), serta rekod kematian, era, audit offline, dan eksport Buku Tawarikh .md & .txt (ChronicleEngine.kt).
 - [Migrasi Enjin Rust Penuh - Fasa R2] Menambah modul rust_core/src/craft.rs (sistem kraf berasaskan penggantian MaterialTag sifar-alokasi + nilai subjektif barter + binaan organik tanpa kunci minStage) dan rust_core/src/economy.rs (kitaran struktur fizikal tanpa sihir bahan, pemulihan ekosistem sumber, enjin BFS kesambungan jambatan merentas sungai, penempatan binaan organik berasaskan bioma/denai/populasi tanpa slot koordinat kaku, serta penuaian fizikal nod peta), menaikkan nativeEngineVersion ke 2 dengan 5 sambungan JNI R2 dalam lib.rs & NativeSimBridge.kt, serta menaik taraf CraftRules.kt sebelah Kotlin supaya turut menyokong penggantian MaterialTag dan membuka kunci minStage.
 - [Migrasi Enjin Rust Penuh - Fasa R3] Menambah modul rust_core/src/brain.rs (otak penduduk SettlerBrain penuh dalam Rust, 7 meter badan & aura struktur O(1), naluri ibu bapa & penjaga, pertempuran pemangsa & buruan menjatuhkan tulang/kulit/daging sebenar, kitaran hidupan liar & sarang pemangsa, pemprosesan kematian/pusara, serta sistem penglihatan & penerokaan organik tanpa GPS ghaib dan tanpa bekalan/binaan percuma), menambah 11 kod peristiwa bernombor dalam types.rs, menaikkan nativeEngineVersion ke 3 dengan 3 fungsi JNI baharu (nativeSyncSitesAndKingdoms, nativeStepBrain, nativeGetBrainStats) dalam lib.rs & NativeSimBridge.kt.
+- [Migrasi Enjin Rust Penuh - Fasa R4] Menambah modul rust_core/src/social.rs (perkahwinan organik tanpa teleport rentas sungai, kehamilan/kelahiran & genetik IQ, didikan 70% persekitaran, lantikan Tetua O(1), barter subjektif, hijrah tanpa makanan percuma, karavan, pewarisan harta, penularan wabak tanpa kunci tahun, serbuan kebuluran, kerajaan & ibu kota organik, serta CivStage dua hala yang boleh naik & runtuh ke Zaman Gelap dan pertukaran Dinasti hanya bila wangsa penguasa bertukar), menyambungkan karavan/serbuan/barter/pewarisan dalam brain.rs, menambah step_full_tick (100% Pure Micro 1 panggilan) & 3 JNI R4 (nativeStepSocial, nativeStepFullTick, nativeGetSocialStats, nativeEngineVersion=4) dalam world.rs, lib.rs & NativeSimBridge.kt, serta menaik taraf ChronicleEngine.kt dengan bab sejarah organik tanpa jadual tahun tetap dan penterjemah dwibahasa recordRustEvent.
 
 [SEDANG DILAKSANAKAN]
-- [Migrasi Enjin Rust Penuh - Fasa R3] Semakan kompilasi Rust (arm64-v8a & armeabi-v7a) + APK di GitHub Actions oleh pengguna.
+- [Migrasi Enjin Rust Penuh - Fasa R4] Semakan kompilasi Rust (arm64-v8a & armeabi-v7a) + APK di GitHub Actions oleh pengguna.
 
 [DALAM PERANCANGAN]
-- [Migrasi Enjin Rust Penuh - Fasa R4] Sosial, genetik IQ, perkahwinan tanpa teleport rentas sungai, Tetua, barter subjektif, karavan, serbuan, wabak, kerajaan & CivStage dua hala (boleh naik dan runtuh) dalam rust_core/src/social.rs.
 - [Migrasi Enjin Rust Penuh - Fasa R5] Suis utama Live & Offline Catch-Up 100% Pure Micro dalam 1 panggilan JNI ke Rust (buang mod Makro) serta keserasian penuh SaveManager.
 - [Migrasi Enjin Rust Penuh - Fasa R6] Kabus penerokaan pada WorldCanvas.kt (sorok tapak misteri & sarang belum ditemui), pembersihan kod pendua Kotlin & talaan prestasi akhir.
 - [Fasa 3 - Pilihan] Optimumkan lukisan entiti dalam WorldCanvas.kt sekiranya pengguna mahu penambahbaikan FPS tambahan.

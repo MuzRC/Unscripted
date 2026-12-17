@@ -2,6 +2,7 @@ pub mod brain;
 pub mod craft;
 pub mod economy;
 pub mod legacy_bridge;
+pub mod social;
 pub mod spatial;
 pub mod types;
 pub mod world;
@@ -18,7 +19,7 @@ use crate::world::WorldState;
 
 pub static WORLD_STATE: Mutex<Option<WorldState>> = Mutex::new(None);
 
-const SETTLER_INT_STRIDE: usize = 20;
+const SETTLER_INT_STRIDE: usize = 21;
 const SETTLER_FLOAT_STRIDE: usize = 17;
 const EVENT_INT_STRIDE: usize = 8;
 const EVENT_FLOAT_STRIDE: usize = 2;
@@ -28,7 +29,7 @@ pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeEn
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jint {
-    3
+    4
 }
 
 /// Inisialisasi penuh WorldState (Fasa R1) daripada konfigurasi, jam dunia, terrain, bioma & denai.
@@ -183,8 +184,10 @@ pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeSy
         let flags = ints[io + 9];
         let packed_stats = ints[io + 19] as u32;
 
+        let raw_clan = ints[io + 20];
         ws.settlers.push(SettlerState {
             id: ints[io],
+            clan_id: if raw_clan != 0 { raw_clan } else { ints[io] },
             gender: ints[io + 1].clamp(0, 1) as u8,
             generation: ints[io + 2].clamp(1, u16::MAX as i32) as u16,
             age_years: floats[fo],
@@ -854,6 +857,119 @@ pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeGe
         discovered_sites,
         spotted_dens,
         active_dens,
+    ];
+    if env.set_int_array_region(&out_ints_arr, 0, &out).is_ok() {
+        1
+    } else {
+        0
+    }
+}
+
+
+/// Jalankan N langkah sosial, genetik, politik & CivStage dua hala dalam Rust (Fasa R4).
+#[no_mangle]
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeStepSocial(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    dt: jfloat,
+    steps: jint,
+) -> jboolean {
+    if dt <= 0.0 || steps <= 0 {
+        return 0;
+    }
+    let mut guard = match WORLD_STATE.lock() {
+        Ok(g) => g,
+        Err(_) => return 0,
+    };
+    let ws = match guard.as_mut() {
+        Some(w) => w,
+        None => return 0,
+    };
+    for _ in 0..steps {
+        ws.step_social(dt);
+    }
+    1
+}
+
+/// Jalankan N tick penuh 100% Pure Micro (persekitaran + ekonomi + otak/aksi + sosial/politik) dalam 1 panggilan JNI!
+#[no_mangle]
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeStepFullTick(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    dt: jfloat,
+    steps: jint,
+) -> jboolean {
+    if dt <= 0.0 || steps <= 0 {
+        return 0;
+    }
+    let mut guard = match WORLD_STATE.lock() {
+        Ok(g) => g,
+        Err(_) => return 0,
+    };
+    let ws = match guard.as_mut() {
+        Some(w) => w,
+        None => return 0,
+    };
+    for _ in 0..steps {
+        if ws.settlers.is_empty() {
+            break;
+        }
+        ws.step_full_tick(dt);
+    }
+    1
+}
+
+/// Baca statistik sosial, politik & demografi terkini daripada Rust (Fasa R4).
+/// outInts (min 10):
+///   [0]=livingPop, [1]=totalBirths, [2]=totalDeaths, [3]=villageCount, [4]=kingdomCount,
+///   [5]=civStage, [6]=dynastyNumber, [7]=activeFestivals, [8]=marriedCount, [9]=pregnantCount
+#[no_mangle]
+pub extern "system" fn Java_com_muzrc_unscripted_engine_NativeSimBridge_nativeGetSocialStats(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    out_ints_arr: JIntArray<'_>,
+) -> jboolean {
+    let guard = match WORLD_STATE.lock() {
+        Ok(g) => g,
+        Err(_) => return 0,
+    };
+    let ws = match guard.as_ref() {
+        Some(w) => w,
+        None => return 0,
+    };
+
+    let mut living = 0i32;
+    let mut married = 0i32;
+    let mut pregnant = 0i32;
+    for s in &ws.settlers {
+        if !s.is_alive {
+            continue;
+        }
+        living += 1;
+        if s.spouse_id > 0 {
+            married += 1;
+        }
+        if s.pregnancy_timer >= 0.0 {
+            pregnant += 1;
+        }
+    }
+    let active_fests = ws
+        .villages
+        .iter()
+        .filter(|v| v.festival_timer > 0.0)
+        .count() as i32;
+
+    let out = [
+        living,
+        ws.total_births,
+        ws.total_deaths,
+        ws.villages.len() as i32,
+        ws.kingdoms.len() as i32,
+        ws.civ_stage as i32,
+        ws.dynasty_number,
+        active_fests,
+        married,
+        pregnant,
     ];
     if env.set_int_array_region(&out_ints_arr, 0, &out).is_ok() {
         1

@@ -56,6 +56,11 @@ pub struct WorldState {
     pub first_discoveries_crafts_mask: u32,
     pub first_discoveries_structs_mask: u32,
     pub brain_cursor: usize,
+    pub social_pulse_accum: f32,
+    pub last_barter_sim_sec: HashMap<i32, f64>,
+    pub last_evaluated_year: i32,
+    pub dynasty_clan_id: i32,
+    pub stage_decline_years: i32,
 
     pub events: Vec<SimEventRecord>,
 }
@@ -125,6 +130,11 @@ impl WorldState {
             first_discoveries_crafts_mask: 0,
             first_discoveries_structs_mask: 0,
             brain_cursor: 0,
+            social_pulse_accum: 0.0,
+            last_barter_sim_sec: HashMap::with_capacity(128),
+            last_evaluated_year: current_year.max(1),
+            dynasty_clan_id: 0,
+            stage_decline_years: 0,
             events: Vec::with_capacity(128),
         };
         ws.compute_river_bounds();
@@ -344,6 +354,25 @@ impl WorldState {
             return;
         }
         crate::brain::step_brain_and_wildlife(self, dt);
+    }
+
+    /// Langkah sosial, genetik IQ, politik & evolusi tamadun dua hala (Fasa R4).
+    pub fn step_social(&mut self, dt: f32) {
+        if dt <= 0.0 {
+            return;
+        }
+        crate::social::step_social_continuous(self, dt);
+    }
+
+    /// Satu tick lengkap 100% Pure Micro dalam Rust: persekitaran -> ekonomi -> otak/aksi -> sosial/politik!
+    pub fn step_full_tick(&mut self, dt: f32) {
+        if dt <= 0.0 {
+            return;
+        }
+        self.step_environment(dt);
+        self.step_economy(dt);
+        self.step_brain(dt);
+        self.step_social(dt);
     }
 
     fn update_clock_and_weather(&mut self, dt: f32) {

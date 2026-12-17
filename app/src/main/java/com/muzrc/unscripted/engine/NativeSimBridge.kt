@@ -114,7 +114,38 @@ object RustEventCode {
     const val SNAKE_BITE = 25
     const val CROP_HARVESTED = 26
     const val CRAFT_LEARNED = 27
+    const val MARRIAGE = 28
+    const val CROSS_VILLAGE_MARRIAGE = 29
+    const val CHIEF_ELECTED = 30
+    const val BARTER = 31
+    const val MIGRATION_STARTED = 32
+    const val CARAVAN_STARTED = 33
+    const val CARAVAN_ARRIVED = 34
+    const val INHERITANCE = 35
+    const val CONTAGION = 36
+    const val RAID_STARTED = 37
+    const val RAID_BATTLE = 38
+    const val RAID_STOLEN = 39
+    const val KINGDOM_FOUNDED = 40
+    const val KINGDOM_JOINED = 41
+    const val CAPITAL_SHIFTED = 42
+    const val FESTIVAL_STARTED = 43
+    const val DYNASTY_CHANGED = 44
+    const val STAGE_COLLAPSED = 45
 }
+
+data class RustSocialStats(
+    val livingPopulation: Int,
+    val totalBirths: Int,
+    val totalDeaths: Int,
+    val villageCount: Int,
+    val kingdomCount: Int,
+    val civStageOrdinal: Int,
+    val dynastyNumber: Int,
+    val activeFestivals: Int,
+    val marriedCount: Int,
+    val pregnantCount: Int
+)
 
 data class RustBrainStats(
     val livingSettlers: Int,
@@ -131,7 +162,7 @@ data class RustBrainStats(
  */
 object NativeSimBridge {
     private const val ITEM_COUNT = 29
-    private const val SETTLER_INT_STRIDE = 20
+    private const val SETTLER_INT_STRIDE = 21
     private const val SETTLER_FLOAT_STRIDE = 17
     private const val EVENT_INT_STRIDE = 8
     private const val EVENT_FLOAT_STRIDE = 2
@@ -310,6 +341,17 @@ object NativeSimBridge {
     @JvmStatic
     external fun nativeGetBrainStats(outInts: IntArray): Boolean
 
+    // --- Fungsi JNI baharu (Fasa R4: Sosial, Genetik, Politik, CivStage Dua Hala & Tick Penuh Pure Micro) ---
+
+    @JvmStatic
+    external fun nativeStepSocial(dt: Float, steps: Int): Boolean
+
+    @JvmStatic
+    external fun nativeStepFullTick(dt: Float, steps: Int): Boolean
+
+    @JvmStatic
+    external fun nativeGetSocialStats(outInts: IntArray): Boolean
+
     // --- Pembungkus selamat sedia ada ---
 
     fun setTerrain(gridSize: Int, terrain: ByteArray) {
@@ -485,6 +527,7 @@ object NativeSimBridge {
                 sInts[io + 17] = s.targetWildlifeId ?: -1
                 sInts[io + 18] = s.targetSettlerId ?: -1
                 sInts[io + 19] = packedStats
+                sInts[io + 20] = s.clanName.hashCode().let { if (it == 0) s.id else it }
 
                 sFloats[fo] = s.ageYears
                 sFloats[fo + 1] = s.x
@@ -799,6 +842,48 @@ object NativeSimBridge {
                 discoveredMysterySites = out[3],
                 spottedPredatorDens = out[4],
                 activePredatorDens = out[5]
+            )
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    // --- Pembungkus Fasa R4 (Sosial, Politik, CivStage Dua Hala & Tick Penuh Pure Micro dalam Rust) ---
+
+    fun stepRustSocial(dt: Float, steps: Int = 1): Boolean {
+        if (!isAvailable || rustEngineVersion < 4) return false
+        return try {
+            nativeStepSocial(dt, steps)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun stepRustFullTick(dt: Float, steps: Int = 1): Boolean {
+        if (!isAvailable || rustEngineVersion < 4) return false
+        return try {
+            nativeStepFullTick(dt, steps)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun getRustSocialStats(): RustSocialStats? {
+        if (!isAvailable || rustEngineVersion < 4) return null
+        return try {
+            val out = IntArray(10)
+            if (!nativeGetSocialStats(out)) return null
+            RustSocialStats(
+                livingPopulation = out[0],
+                totalBirths = out[1],
+                totalDeaths = out[2],
+                villageCount = out[3],
+                kingdomCount = out[4],
+                civStageOrdinal = out[5],
+                dynastyNumber = out[6],
+                activeFestivals = out[7],
+                marriedCount = out[8],
+                pregnantCount = out[9]
             )
         } catch (_: Throwable) {
             null

@@ -2293,6 +2293,14 @@ fn execute_arrival_action(ws: &mut WorldState, s_idx: usize, dt: f32) {
             s.decision_cooldown = 2.0;
         }
 
+        ACT_KARAVAN => {
+            crate::social::handle_caravan_arrival(ws, s_idx);
+        }
+
+        ACT_SERBU => {
+            crate::social::handle_raid_arrival(ws, s_idx);
+        }
+
         ACT_JAGA_ANAK => {
             let tid = ws.settlers[s_idx].target_settler_id;
             if let Some(&kidx) = ws.settler_id_to_idx.get(&tid) {
@@ -2711,6 +2719,7 @@ fn execute_arrival_action(ws: &mut WorldState, s_idx: usize, dt: f32) {
             });
 
             if let Some(oidx) = neighbor_idx {
+                let _ = crate::social::try_barter(ws, s_idx, oidx);
                 let learn_chance = match hub_type {
                     STRUCT_MENARA_ILMU => 42,
                     STRUCT_BALAI_AGUNG | STRUCT_ISTANA_DIRAJA => 28,
@@ -2787,32 +2796,31 @@ fn execute_arrival_action(ws: &mut WorldState, s_idx: usize, dt: f32) {
 }
 
 fn process_deaths(ws: &mut WorldState) {
-    let mut dead_records: Vec<(i32, i32, u8, f32, f32, bool, i32)> = Vec::new();
+    let mut dead_settlers: Vec<SettlerState> = Vec::new();
     let mut i = 0usize;
     while i < ws.settlers.len() {
         if !ws.settlers[i].is_alive {
-            let dead = ws.settlers.swap_remove(i);
-            dead_records.push((
-                dead.id,
-                dead.village_id,
-                dead.cause_of_death_code,
-                dead.x,
-                dead.y,
-                dead.is_chief,
-                dead.spouse_id,
-            ));
+            dead_settlers.push(ws.settlers.swap_remove(i));
         } else {
             i += 1;
         }
     }
-    if dead_records.is_empty() {
+    if dead_settlers.is_empty() {
         return;
     }
 
     ws.rebuild_settler_index();
     ws.rebuild_settler_grid();
 
-    for (dead_id, vid, cause_code, dx, dy, was_chief, spouse_id) in dead_records {
+    for dead in &dead_settlers {
+        crate::social::handle_inheritance(ws, dead);
+        let dead_id = dead.id;
+        let vid = dead.village_id;
+        let cause_code = dead.cause_of_death_code;
+        let dx = dead.x;
+        let dy = dead.y;
+        let was_chief = dead.is_chief;
+        let spouse_id = dead.spouse_id;
         ws.total_deaths += 1;
         ws.recent_deaths_decade += 1;
 
